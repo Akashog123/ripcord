@@ -1,0 +1,132 @@
+# 03 Rehearsal: target, suite, witness, trace
+
+Everything here is deterministic code with no model. It is the part that decides what is true. Read
+`specs/00-ripcord.md` first. It uses `src/git/hub.ts` and `src/process/` from spec 01.
+
+## src/target/target.ts
+`loadTarget(file): Target`, validated with zod. A target file is trusted input from the owner, but its globs may not
+leave the repository.
+
+| Field | Meaning |
+| --- | --- |
+| `repo` | `owner/name` of the fork that Ripcord may push to |
+| `cloneUrl` | optional, default `https://github.com/<repo>.git`; a local path is allowed for tests and the drill |
+| `baseBranch` | default `main` |
+| `source`, `tests` | glob lists; a file that matches both is a test |
+| `testFiles` | globs of the files that are run, a part of `tests` |
+| `runTest` | arguments for `process.execPath`; `{file}` and `{reporter}` appear once each. Include a time limit for each test. Never use `--test-force-exit`: on the real target it dropped 122 of 2,527 tests without a word |
+| `checks` | list of `{ name, args }` for `process.execPath`, for example lint; `{deps}` is the folder that holds `node_modules` |
+| `install` | arguments for npm |
+| `skipTitles`, `skipFiles` | patterns for changes that are left out: releases, dependency updates, generated files |
+| `flaw` | patterns that mark the fix of a published flaw, default `GHSA-…`, `CVE-…` and `Merge commit from fork` |
+| `releasesFrom` | optional URL to read release tags from, because a fork often has none |
+| `days`, `limit` | how far back to look, and how many changes at most |
+| `sonarProject` | project key |
+
+Match globs with `path.matchesGlob` on the forward-slash paths that Git prints.
+
+## src/target/workspace.ts
+`<TARGET_REPO_PATH>/hub.git`, and `deps/<hash>/node_modules` with the folders below `deps/<hash>/wt/`. Node finds
+packages in a parent folder, so no change needs its own install and no link is needed.
+`prepare(baseCommit)` installs once per hash of the manifest and lock file: write both into a temporary folder, run
+npm there with install scripts off, then rename it. A killed install is never mistaken for a good one. The hash
+includes the install arguments and the Node major version.
+
+## src/changes/history.ts
+`listChanges({ hub, base, target, now })` walks the first-parent history of the base commit, and the merged side of a
+merge commit only when that merge is not itself a change (a merge of a long-lived branch such as `next`). A change is a
+commit with one parent, or a merge of a pull request. Decide "merge" by the number of parents, never by the subject. Keep
+a change when it is younger than `days` and touches at least one source file and at least one test file. Count
+everything that is left out, by reason. Return the name `c-<10 digits>`, pull request number or null, title, commit,
+parent, merge or not, date, author name, files by role, `flaw` (the advisory id or the pattern that matched in the
+message or in the added lines, else null), `releasedIn` (first tag that contains it, or null) and `packages` (true when
+the undo would change a dependency block of `package.json`).
+
+## src/rehearse/reporter.mjs
+A reporter for `node --test`, plain JavaScript, no imports besides `node:fs`. It appends one JSON line for each
+`test:dequeue`, `test:pass`, `test:fail` and `test:summary` event to the file named by the environment variable
+`RIPCORD_EVENTS`, with `appendFileSync`, so that everything before a crash is kept. Fields: type, name, nesting, file,
+line, skip, todo, kind (`suite` or `test`), counts, failure type, message (at most 2,000 characters). This was tried on
+the real target: when a failing assertion made a test process run out of memory, the last `test:dequeue` still named
+the test that was running.
+
+## src/rehearse/suite.ts
+`runSuite({ folder, target, files?, concurrency, fileTimeoutMs, signal }): Promise<SuiteResult>`.
+- Every test file runs in its own process through `runProcess`, with the reporter, `--max-old-space-size=512`, an empty
+  home folder and `baseEnv`. Pass the absolute path of the file, so that leftovers can be found by path.
+- For each file: `state` is `complete`, `hung` (time limit) or `crashed` (no summary, or a non-zero exit without a
+  failed test); the tests with path (`parent > child`), line, occurrence number for equal paths, and status `pass`,
+  `fail`, `skip` or `todo`; the test that was running when it stopped.
+- A file that hits the time limit is ended. When it has a result for every test that the baseline knows in this file, it
+  counts as `complete` with the note `did not exit`. Else it is `hung`, and every test without a result is `unfinished`,
+  which counts as red. The undo of a fix for a hang looks like this.
+- A parent that failed only because a child failed (`subtestsFailed`) is not a failure of its own.
+- `complete` needs the counts of our records to equal the summary.
+- After the run call `endProcessesUnder(folder)`.
+- Sort files and tests, so that the order never changes a result. Default concurrency: half of the CPU threads,
+  at least 2, at most 6. One suite runs at a time in the whole process: use a queue, because two at once make tests
+  that depend on time fail.
+
+## src/rehearse/baseline.ts
+`measureBaseline` runs the suite twice at the base commit. `knownRed`: the same failure in both. `unstable`: different
+results. A file that hangs or crashes in either run is left out, with the reason. The target is refused when more than 5
+percent of its files are left out, or when no test passes.
+`compare(suite, baseline, removed)` returns every difference that matters: a test that passed and now fails, is skipped
+or is missing; a file that no longer completes; a known red test with a different kind of failure. Tests in `removed`
+may be missing. Unstable tests are ignored and listed.
+
+## src/rehearse/revert.ts
+`gitUndo({ hub, change, base, folder })` runs `git revert --no-commit`, with `-m 1` for merges, and returns `clean` or
+`conflict` with the files by role. A conflict is read from the index (`ls-files -u`), not from the exit code. Any other
+error is thrown. An empty result is `gone`: the change is no longer on the base branch. Files that are neither source
+nor test keep today's version, and are reported as `kept`.
+
+## src/rehearse/trace.ts
+`traceOf({ hub, base, candidate, change, files })` compares `git blame -w` of the base commit and of the candidate commit:
+- `left`: lines of the undone change that are still in the candidate, with file, line and text. Blank lines and lines
+  with only brackets or punctuation do not count.
+- `dropped`: lines of other, newer commits that the candidate no longer has, counted by commit with its title.
+- `added`: lines that are neither on the base commit nor in the version before the change. This is new code.
+- `sameAsGit`: for a control change, whether every source file equals Git's own undo, and the diff when not.
+This also was tried on two real rollbacks: 0 lines left, and "1 line from #6810 dropped", which was true.
+
+## src/rehearse/witness.ts
+Two runs decide whose test is whose. Guessing from the author of a line was tried on 42 real changes and was wrong for 4.
+- **Run A:** today's tests on the rolled-back source.
+- **Run B:** the tests with the change's edits taken back, on the rolled-back source.
+Both are compared with the baseline (`compare`). `judge({ a, b, change, base, hub })` returns:
+- `noticed`: tests that are new red in A and are not red in B. They are the witness. Also `added`: how many tests the
+  change added, so that a card can say "13 of its 15 tests notice".
+- `damage`: tests that are new red in B, with the change that wrote them: the newest commit in the lines of their
+  top-level test (`git blame -w` on the base commit) when it is younger than the undone change (`later`), else `older`.
+- `verdict`: `exact` (someone notices, no damage), `silent` (nobody notices, no damage), `tangled` (damage only in tests
+  of later changes), `damaged` (an older test is red), `unclear` (a file did not finish and we cannot say why).
+A hung or crashed file counts as red in the test that was running, when the reporter recorded it. Output that shows the
+computer ran out of memory (`VirtualAlloc failed`, `Zone Allocation failed`, exit code 0xC000012D) is `Unavailable`,
+never a red test.
+`confirm` runs a file with damage again, alone. When it passes then, the test is unstable for this night, and it is
+judged again. Skip run A's files that B shows to be equal: run A only needs the test files whose content differs between A
+and B, because the source is the same.
+
+## src/rehearse/own-tests.ts
+`planTests({ hub, base, change })` says for each test file of the change: `restore` (nobody touched it since, so take the
+version before the change, or delete it when the change added it), `merged` (Git's undo of this file is clean), or `edit`
+(in conflict).
+`checkTests({ base, after, change, hub })` checks a file that Tirion edited. Split today's version and the new one into the
+text before the first top-level test and one block for each top-level test. A block without any line from the change
+(`git blame -w`) must be byte for byte the same. In blocks with such lines, and in the first part when it has such lines,
+edits are allowed. A test may disappear only when the change added it. No new test may appear unless the change removed
+it. It returns the problems as sentences that can be given to the coding agent, and the added lines for the card.
+
+## Tests
+- Recorded reporter output for nested failures, a skipped test, a todo test, a crash, a hang, tests that print fake
+  events to standard output, five tests with the same name, names with `#`, `>` and quotes.
+- A small Git repository made by the test, with merged changes of every kind: clean, in conflict, needed by a later
+  change, noticed by no test, one whose undo makes a test hang, one whose undo breaks an older test, one whose own test is
+  a new assertion inside an old test, one that changed a constant at the top of a test file, one that fixes an advisory,
+  one that changes a dependency, one without a pull request number. Each gets the right verdict.
+- `traceOf` finds a line that was left behind and a later line that was dropped, and ignores a change of indentation.
+- `checkTests` refuses a file where another test was weakened, renamed or removed.
+- `runSuite` leaves no process behind after a hang. An unstable test is never evidence. A test that turns from pass to
+  skip is a difference.
+- Keep the whole file set under 40 seconds.

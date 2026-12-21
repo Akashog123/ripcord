@@ -5,7 +5,7 @@
 #   bash scripts/cleanup-hackathon-tools.sh --yes            no question
 #   bash scripts/cleanup-hackathon-tools.sh --logout-codex   also sign the Codex CLI out
 #
-# Codex is left alone by default: NightWatch uses the Codex CLI that was already on the machine,
+# Codex is left alone by default: this project uses the Codex CLI that was already on the machine,
 # so its sign-in is not ours to remove.
 set -euo pipefail
 

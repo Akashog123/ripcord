@@ -10,6 +10,7 @@ export default defineConfig(
       '**/coverage/**',
       '**/target-workspace/**',
       '**/.nightwatch/**',
+      '**/.ripcord/**',
       '**/.notes/**',
       '**/runs/**',
     ],

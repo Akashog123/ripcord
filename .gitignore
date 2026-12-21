@@ -5,8 +5,12 @@ coverage/
 .env.*
 !.env.example
 .nightwatch/
+.ripcord/
 target-workspace/
 .scannerwork/
 *.log
 !runs/**/*.log
 .notes/
+
+# Local index of a coding assistant
+.deja/

@@ -1,8 +1,8 @@
-# NightWatch: rules for coding agents
+# Ripcord: rules for coding agents
 
-NightWatch is an unattended overnight crew. Omega agents choose SonarQube findings, prove each one with
-a failing test, hand the fix to headless Tirion, and keep only fixes that pass every gate.
-`nightwatch_master_blueprint.md` is the original brief. Files in `specs/` are newer and win over it.
+Ripcord is an unattended overnight crew that prepares rollbacks of recently merged changes on today's main branch.
+It verifies each rollback with a test witness, the target's checks, an independent inspector and SonarQube, and never merges it without a person.
+`specs/00-ripcord.md` is the design. The other files in `specs/` describe one part each.
 
 ## Checks
 - A harness runs `npm run typecheck`, `npm run lint` and `npm test` after you stop, and sends you the
@@ -30,7 +30,7 @@ a failing test, hand the fix to headless Tirion, and keep only fixes that pass e
 
 ## Omega
 - Read the installed declarations in `node_modules/@future-agi/*/dist/*.d.ts` before you call an API.
-  `.nightwatch/VERIFIED_APIS.md` lists the signatures that were already checked. Newer docs on the web
+  `docs/VERIFIED_APIS.md` lists the signatures that were already checked. Newer docs on the web
   describe a newer version than the one installed.
 
 ## Git
