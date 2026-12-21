@@ -1,0 +1,29 @@
+{
+  "name": "nightwatch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An overnight crew that proves a SonarQube bug with a failing test, fixes it with Tirion, and only keeps fixes that pass the quality gate.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.0.1",
+    "@future-agi/omega-memory": "1.0.1",
+    "@future-agi/omega-sdk": "1.0.1",
+    "@sonar/scan": "5.1.0",
+    "dotenv": "18.0.10",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.17.0",
+    "eslint-plugin-sonarjs": "4.2.3",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  }
+}
