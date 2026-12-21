@@ -5,8 +5,12 @@ a failing test, hand the fix to headless Tirion, and keep only fixes that pass e
 `nightwatch_master_blueprint.md` is the original brief. Files in `specs/` are newer and win over it.
 
 ## Checks
-- Run `npm run typecheck`, `npm run lint` and `npm test` before you finish. All three must pass.
+- A harness runs `npm run typecheck`, `npm run lint` and `npm test` after you stop, and sends you the
+  failures. All three must pass.
+- Do not run npm, npx or vitest yourself: the Windows command sandbox blocks them and the run ends. You may
+  run `node node_modules/typescript/bin/tsc --noEmit` and `node node_modules/eslint/bin/eslint.js .`.
 - Never weaken, skip or delete a test, a lint rule or a compiler option to make a check pass.
+- In your final answer, say what you changed and what you did not check.
 
 ## Code
 - Node 22.18 or later, ESM, strict TypeScript. Relative imports end in `.js`.
@@ -19,6 +23,10 @@ a failing test, hand the fix to headless Tirion, and keep only fixes that pass e
 - Report only what the code checked. "Not run" and "unknown" are valid results; a guess is not.
 - Comments explain why, not what. Do not add comments that restate the code.
 - Add no dependency. Ask in your final answer if one seems necessary.
+
+- Never create a symlink or junction inside a git worktree. Removing the worktree can follow the link and
+  delete the real folder.
+- Text a person reads (logs, reports, README) is plain and confident, with no em dashes and no sales words.
 
 ## Omega
 - Read the installed declarations in `node_modules/@future-agi/*/dist/*.d.ts` before you call an API.

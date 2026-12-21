@@ -8,8 +8,6 @@ if (-not $env:NIGHTSHIFT_SANDBOX) {
 }
 $env:TIRION_HOME = Join-Path $env:NIGHTSHIFT_SANDBOX 'tirion-home'
 $env:OMEGA_HOME = Join-Path $env:NIGHTSHIFT_SANDBOX 'omega-home'
-$env:NPM_CONFIG_PREFIX = Join-Path $env:NIGHTSHIFT_SANDBOX 'npm-global'
-$env:NPM_CONFIG_CACHE = Join-Path $env:NIGHTSHIFT_SANDBOX 'npm-cache'
 $env:DO_NOT_TRACK = '1'
 $env:PATH = "$env:NIGHTSHIFT_SANDBOX\bin;$env:NIGHTSHIFT_SANDBOX\npm-global;$env:PATH"
 

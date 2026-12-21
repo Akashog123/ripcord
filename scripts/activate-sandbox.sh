@@ -18,9 +18,10 @@ _nw_native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else
 export NIGHTSHIFT_SANDBOX
 export TIRION_HOME="${TIRION_HOME:-$(_nw_native "$NIGHTSHIFT_SANDBOX/tirion-home")}"
 export OMEGA_HOME="${OMEGA_HOME:-$(_nw_native "$NIGHTSHIFT_SANDBOX/omega-home")}"
-export NPM_CONFIG_PREFIX="${NPM_CONFIG_PREFIX:-$(_nw_native "$NIGHTSHIFT_SANDBOX/npm-global")}"
-export NPM_CONFIG_CACHE="${NPM_CONFIG_CACHE:-$(_nw_native "$NIGHTSHIFT_SANDBOX/npm-cache")}"
 export DO_NOT_TRACK=1
+# NPM_CONFIG_PREFIX and NPM_CONFIG_CACHE are left alone on purpose. Pointing them outside the workspace
+# makes Tirion ask for extra access, and an unattended run ends with permission_fail.
+unset NPM_CONFIG_PREFIX NPM_CONFIG_CACHE
 # npm puts global commands in <prefix>/bin on macOS and Linux, and in <prefix> on Windows.
 export PATH="$NIGHTSHIFT_SANDBOX/bin:$NIGHTSHIFT_SANDBOX/npm-global/bin:$NIGHTSHIFT_SANDBOX/npm-global:$PATH"
 

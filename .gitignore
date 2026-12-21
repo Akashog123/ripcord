@@ -9,3 +9,4 @@ target-workspace/
 .scannerwork/
 *.log
 !runs/**/*.log
+.notes/
