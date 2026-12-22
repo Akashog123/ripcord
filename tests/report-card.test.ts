@@ -41,7 +41,7 @@ describe('answer-first cards', () => {
     for (const report of [renderHtml(facts), renderMarkdown(facts)]) {
       const [first = ''] = details(report);
       const technical = first.indexOf('<details class="technical">');
-      expect(technical).toBeGreaterThan(first.indexOf('Not undone on purpose:'));
+      expect(technical).toBeGreaterThan(first.indexOf('Left as it is on purpose:'));
       expect(technical).toBeLessThan(first.indexOf('Attempt 1 failed'));
       expect(first.indexOf('Attempt 2 passed')).toBeLessThan(first.indexOf('Suite:'));
       expect(first).toContain('<details class="technical"><summary>Technical details</summary>');
@@ -77,9 +77,19 @@ describe('answer-first cards', () => {
     const facts = fullNight();
     const htmlCards = details(renderHtml(facts));
     const mdCards = details(renderMarkdown(facts));
-    expect(htmlCards).toHaveLength(facts.cards.length);
-    expect(mdCards).toHaveLength(facts.cards.length);
-    facts.cards.forEach((card, index) => {
+    const detailed = facts.cards.filter(card => card.outcome !== 'not_checked' || card.attempts.length > 0);
+    expect(htmlCards).toHaveLength(detailed.length);
+    expect(mdCards).toHaveLength(detailed.length);
+    for (const render of [renderHtml, renderMarkdown]) {
+      const waiting = render(facts).split('<details class="waiting-cards">')[1]?.split('</details>')[0] ?? '';
+      expect(waiting).toContain('1 change without a result');
+      for (const card of facts.cards.filter(card => !detailed.includes(card))) {
+        expect(waiting).toContain(card.title);
+        expect(waiting).toContain(card.sentence);
+        expect(renderCard(card, facts)).toContain('Technical details');
+      }
+    }
+    detailed.forEach((card, index) => {
       const snippets = [renderCard(card, facts), htmlCards[index] ?? '', mdCards[index] ?? ''];
       for (const snippet of snippets) expect(snippet).toContain(card.sentence);
       assertIsolated(snippets, facts.cards.filter((other) => other !== card));

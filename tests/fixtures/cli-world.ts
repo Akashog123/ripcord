@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { acquireInstanceLock, openDurable } from '../../src/durable/index.js';
 import { createEvidence } from '../../src/pipeline/tools.js';
+import { closingEpoch } from '../../src/pipeline/names.js';
 import { json } from '../../src/pipeline/state.js';
 import { outcomes } from '../../src/cli/stored.js';
 import type { Terminal } from '../../src/cli/terminal.js';
@@ -27,7 +28,7 @@ export async function withStored(action: (input: { repo: Repo; env: NodeJS.Proce
       const facts = { ...readyFacts(), change };
       const baseline = await evidence.write('stored/survey/baseline.json', { files: [], checks: [], knownRed: [], unstable: [], excluded: [], redChecks: [] });
       const item = durable.ledger.addItem({ shift: shift.id, name: change.name, title: change.title, payload: json({ change, base: repo.head, baseline }) });
-      await durable.runSteps({ item: item.key, epoch: 'close', steps: [{ id: 'facts', run: async () => ({ path: await evidence.write(`stored/${change.name}/facts.json`, facts) }) }] });
+      await durable.runSteps({ item: item.key, epoch: closingEpoch('ready'), steps: [{ id: 'facts', run: async () => ({ path: await evidence.write(`stored/${change.name}/facts.json`, facts) }) }] });
       durable.ledger.closeItem(item.key, 'ready', 'Stored fixture');
       await action({ repo, durable, name: change.name, env: { TARGET_REPO_PATH: repo.root, PATH: '' } });
     } finally { await durable.close(); }

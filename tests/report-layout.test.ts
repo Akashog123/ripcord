@@ -12,7 +12,7 @@ describe('morning reading layout', () => {
     expect(Array.from(list.matchAll(/<dt>(.*?)<\/dt>/gu), (match) => match[1])).toEqual(labels);
     expect(list.match(/<dd>/gu)).toHaveLength(9);
     expect(list).toContain('<dd>2 h 14 min</dd>');
-    expect(list).toContain('<dd>estimated $1.14</dd>');
+    expect(list).toContain('<dd>$1.14 estimated</dd>');
     expect(list).not.toContain(' | ');
     const table = renderMarkdown(facts).split('| Fact | Value |')[1]?.split('## The cards')[0] ?? '';
     for (const label of labels) expect(table).toContain('| ' + label + ' |');
@@ -28,7 +28,7 @@ describe('morning reading layout', () => {
     expect(document).toContain('.number strong{display:block;white-space:nowrap;overflow-wrap:normal;');
     expect(document).toContain('@media(max-width:400px)');
     expect(document).toContain('.number strong{font-size:1.25rem}');
-    expect(document).toContain('<strong>$1.14</strong>estimated');
+    expect(document).toContain('<strong>$1.14</strong>spent (estimated)');
     expect(document.match(/class="number"/gu)).toHaveLength(4);
     expect(document.indexOf('<div class="numbers">')).toBeLessThan(document.indexOf('<dl'));
   });

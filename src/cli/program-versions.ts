@@ -3,8 +3,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { program } from './program.js';
+import { version } from '../version.js';
 
-export interface ProgramVersions { node: string; commit: string | null; omega: Record<string, string> }
+export interface ProgramVersions { ripcord: string; node: string; commit: string | null; omega: Record<string, string> }
 const metadata = z.object({ name: z.string().startsWith('@future-agi/'), version: z.string().min(1) });
 async function omegaVersions(scope: string): Promise<Record<string, string>> {
   const versions: Record<string, string> = {};
@@ -28,5 +29,5 @@ export async function programVersions(cwd = import.meta.dirname, scope = install
     const head = (await program('git', ['rev-parse', 'HEAD'], cwd, env)).trim();
     commit = /^(?:[a-f\d]{40}|[a-f\d]{64})$/u.test(head) ? head : null;
   } catch { commit = null; }
-  return { node: process.versions.node, commit, omega: scope === undefined ? {} : await omegaVersions(scope).catch(() => ({})) };
+  return { ripcord: version, node: process.versions.node, commit, omega: scope === undefined ? {} : await omegaVersions(scope).catch(() => ({})) };
 }

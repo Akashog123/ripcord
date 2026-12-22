@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { Ledger } from '../src/durable/ledger.js';
+import { acquireInstanceLock } from '../src/durable/instance-lock.js';
 import { outcomes } from '../src/cli/stored.js';
 import { statusLines } from '../src/cli/status.js';
 import { presentLog } from '../src/cli/night-log.js';
@@ -95,6 +96,22 @@ it.each([
       expect(lines.length).toBeLessThanOrEqual(25);
     }
     return Promise.resolve();
+  });
+});
+it.each(['missing', 'empty', 'ended'])('shows preparation while the lock is held with a %s ledger', async state => {
+  await withDirectory(async cwd => {
+    using lock = acquireInstanceLock(join(cwd, '.ripcord', 'instance.lock'));
+    lock.assertHeld();
+    if (state !== 'missing') {
+      using ledger = new Ledger(join(cwd, '.ripcord', 'state.db'), { outcomes });
+      if (state === 'ended') {
+        ledger.startShift({ id: 'old', mode: 'live', baseCommit: 'a'.repeat(40), plannedEnd: new Date() });
+        ledger.endShift('old');
+      }
+    }
+    const io = terminal();
+    expect(await runCli(['status'], { cwd, env: {}, terminal: io.output })).toBe(0);
+    expect(io.lines).toEqual(['Ripcord is running, but no night is open yet. See runs/night-shift.log.']);
   });
 });
 it('makes an empty folder useful without creating a night', async () => {

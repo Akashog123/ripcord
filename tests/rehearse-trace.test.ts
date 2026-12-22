@@ -5,6 +5,33 @@ import { oldTest, ownTest, source, withChange, withFolder, withRepo } from './fi
 
 vi.setConfig({ testTimeout: 90_000 });
 
+test.each([false, true])('A moved validation cannot hide behind its parent copy, renamed: %s', async renamed => {
+  await withRepo(async repo => {
+    const body = (moved: boolean): string => source(1) + 'function check(x) {\n'
+      + (moved ? '  validate(x);\n' : '') + '  prepare(x);\n  apply(x);\n'
+      + (moved ? '' : '  validate(x);\n') + '  finish(x);\n}\n';
+    const parent = await repo.commit('older validation', { 'src/a.mjs': body(false) });
+    const commit = await repo.commit('move validation', { 'src/a.mjs': body(true), 'test/a.mjs': oldTest + ownTest });
+    const change = await repo.change(commit);
+    const file = renamed ? 'src/renamed.mjs' : 'src/a.mjs';
+    const base = renamed ? await repo.commit('rename', { 'src/a.mjs': null, [file]: body(true) }) : commit;
+    const bad = await traceOf({ hub: repo.hub, base, candidate: base, change, files: [], gitCommit: parent });
+    expect(bad.left).toContainEqual({ file, line: 11, text: '  validate(x);' });
+    const candidate = await repo.commit('undo move', { [file]: body(false) });
+    expect((await traceOf({ hub: repo.hub, base, candidate, change, files: [], gitCommit: parent })).left).toEqual([]);
+  });
+});
+
+test('Blame alignment on an equal line that Git slides is not retained code', async () => {
+  await withRepo(async repo => {
+    const parent = await repo.commit('one validation', { 'src/a.mjs': source(1) + 'validate(x);\n' });
+    const commit = await repo.commit('duplicate validation', { 'src/a.mjs': source(2) + 'validate(x);\nvalidate(x);\n', 'test/a.mjs': oldTest + ownTest });
+    const change = await repo.change(commit);
+    const candidate = await repo.commit('undo with later padding', { 'src/a.mjs': source(1) + 'validate(x);\n// later padding\n' });
+    expect((await traceOf({ hub: repo.hub, base: commit, candidate, change, files: [], gitCommit: parent })).left).toEqual([]);
+  });
+});
+
 test('A removed guard must be restored with its original multiplicity', async () => {
   await withRepo(async repo => {
     const guard = 'if (!user.isAdmin) throw Error();\n';

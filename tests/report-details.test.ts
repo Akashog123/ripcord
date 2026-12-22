@@ -34,7 +34,7 @@ describe('report evidence details', () => {
     const facts = { ...fullNight(), cards: [card] };
     for (const report of [renderCard(card, facts), renderHtml(facts), renderMarkdown(facts)]) {
       const text = visible(report);
-      expect(text).toContain('Not undone on purpose: docs/Reference/Reply.md');
+      expect(text).toContain('Left as it is on purpose: docs/Reference/Reply.md');
       expect(text).toContain('0 lines of the original source change left.');
       expect(text).not.toContain('0 lines of the original change left.');
       expect(text).toContain(unstable === 1
@@ -77,7 +77,7 @@ describe('report evidence details', () => {
     const card = makeCard(1, 'ready');
     const facts = { ...fullNight(), cards: [card] };
     for (const report of [renderCard(card, facts), renderHtml(facts), renderMarkdown(facts)]) {
-      for (const label of ['Not undone on purpose:', 'unstable test gave', 'unstable tests gave', 'Not restored', 'Also removed', 'Outside the change']) {
+      for (const label of ['Left as it is on purpose:', 'unstable test gave', 'unstable tests gave', 'Not restored', 'Also removed', 'Outside the change']) {
         expect(report).not.toContain(label);
       }
     }

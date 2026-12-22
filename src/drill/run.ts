@@ -1,6 +1,7 @@
 import { join, dirname } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { acquireInstanceLock, AlreadyRunningError, openDurable } from '../durable/index.js';
+import { recordResume, recordShiftStart, resumeLog } from '../pipeline/resume.js';
 import { logWord } from '../pipeline/log.js';
 import { survey, probeAndRank, changeItems } from '../pipeline/survey.js';
 import { checkCanary, finishCanary } from '../pipeline/canary.js';
@@ -8,6 +9,8 @@ import { undoChange } from '../pipeline/change.js';
 import { releaseUnusedAttemptReservations } from '../pipeline/meter.js';
 import * as steps from '../pipeline/steps.js';
 import type { Durable, Tools } from '../pipeline/tools.js';
+import { outcomes as outcomeWords } from '../report/card.js';
+import type { Outcome } from '../report/types.js';
 import { collectFacts } from '../report/collect.js';
 import { writeReports } from '../report/index.js';
 import { CommandError, type Terminal } from '../cli/terminal.js';
@@ -19,7 +22,11 @@ import { pacedDurable } from './pace.js';
 import { suiteQueue } from '../rehearse/suite-queue.js';
 
 export interface DrillOptions { cwd: string; fresh?: boolean; killAt?: number; terminal: Pick<Terminal, 'write'> }
-const outcomes = ['ready', 'unwitnessed', 'tangled', 'brings_back', 'gave_up', 'not_checked'];
+const outcomes: Outcome[] = ['ready', 'unwitnessed', 'tangled', 'brings_back', 'gave_up', 'not_checked'];
+function outcomeText(outcome: string | null): string {
+  const known = outcomes.find(value => value === outcome);
+  return known ? outcomeWords[known] : 'unknown';
+}
 function events(tools: Tools, options: DrillOptions): () => void {
   let starts = 0;
   return tools.durable.ledger.onEvent(event => {
@@ -31,7 +38,7 @@ function events(tools: Tools, options: DrillOptions): () => void {
   });
 }
 async function report(tools: Tools, root: string, shift: string): Promise<void> {
-  const facts = await collectFacts({ ...tools.durable, evidence: tools.evidence, git: tools.hub.git, shift, repo: 'drill/router' });
+  const facts = await collectFacts({ ...tools.durable, evidence: tools.evidence, git: tools.hub.git, redact: tools.redact, shift, repo: 'drill/router' });
   facts.headline = 'DRILL: the cord was pulled, not the plug';
   facts.sentence = 'DRILL checks use local stand-ins. No remote service was contacted.';
   await writeReports(facts, root);
@@ -44,13 +51,10 @@ async function resume(tools: Tools, shift: string): Promise<number> {
   const seconds = last ? Math.max(0, Math.floor((Date.now() - Date.parse(last.time)) / 1000)) : 0;
   tools.log.append({ sequence: 0, time: new Date().toISOString(), shift, kind: 'resume', level: 'INFO', data: null,
     message: `Found ${String(changeItems(tools, shift, true).length)} open changes. Down for ${String(seconds)} seconds.` }, 'RESUME');
-  ledger.resumeShift(shift);
+  recordResume(tools, ledger.resumeShift(shift));
   releaseUnusedAttemptReservations(tools, shift);
   ledger.settleOpen(shift);
-  await tools.log.resume({ ...tools.durable, shift, maxAttempts: 2, epochs: { survey: ['fetch', 'list', 'baseline', 'enqueue'], canary: ['commit', 'publish', 'gate', 'close'],
-    probe: ['revert', 'witness'], rank: ['rank'], close: ['pull', 'facts'],
-    'write-1': ['plan', 'rewrite', 'tests'], 'write-2': ['plan', 'rewrite', 'tests'],
-    'prove-1': ['trace', 'suite', 'inspect', 'publish', 'sonar'], 'prove-2': ['trace', 'suite', 'inspect', 'publish', 'sonar'] } });
+  await resumeLog(tools, ledger.requireShift(shift));
   return saved;
 }
 async function work(tools: Tools, root: string, shift: string, canary: 'rejected' | 'not_rejected' | 'unknown'): Promise<void> {
@@ -74,7 +78,7 @@ function table(tools: Tools, fixture: Fixture, shift: string, output: DrillOptio
   for (const recording of fixture.recordings) {
     const item = tools.durable.ledger.requireItem(`${shift}/c-${recording.commit.slice(0, 10)}`);
     if (item.outcome === recording.outcome) correct++;
-    output.write(`DRILL #${String(recording.number)} | ${item.outcome ?? 'unknown'} | ${item.reason ?? 'No reason recorded.'}`);
+    output.write(`DRILL #${String(recording.number)} | ${outcomeText(item.outcome)} | ${item.reason ?? 'No reason recorded.'}`);
   }
   output.write(`DRILL ${String(correct)} of 10 outcomes as expected`);
   return correct === 10 ? 0 : 1;
@@ -87,12 +91,13 @@ async function execute(root: string, fixture: Fixture, durable: Durable, options
   try {
     tools = await makeDrillTools(root, pacedDurable(durable), new DrillLog(root, text => { options.terminal.write(text); }), server.url);
     const leftovers = await tools.endProcessesUnder(join(root, 'folders'), { programs: ['node', 'git'] });
-    if (leftovers.foreign.length || leftovers.survived.length) throw new Error('DRILL work folders still have writers; stop them and try again.');
+    if (leftovers.foreign.length || leftovers.survived.length) throw new CommandError('DRILL work folders still have writers; stop them and try again.', 3);
     await tools.hub.recover(); await tools.workspace.sweep();
     const saved = durable.ledger.database.prepare('SELECT id FROM shift WHERE id = ?').get('drill');
     const previous = saved ? durable.ledger.requireShift('drill') : undefined;
     const skipped = previous ? await resume(tools, previous.id) : 0;
     const shift = previous ?? durable.ledger.startShift({ id: 'drill', mode: 'drill', baseCommit: fixture.base, plannedEnd: new Date(Date.now() + 86_400_000) });
+    if (!previous) recordShiftStart(tools, shift);
     unsubscribe = events(tools, options);
     await survey(tools, shift);
     const canary = await checkCanary(tools, shift, fixture.base);
@@ -105,7 +110,7 @@ async function execute(root: string, fixture: Fixture, durable: Durable, options
     options.terminal.write(`DRILL ${String(skipped)} finished steps were not run again.`);
     options.terminal.write(`DRILL HTML report: ${join(root, 'morning-report.html')}`);
     options.terminal.write('DRILL Run npx ripcord doctor to prepare a real night.');
-    if (exit === 0) await writeFile(join(root, '.finished'), 'DRILL complete\n');
+    await writeFile(join(root, '.finished'), 'DRILL complete\n');
     return exit;
   } finally { unsubscribe?.(); await tools?.lessons.close(); await server.close(); }
 }

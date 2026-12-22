@@ -3,6 +3,7 @@ import { renderCard, renderHtml, renderMarkdown, summarize } from '../src/report
 import { confessions } from '../src/report/confessions.js';
 import { commandTarget } from '../src/report/names.js';
 import { timelineTicks } from '../src/report/timeline-axis.js';
+import { plainText } from '../src/report/presentation.js';
 import { fullNight, makeCard } from './fixtures/report-night.js';
 
 const instant = (minutes: number): string => new Date(Date.UTC(2026, 11, 22, 0, minutes)).toISOString();
@@ -25,7 +26,8 @@ describe('report refinements for short and long nights', () => {
       'What we got wrong', 'What we could not do', 'What we did not check', 'What was already broken', 'Where the time went',
     ]);
     expect(result.groups.reduce((count, group) => count + group.lines.length, 0)).toBe(12);
-    expect(result.empty).toHaveLength(2);
+    expect(result.empty).toHaveLength(1);
+    expect(result.empty.map(value => plainText(value)).join('\n')).not.toContain('more, listed');
     for (const render of [renderHtml, renderMarkdown]) {
       const report = render(facts);
       expect(report).toContain('17 min waiting for the model server');

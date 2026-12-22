@@ -9,7 +9,7 @@ import * as defaults from './steps.js';
 import type { Steps } from './steps.js';
 import { applyAttemptStatus, contextFor, evidenceName, factsFor, json, payload, reasonOf, throwIfBudgetExceeded } from './state.js';
 import { changeLabel, outcomeLine, pullRequestTitle, stepLine } from './texts.js';
-import { branchName, keptName } from './names.js';
+import { branchName, closingEpoch, keptName } from './names.js';
 import { waitingForCanary } from './canary-retry.js';
 import { outcomeWord } from './log.js';
 import { suiteFailure } from './step-text.js';
@@ -90,9 +90,10 @@ async function rememberLesson(context: ItemContext, facts: ItemFacts): Promise<v
 export async function closeChange(context: ItemContext, facts: ItemFacts, decision = decideOutcome(facts), signal?: AbortSignal): Promise<ChangeResult> {
   const { tools, item } = context;
   try {
-  const saved = await tools.durable.runSteps({ item: item.key, epoch: `close-${decision.outcome}`, ...(signal ? { signal } : {}), steps: [
+  if (decision.outcome === 'ready') await finishPull(context, decision, facts);
+  const saved = await tools.durable.runSteps({ item: item.key, epoch: closingEpoch(decision.outcome), ...(signal ? { signal } : {}), steps: [
     { id: 'pull', run: async () => {
-      await finishPull(context, decision);
+      if (decision.outcome !== 'ready') await finishPull(context, decision, facts);
       return null;
     } }, { id: 'facts', run: async () => {
     try { await rememberLesson(context, facts); }
@@ -106,6 +107,7 @@ export async function closeChange(context: ItemContext, facts: ItemFacts, decisi
   return recordClosure(context, facts, decision);
   } catch (error) {
     signal?.throwIfAborted();
+    if (error instanceof Unavailable) return postpone(context, error.message, error.retryAfterMs);
     return fallbackClosure(context, facts, decision, error);
   }
 }
@@ -127,8 +129,25 @@ export function recordClosure(context: ItemContext, facts: ItemFacts, decision: 
       + (decision.outcome === 'ready' && facts.pull ? ' ' + facts.pull.url : '') });
   return { status: 'closed', facts, decision };
 }
-export async function finishPull(context: ItemContext, decision: OutcomeDecision): Promise<void> {
-  if (decision.outcome === 'ready') return;
+export class PullChanged extends Error {}
+
+async function confirmReadyPull(context: ItemContext, facts: ItemFacts): Promise<void> {
+  const { tools } = context;
+  if (!facts.pull || !facts.final) throw new PullChanged('The verified pull request is missing');
+  try {
+    const pull = tools.github.pullRequest ? await tools.github.pullRequest(facts.pull.number)
+      : await tools.github.reopenPullRequest(facts.pull.number, facts.final);
+    if (pull.headRefOid !== facts.final || pull.baseRefName !== tools.target.baseBranch || pull.isCrossRepository || pull.state === 'MERGED') {
+      throw new PullChanged('The pull request no longer matches the verified rollback');
+    }
+    if (pull.state === 'CLOSED') await tools.github.reopenPullRequest(pull.number, facts.final);
+  } catch (error) {
+    if (error instanceof PullChanged) throw error;
+    throw new Unavailable(tools.redact(error instanceof Error ? error.message : String(error)));
+  }
+}
+export async function finishPull(context: ItemContext, decision: OutcomeDecision, facts?: ItemFacts): Promise<void> {
+  if (decision.outcome === 'ready') return confirmReadyPull(context, facts ?? await factsFor(context, 'unknown'));
   const { tools, change } = context;
   const finals: string[] = [];
   for (let attempt = 1; attempt <= tools.config.maxAttemptsPerChange; attempt++) {

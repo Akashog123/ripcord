@@ -51,9 +51,11 @@ function checkNumbersAndCards(): void {
   const drill = { ...facts, mode: 'drill' as const };
   for (const report of [renderHtml(drill), renderMarkdown(drill)]) {
     const summaries = Array.from(report.matchAll(/<details class="card(?: danger)?">\s*<summary>([\s\S]*?)<\/summary>/gu), match => match[1]);
-    assert.equal(summaries.length, facts.cards.length);
+    const detailedCount = facts.cards.filter(card => card.outcome !== 'not_checked' || card.attempts.length > 0).length;
+    assert.equal(summaries.length, detailedCount);
+    assert.ok(report.includes('<details class="waiting-cards"><summary>1 change without a result</summary>'));
     for (const summary of summaries) assert.match(summary ?? '', /^DRILL:/u);
-    assert.equal(report.match(/<details class="technical"><summary>Technical details<\/summary>/gu)?.length, facts.cards.length);
+    assert.equal(report.match(/<details class="technical"><summary>Technical details<\/summary>/gu)?.length, detailedCount);
     assert.doesNotMatch(report, /<details[^>]*\bopen\b/gu);
   }
 }

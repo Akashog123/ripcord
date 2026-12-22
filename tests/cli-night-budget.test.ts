@@ -4,7 +4,7 @@ import { Ledger } from '../src/durable/ledger.js';
 import { loadConfig } from '../src/config.js';
 import { recordProgramStart, restoredBudget } from '../src/cli/night-start.js';
 import { withDirectory } from './fixtures/repo.js';
-const versions = { node: '24.12.0', commit: 'b'.repeat(40), omega: { '@future-agi/omega-core': '1.0.1' } };
+const versions = { ripcord: '1.2.3-recorded', node: '24.12.0', commit: 'b'.repeat(40), omega: { '@future-agi/omega-core': '1.0.1' } };
 
 it('restores the first stored limit for both an automatic restart and a later start, ignoring changed defaults and flags', async () => {
   await withDirectory(async root => {

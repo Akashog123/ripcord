@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Unavailable, Verdict, type Results, type Step } from '../durable/index.js';
 import type { PullRequest } from '../github/github.js';
 import type { AttemptContext, GateResult, ProbeResult, RewriteResult, TestsResult, WitnessResult } from './tools.js';
@@ -14,7 +15,8 @@ async function trace(context: AttemptContext, final: string, undo?: ProbeResult)
   const result = await tools.traceOf({ hub: tools.hub, base, candidate: final, change, files,
     ...(gitCommit ? { gitCommit } : {}) });
   const path = await evidence(context, `trace-${String(context.attempt)}`, result);
-  const small = { ...result, left: result.left.slice(0, 20), added: result.added.slice(0, 20),
+  const leftHash = createHash('sha256').update(JSON.stringify(result.left.map(({ file, text }) => [file, text]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))))).digest('hex').slice(0, 16);
+  const small = { ...result, leftCount: result.left.length, leftHash, left: result.left.slice(0, 20), added: result.added.slice(0, 20),
     diff: null, gitDiff: result.gitDiff.slice(0, 20), evidence: path };
   if (result.left.length || result.untraceable.length) throw new Verdict(json(context,
     { reason: result.untraceable.length ? 'Some source could not be traced' : 'Lines of the change remain', trace: small, evidence: path }));

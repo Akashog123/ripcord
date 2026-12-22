@@ -2,7 +2,7 @@
 
 Nothing was merged.
 
-**2** ready · **1** Git could not do · **2 of 3** same as Git's own undo · estimated **$1.14**
+**2** ready · **1** Git could not do · **2 of 3** same as Git's own undo · spent (estimated) **$1.14**
 
 harbor/web, night of 2026-05-01. Times are UTC (recorded offset missing).
 
@@ -44,15 +44,15 @@ CVE-2026-12345 comes back. Do not undo #7385 Reject encoded traversal in static 
 
 **What we did not check**
 
-- The model service was down when the body-buffer check was due: #7387 Bound request body buffering.
-- The MIME database undo changes installed packages: aaaaaaaaa8 Update the MIME database.
-- 4 are older than the window.
-- 2 above the limit for one night.
+- Not checked (The model service was down when the body-buffer check was due): #7387 Bound request body buffering.
+- Not checked, because the undo changes installed packages: aaaaaaaaa8 Update the MIME database.
+- 4 changes are older than the window and were left out.
+- 2 changes are above the limit for one night and were left out.
 
 **What was already broken**
 
 - Before we started: 415 tests in 28 files, lint and type check green.
-- test/tls.test.ts: renews a short-lived certificate was already failing. test/stream.test.ts: closes a socket before timeout was unstable before we started. test/browser.test.ts was excluded. No browser on this worker.
+- and 3 more, listed in the technical details
 
 **Where the time went**
 
@@ -84,12 +84,20 @@ SonarQube rejected 1 rollback.
 | Restarts | no restarts |
 | Changes looked at | 8 |
 | Left out | 6 |
-| Spend | estimated $1.14 |
+| Spend | $1.14 estimated |
 | Base | dddddddddd Keep abort handling after flush |
 | Shift | 2026-05-02-2300 (harbor/web) |
 | SonarQube test | rejected our planted bug, as it should |
 
+<details class="report-technical technical"><summary>Technical details</summary>
 
+### What was already broken
+
+- Already failing before we started: renews a short-lived certificate (test/tls.test.ts).
+- Unstable before we started: closes a socket before timeout (test/stream.test.ts).
+- Left out: test/browser.test.ts, because no browser on this worker.
+
+</details>
 
 ## The cards
 
@@ -109,7 +117,7 @@ Tests that notice this undo:
 
 Read these lines: lib/router.ts:84: return match.parent.params;
 
-Not undone on purpose: docs/Reference/Reply.md
+Left as it is on purpose: docs/Reference/Reply.md.
 
 <details class="technical"><summary>Technical details</summary>
 
@@ -328,7 +336,7 @@ Blocked by: #7401 Stop writes after abort.
 
 This undo also takes out 1 line that is older than the change.
 
-lib/stream.ts:42: if (!signal.aborted) write(chunk);
+- lib/stream.ts:42: if (!signal.aborted) write(chunk);
 
 <details class="technical"><summary>Technical details</summary>
 
@@ -565,42 +573,9 @@ Not recorded: SonarQube, suite, inspector, Tirion, trace, branch, final commit, 
 
 </details>
 
-<details class="card">
-<summary>Not checked: aaaaaaaaa8 Update the MIME database</summary>
+<details class="waiting-cards"><summary>1 change without a result</summary>
 
-<a id="c-aaaaaaaaa8"></a>
-
-The MIME database undo changes installed packages.
-
-No test is recorded as noticing this undo.
-
-#### Outside the change
-
-node_modules/mime-db/db.json
-
-<details class="technical"><summary>Technical details</summary>
-
-**What was checked**
-
-Git: gone.
-
-**Where it is**
-
-Internal name: c-aaaaaaaaa8.
-
-Repository: harbor/web. Change: aaaaaaaaa8.
-
-Checks use base: dddddddddd.
-
-**The change**
-
-Written by Casey Liu, on main since 2026-05-01 19:08; not released yet.
-
-Not recorded: SonarQube, suite, inspector, Tirion, trace, branch, final commit, trace id, test time, recheck duration.
-
-
-
-</details>
+- <a id="c-aaaaaaaaa8"></a>aaaaaaaaa8 Update the MIME database: The MIME database undo changes installed packages.
 
 </details>
 

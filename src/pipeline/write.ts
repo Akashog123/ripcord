@@ -5,7 +5,7 @@ import type { Folder } from '../git/hub.js';
 import type { AttemptContext, Plan, ProbeResult, RewriteResult, TestsResult } from './tools.js';
 import { commitAuthor, keptName } from './names.js';
 import { rewriteTask, testsTask, plainText } from './texts.js';
-import { commands, evidence, evidenceName, inFolder, json, prior, putMarkers, reject, validateEdits } from './step-support.js';
+import { commands, evidence, evidenceName, inFolder, json, prior, putMarkers, reject, snapshot, validateEdits } from './step-support.js';
 import { editWithTirion, saveReceipt, settleAbandoned } from './tirion-step.js';
 import { planTests } from '../rehearse/own-tests.js';
 import { sharedTestLines } from '../rehearse/test-permissions.js';
@@ -68,25 +68,36 @@ async function plan(context: AttemptContext): Promise<Planned> {
   });
 }
 
-async function restoreTests(context: AttemptContext, folder: Folder): Promise<void> {
-  const files = context.change.files.tests;
-  if (files.length) await folder.git.run(['--literal-pathspecs', 'restore', `--source=${context.base}`, '--staged', '--worktree', '--', ...files]);
+async function restoreTests(context: AttemptContext, folder: Folder, files: readonly string[]): Promise<void> {
+  if (!files.length) return;
+  const existing = new Set((await folder.git.run(['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', context.base, '--', ...files])).split('\0').filter(Boolean));
+  const restore = files.filter(file => existing.has(file));
+  const remove = files.filter(file => !existing.has(file));
+  if (restore.length) await folder.git.run(['--literal-pathspecs', 'restore', `--source=${context.base}`, '--staged', '--worktree', '--', ...restore]);
+  if (remove.length) await folder.git.run(['--literal-pathspecs', 'rm', '-f', '--ignore-unmatch', '--', ...remove]);
 }
 
 async function rewrite(context: AttemptContext, planned: Planned, signal?: AbortSignal): Promise<RewriteResult> {
   const { tools, base, change } = context;
   return inFolder(context, base, 'rewrite', async folder => {
-    if (planned.conflicts.length) {
-      await tools.gitUndo({ hub: tools.hub, base, change, folder, target: tools.target });
-      await restoreTests(context, folder);
+    const undo = await tools.gitUndo({ hub: tools.hub, base, change, folder, target: tools.target });
+    await restoreTests(context, folder, undo.files.tests);
+    if (!planned.conflicts.length && undo.files.source.length) {
+      await folder.git.run(['--literal-pathspecs', 'restore', `--source=${base}`, '--staged', '--worktree', '--', ...undo.files.source]);
     }
+    const prepared = await snapshot(context, folder, base, 'rewrite-prepared');
     const saved = await tools.evidence.read(planned.evidence);
     const conflict = saved !== null && typeof saved === 'object' && !Array.isArray(saved) ? saved.conflict : null;
     const task = rewriteTask({ change, brief: { mustGo: planned.mustGo, mustStay: planned.mustStay, trap: planned.trap },
-      files: planned.allowed, conflict: typeof conflict === 'string' ? conflict : null,
+      files: planned.allowed, documents: undo.documents, conflict: typeof conflict === 'string' ? conflict : null,
       feedback: context.feedback, commands: commands(context), markerId: tools.randomId(),
       ...(planned.remaining ? { remaining: planned.remaining } : {}) });
-    const result = await editWithTirion(context, folder, task, planned.allowed, 'rewrite', base, signal);
+    const edited = await editWithTirion(context, folder, task, planned.allowed, 'rewrite', prepared.commit, signal);
+    const paths = [...new Set([...planned.allowed, ...undo.documents])];
+    const candidate = await tools.hub.compose({ base, take: [{ from: edited.commit, paths }],
+      message: 'Ripcord candidate', author: commitAuthor });
+    await validateEdits(context, candidate.commit, candidate.changed, paths, 'rewrite');
+    const result = { ...edited, commit: candidate.commit };
     await saveReceipt(context, 'candidate', result.commit, result, signal);
     return result;
   });
@@ -116,11 +127,14 @@ async function undoTestEdits(context: AttemptContext, candidate: RewriteResult, 
   let tirion: RewriteResult | null = null;
   if (undone.conflicts.length) {
     const permissions = await testPermissions(context);
-    tirion = await inFolder(context, combined.commit, 'tests', async folder => {
+    const stored = await reconcile(context, 'test-edit', combined.commit);
+    tirion = stored === undefined ? await inFolder(context, combined.commit, 'tests', async folder => {
       await putMarkers(context, folder, undone.markers);
-      return editWithTirion(context, folder, testsTask({ change, files: undone.conflicts, conflicts: undone.markers, permissions,
+      const edited = await editWithTirion(context, folder, testsTask({ change, files: undone.conflicts, conflicts: undone.markers, permissions,
         feedback: context.feedback, commands: commands(context), markerId: tools.randomId() }), undone.conflicts, 'tests', combined.commit, signal);
-    });
+      await saveReceipt(context, 'test-edit', edited.commit, edited, signal);
+      return edited;
+    }) : rewriteSchema.parse(stored) as RewriteResult;
     testCommit = tirion.commit;
   }
   const checked = await tools.checkTests({ hub: tools.hub, base, after: testCommit, change });
@@ -150,7 +164,7 @@ const rewriteSchema = z.object({ commit: z.string(), words: z.string().max(600),
 const testsSchema = z.object({ commit: z.string(), evidence: z.string(), tirion: rewriteSchema.nullable(),
   recounted: z.array(z.object({ file: z.string(), line: z.number().int(), old: z.string(), new: z.string() })).optional() });
 
-async function reconcile(context: AttemptContext, kind: 'candidate' | 'final') {
+async function reconcile(context: AttemptContext, kind: 'candidate' | 'final' | 'test-edit', expectedParent = context.base) {
   settleAbandoned(context, kind === 'candidate' ? 'rewrite' : 'tests');
   const name = keptName(context.shift.id, context.change.commit, kind, context.attempt);
   const commit = await context.tools.hub.kept(name);
@@ -160,10 +174,10 @@ async function reconcile(context: AttemptContext, kind: 'candidate' | 'final') {
     if (commit === undefined && error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
     throw error;
   }
-  const result = kind === 'candidate' ? rewriteSchema.parse(receipt) : testsSchema.parse(receipt);
+  const result = kind === 'final' ? testsSchema.parse(receipt) : rewriteSchema.parse(receipt);
   if (commit === undefined) {
     const parent = (await context.tools.hub.git.run(['rev-parse', `${result.commit}^`])).trim();
-    if (parent !== context.base) throw new Error('Receipt commit has the wrong parent');
+    if (parent !== expectedParent) throw new Error('Receipt commit has the wrong parent');
     await context.tools.hub.keep(name, result.commit);
   } else if (result.commit !== commit) throw new Error('Kept commit does not match its evidence');
   return json(context, result);

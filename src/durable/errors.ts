@@ -25,6 +25,13 @@ export class BudgetExceeded extends Error {
   }
 }
 
+export class CrewCallBudgetRefused extends Error {
+  constructor() {
+    super('the request to the crew costs more than the money set aside for one call');
+    this.name = 'CrewCallBudgetRefused';
+  }
+}
+
 /** A service was down. Nothing was learned about the work, so no attempt is spent. */
 export class Unavailable extends Error {
   readonly retryAfterMs: number | undefined;

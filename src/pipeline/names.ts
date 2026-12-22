@@ -6,6 +6,8 @@ export function evidenceName(shift: string, name: string, file: string): string 
   return `s-${id}/${name}/${file}.json`;
 }
 
+export function closingEpoch(outcome: string): string { return `close-${outcome}`; }
+
 export const commitAuthor = { name: 'Ripcord', email: 'ripcord@ripcord.invalid' } as const;
 
 export function changeName(commit: string): string {
@@ -18,7 +20,7 @@ export function itemKey(shift: string, commit: string): string {
   return `${shift}/${changeName(commit)}`;
 }
 
-export function keptName(shift: string, commit: string, kind: 'git-undo' | 'candidate' | 'final', attempt?: number): string {
+export function keptName(shift: string, commit: string, kind: 'git-undo' | 'candidate' | 'final' | 'test-edit', attempt?: number): string {
   if (!shift) throw new Error('Shift id must not be empty');
   const suffix = createHash('sha256').update(shift).digest('hex').slice(0, 8);
   const name = `${changeName(commit)}-${suffix}-${kind}`;

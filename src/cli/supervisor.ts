@@ -9,6 +9,7 @@ import { watch, type WatchOptions } from './crew-watch.js';
 import { preflight } from './night-checks.js';
 import { nightLog } from './night-log.js';
 import { failureReason } from './night-errors.js';
+import { unreportedShift } from './report-repair.js';
 import type { ChildEnd } from './crew-watch.js';
 import type { ShiftLog } from '../durable/shift-log.js';
 import type { Locations } from './paths.js';
@@ -20,6 +21,7 @@ interface OpenShift { id: string; end: string; started?: string }
 export interface SupervisorOptions extends WatchOptions {
   entry?: string; prefix?: string[]; waits?: readonly number[]; now?: () => number;
   preflight?: () => Promise<boolean>; readShift?: () => OpenShift | null;
+  readUnreported?: () => string | null;
   spawn?: (args: string[]) => ChildProcess;
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
 }
@@ -111,6 +113,10 @@ function retryWait(state: SupervisorState, ended: ChildEnd, open: OpenShift | nu
 }
 function nextTry(state: SupervisorState, ended: ChildEnd): { code: number } | { wait: number } {
   const active = state.readShift(), open = active?.id === state.shift ? active : null;
+  if (ended.clean === 3 && state.plannedEnd !== undefined && state.plannedEnd <= state.now()) {
+    state.context.terminal.write('Another process still holds this night; see npx ripcord status.');
+    return { code: 3 };
+  }
   if (ended.clean !== null && (!open || ended.clean === 0 || ended.clean === 130)) return { code: ended.clean };
   if (state.plannedEnd !== undefined && state.plannedEnd <= state.now()) {
     if (ended.clean === null && state.startedAt < state.plannedEnd && !state.closingRetry) {
@@ -128,6 +134,14 @@ function nextTry(state: SupervisorState, ended: ChildEnd): { code: number } | { 
   }
   return { wait: open ? Math.min(wait, Math.max(0, Date.parse(open.end) - state.now())) : wait };
 }
+function stoppedResult(state: SupervisorState, ended: ChildEnd): number {
+  if (ended.clean === 0) {
+    state.context.terminal.write('The night has ended. Report: runs/MORNING_REPORT.md');
+    return 0;
+  }
+  state.context.terminal.write('Stopped. The same command goes on with this shift.');
+  return 130;
+}
 async function supervise(state: SupervisorState, args: string[]): Promise<number> {
   const isStopped = (): boolean => state.stopped.signal.aborted;
   const stop = stopHandler(state.now, state.stopped, () => state.child);
@@ -136,7 +150,7 @@ async function supervise(state: SupervisorState, args: string[]): Promise<number
   try {
     while (!isStopped()) {
       const ended = await runCrew(state, args);
-      if (isStopped()) break;
+      if (isStopped()) return stoppedResult(state, ended);
       const action = nextTry(state, ended);
       if ('code' in action) return action.code;
       try { await sleep(action.wait, state.stopped.signal); }
@@ -153,16 +167,40 @@ async function closeExpired(state: SupervisorState, stored: OpenShift): Promise<
   let failure: number;
   try {
     const ended = await runCrew(state, []);
-    if (state.stopped.signal.aborted) {
-      state.context.terminal.write('Stopped. The same command goes on with this shift.');
-      return 130;
-    }
+    if (state.stopped.signal.aborted) return stoppedResult(state, ended);
     if (ended.clean === 0 && state.readShift()?.id !== stored.id) { state.shift = undefined; state.plannedEnd = undefined; return undefined; }
     failure = ended.clean === 0 ? 1 : ended.clean ?? 1;
   } catch { failure = 1; }
   finally { for (const signal of signals) process.removeListener(signal, stop); }
   state.context.terminal.write('Closing the old night failed; no new night was started. Inspect runs/night-shift.log and try again.');
   return failure;
+}
+function rememberedShift(read: () => OpenShift | null, initial: OpenShift | null, warn: (message: string) => void): () => OpenShift | null {
+  let last = initial;
+  const reasons = new Set<string>();
+  return () => {
+    try { last = read(); }
+    catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      if (!reasons.has(reason)) {
+        reasons.add(reason);
+        warn(`The stored night could not be read: ${reason}`);
+      }
+    }
+    return last;
+  };
+}
+async function repairReport(context: StartContext, options: SupervisorOptions): Promise<void> {
+  try {
+    const shift = (options.readUnreported ?? (() => unreportedShift(context.paths)))();
+    if (!shift) return;
+    const child = spawnCrew(context, options, ['--shift', shift]);
+    const ended = await watch(child, () => undefined, () => undefined, options);
+    if (ended.clean === 0) return;
+  } catch {
+    // The old report must not prevent a new night from starting.
+  }
+  context.terminal.write('The last report could not be repaired; run npx ripcord report to read the stored results.');
 }
 export async function startSupervisor(context: StartContext, options: SupervisorOptions = {}): Promise<number> {
   const args = shiftArguments(context), readShift = options.readShift ?? (() => openShift(context.paths));
@@ -171,12 +209,16 @@ export async function startSupervisor(context: StartContext, options: Supervisor
   const state: SupervisorState = { context, options, now, readShift, shift: stored?.id, child: undefined, blocked: false,
     startedAt: now(), firstCrewAt: undefined, plannedEnd: stored ? Date.parse(stored.end) : undefined, closingRetry: false,
     log: nightLog(context.paths, context.env, context.terminal), stopped: new AbortController(), restarts: [] };
+  state.readShift = rememberedShift(readShift, stored, message => { note(state, message); });
   if (stored && Date.parse(stored.end) <= now()) {
     const failed = await closeExpired(state, stored);
     if (failed !== undefined) return failed;
     stored = null;
   }
-  if (!stored && !await (options.preflight?.() ?? preflight(context.paths.cwd, context.env, context.terminal))) return 1;
+  if (!stored) {
+    await repairReport(context, options);
+    if (!await (options.preflight?.() ?? preflight(context.paths.cwd, context.env, context.terminal))) return 1;
+  }
   const end = stored?.end ?? new Date(now() + Number(context.hours ?? loadConfig(context.env, context.paths.cwd).shiftDurationHours) * 3_600_000).toISOString();
   context.terminal.write(`Working until ${localTime(end)}. Ctrl+C stops it, the same command goes on. Report: runs/MORNING_REPORT.md`);
   if (stored) context.terminal.write(`Going on with this night; its stored end ${localTime(stored.end)} counts, not --hours or --limit.`);

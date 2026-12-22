@@ -9,17 +9,21 @@ function stableText(value: unknown): string {
   const parts = text(value).split(':');
   return parts.map((part, index) => /^\d+$/u.test(part) && parts[index - 1]?.includes('.') ? '#' : part).join(':');
 }
+function stableOutput(value: unknown): unknown {
+  return typeof value === 'string' ? value.replaceAll(/\b\d+:\d+\b/gu, '<position>')
+    .replaceAll(/:\d+\b/gu, ':<position>').replaceAll(/\(\d+(?:,\s*\d+)?\)/gu, '(<position>)') : value;
+}
 function stable(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stable).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   if (value === null || typeof value !== 'object') return typeof value === 'string' ? stableText(value) : value;
   return Object.fromEntries(Object.entries(value).filter(([key]) => !['line', 'evidence', 'traceId', 'durationMs'].includes(key))
-    .sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => [key, stable(entry)]));
+    .sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => [key, stable(key === 'output' ? stableOutput(entry) : entry)]));
 }
 function problems(attempt: AttemptFacts): unknown {
   const evidence = fields(attempt.evidence);
   if (attempt.step === 'trace') {
     const trace = fields(evidence.trace);
-    return { left: trace.left, untraceable: trace.untraceable, reason: evidence.reason };
+    return { left: trace.leftHash ?? trace.left, untraceable: trace.untraceable, reason: evidence.reason };
   }
   if (attempt.step === 'tests') {
     const facts = fields(evidence.facts);
@@ -56,7 +60,8 @@ function firstAndMore(rows: unknown[], render: (value: unknown) => string): stri
 function traceDescription(evidence: Record<string, unknown>): string | undefined {
   const trace = fields(evidence.trace);
   const left = list(trace.left);
-  if (left.length) return `${String(left.length)} ${left.length === 1 ? 'line of the change was' : 'lines of the change were'} still there, first ${place(left[0])}`;
+  const count = typeof trace.leftCount === 'number' ? trace.leftCount : left.length;
+  if (count) return `${String(count)} ${count === 1 ? 'line of the change was' : 'lines of the change were'} still there, first ${place(left[0])}`;
   const unknown = list(trace.untraceable);
   if (unknown.length) return `could not trace ${String(unknown.length)} files${firstAndMore(unknown, text)}`;
   return undefined;

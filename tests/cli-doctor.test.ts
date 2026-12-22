@@ -25,7 +25,10 @@ it('checks tools and a tiny Tirion sign-in probe without changing sleep settings
     expect(await doctor(cwd, {}, io.output, standIns)).toBe(0);
     expect(standIns.run).toHaveBeenCalledWith('tirion', ['--version']);
     expect(standIns.run).toHaveBeenCalledWith('powercfg', ['/query', 'SCHEME_CURRENT', 'SUB_SLEEP', 'STANDBYIDLE']);
-    expect(standIns.model).toHaveBeenCalledOnce();
+    expect(standIns.model.mock.calls.map(([config]) => config.omegaModel)).toEqual(['openai:gpt-6.1-terra', 'openai:gpt-6.1-sol']);
+    expect(io.lines).toContain('  ok       Model gpt-6.1-terra (at most 16 output tokens)');
+    expect(io.lines).toContain('  ok       Model gpt-6.1-sol (at most 16 output tokens)');
+    expect(standIns.run).toHaveBeenCalledWith('gh', ['api', 'user', '--jq', '.login']);
     expect(standIns.probe).toHaveBeenCalledOnce();
     expect(standIns.sonar).toHaveBeenCalledOnce();
     expect(io.lines[0]).toBe('Checking this computer for a night');
@@ -46,6 +49,16 @@ it.each(['problem', 'note'] as const)('reports a Tirion sign-in %s instead of an
     expect(await doctor(cwd, {}, io.output, standIns)).toBe(level === 'problem' ? 1 : 0);
     expect(io.lines.at(-1)).toBe(level === 'problem' ? '1 problem. Solve it before npx ripcord start.' : 'Ready for npx ripcord start, apart from the notes above.');
     expect(io.lines.join('\n')).toContain(level === 'problem' ? 'TIRION_ENV_PASS' : 'Tirion sign-in was not checked');
+  });
+});
+it('does not say Ready when only the inspector model fails', async () => {
+  await withDirectory(async cwd => {
+    await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));
+    const standIns = services(), io = terminal();
+    standIns.model.mockImplementation(config => config.omegaModel.endsWith('sol') ? Promise.reject(new Error('HTTP 503')) : Promise.resolve());
+    expect(await doctor(cwd, {}, io.output, standIns)).toBe(1);
+    expect(io.lines.join('\n')).toContain('problem  Model gpt-6.1-sol (at most 16 output tokens)');
+    expect(io.lines.at(-1)).toBe('1 problem. Solve it before npx ripcord start.');
   });
 });
 it('reports low disk and memory, old Node and failed services with next steps', async () => {
@@ -71,7 +84,7 @@ it('keeps a failed check reason redacted, single-line and at most 120 characters
     expect(await doctor(cwd, { OMEGA_API_KEY: 'secret-key' }, io.output, standIns)).toBe(1);
     const detail = checkReason(error, { OMEGA_API_KEY: 'secret-key' });
     expect(io.lines.join('\n')).toContain('problem  Model');
-    expect(io.lines.join('\n')).toContain('check OMEGA_MODEL, OMEGA_BASE_URL and the model key.');
+    expect(io.lines.join('\n')).toContain('OMEGA_INSPECTOR_MODEL');
     expect(io.lines.every(line => line.length < 90)).toBe(true);
     expect(io.lines.join('\n')).not.toMatch(/secret-key|name@/u);
     expect(detail).toHaveLength(120);
@@ -105,6 +118,8 @@ it('stops before a call when a configured model has no price', async () => {
 });
 it('reads mains sleep in hexadecimal without depending on translated labels', () => {
   expect(mainsSleepSeconds('Valeur secteur : 0x00000708\nValeur batterie : 0x00000384')).toBe(1800);
+  expect(mainsSleepSeconds('Minimum: 0x00000000\nMaximum: 0xffffffff\nIncrement: 0x00000001\nAC: 0x00000708\nDC: 0x00000384')).toBe(1800);
+  expect(mainsSleepSeconds('0x00000708')).toBeNull();
   expect(mainsSleepSeconds('Netzbetrieb: 0x00000000\nAkkubetrieb: 0x00000708')).toBe(0);
   for (const value of ['', '0xZZZZZZZZ', 'unrecognized output']) expect(mainsSleepSeconds(value)).toBeNull();
 });

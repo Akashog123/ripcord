@@ -41,7 +41,7 @@ describe('two-minute report design', () => {
       '<h2>Pull these if you must</h2>', '<h2>3:40 AM confessions</h2>', '<h2>The numbers</h2>', 'class="vitals"', '<h2>The cards</h2>', '<h2>How to check this report</h2>'];
     order.slice(1).forEach((text, index) => { expect(document.indexOf(text)).toBeGreaterThan(document.indexOf(order[index] ?? '')); });
     const md = renderMarkdown(facts);
-    expect(md).toContain("**1** ready · **0** Git could not do · **1** changes looked at · estimated **$1.14**");
+    expect(md).toContain("**1** ready · **0** Git could not do · **1** changes looked at · spent (estimated) **$1.14**");
     expect(md.indexOf('## The night, hour by hour')).toBeLessThan(md.indexOf('## Pull these if you must'));
     expect(document).not.toContain('<h2>Do not pull these</h2>');
     expect(document).not.toContain('<h2>No test would notice</h2>');
@@ -76,13 +76,13 @@ describe('two-minute report design', () => {
   it('explains every scope code and prints an unknown code as escaped code', () => {
     const facts = { ...fullNight(), cards: [], confessions: [], lessons: [], scope: { taken: 0, left: { 'no-source': 98, title: 32, 'no-tests': 12, old: 52, 'branch-merge': 7, limit: 8, 'too-large': 9, '<odd>': 6 } } };
     const md = renderMarkdown(facts), document = renderHtml(facts);
-    for (const text of ['98 touch no source file.', '32 are releases, chores or earlier reverts.', '12 change no test.', '52 are older than the window.',
-      '7 are merge commits, and their parts were looked at one by one.', '8 above the limit for one night.', '9 too large to read.']) {
+    for (const text of ['98 changes touch no source file and were left out.', '32 changes are releases, chores or earlier reverts and were left out.', '12 changes change no test and were left out.', '52 changes are older than the window and were left out.',
+      '7 changes are merge commits and were left out. Their parts were looked at one by one.', '8 changes are above the limit for one night and were left out.', '9 changes are too large to read and were left out.']) {
       expect(md).toContain(text);
       expect(document).toContain(text);
     }
-    expect(md).toContain('6 left out: <code>&lt;odd&gt;</code>.');
-    expect(document).toContain('6 left out: <code>&lt;odd&gt;</code>.');
+    expect(md).toContain('6 changes were left out: <code>&lt;odd&gt;</code>.');
+    expect(document).toContain('6 changes were left out: <code>&lt;odd&gt;</code>.');
   });
 
   it('explains removed older lines without inventing inspector coverage', () => {

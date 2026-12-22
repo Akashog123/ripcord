@@ -13,6 +13,7 @@ import { technicalHtml, technicalMarkdown, htmlTests } from './technical.js';
 import { htmlChecking, markdownChecking } from './checking.js';
 import { cardAnchor, htmlTimeline, markdownTimeline } from './timeline.js';
 import { htmlBigNumbers, markdownBigNumbers, masthead } from './overview.js';
+import { narrative, reference } from './names.js';
 
 const headers = ['Change', 'Git alone', 'Tests that notice', 'Undo it'];
 function tag(name: string, body: string, attributes = ''): string {
@@ -49,8 +50,9 @@ function htmlCell(cell: Cell): string {
   const url = allowedUrl(cell.url);
   return url === null ? htmlText(cell.label) : tag('a', htmlText(cell.label), ' href="' + html(url) + '"');
 }
-function links(card: Card): Cell[] {
+function links(card: Card, f: ReportFacts): Cell[] {
   const result: Cell[] = [];
+  if (f.mode === 'drill') return result;
   if (card.pull !== null && card.pull.url.trim()) result.push({ label: line`Pull request #${card.pull.number}`, url: card.pull.url });
   if (card.sonar !== null && card.sonar.url.trim()) result.push({ label: line`SonarQube analysis`, url: card.sonar.url });
   return result;
@@ -59,12 +61,13 @@ function mdCard(card: Card, f: ReportFacts): string {
   const sections = cardSections(card, f);
   const overview = [...sections.answer.map((value) => markdownText(value)),
     ...(sections.command === null ? [] : [markdownText(sections.command)])];
-  const groups = sections.readGroups.map((group) => '#### ' + group.title + '\n\n' + group.lines.map((value) => markdownText(value)).join('\n\n'));
+  const groups = sections.readGroups.map((group) => '#### ' + group.title + '\n\n' + group.lines.map((value) => markdownText(value)).join('\n\n')
+    + ((group.items?.length ?? 0) === 0 ? '' : '\n\n' + (group.items ?? []).map(value => '- ' + markdownText(value)).join('\n')));
   const tests = sections.tests.length === 1 ? markdownText(sections.tests[0] ?? line``)
     : markdownText(sections.tests[0] ?? line``) + '\n\n' + sections.tests.slice(1).map((test) => '- ' + markdownText(test)).join('\n');
   const answer = [...overview, tests, ...sections.read.map((value) => markdownText(value)), ...groups, ...sections.kept.map((value) => markdownText(value))].join('\n\n');
   const technical = technicalMarkdown(card, f);
-  const references = links(card).map((link) => mdCell(link));
+  const references = links(card, f).map((link) => mdCell(link));
   const title = markdownText(cardTitle(card, f)).replace(/\\</gu, '&lt;');
   return tag('details', '\n' + tag('summary', title) + '\n\n<a id="' + html(cardAnchor(card)) + '"></a>\n\n' + answer + '\n\n'
     + tag('details', '<summary>Technical details</summary>\n\n' + technical + '\n\n' + references.join('\n\n') + '\n\n', ' class="technical"') + '\n\n', ' class="card"');
@@ -80,12 +83,33 @@ function commandBox(command: Text): string {
 }
 function htmlCard(card: Card, f: ReportFacts): string {
   const sections = cardSections(card, f);
-  const groups = sections.readGroups.map((group) => tag('h3', html(group.title)) + group.lines.map(cardParagraph).join('')).join('');
+  const groups = sections.readGroups.map((group) => tag('h3', html(group.title)) + group.lines.map(cardParagraph).join('')
+    + ((group.items?.length ?? 0) === 0 ? '' : tag('ul', (group.items ?? []).map(value => tag('li', htmlText(value))).join('')))).join('');
   const answer = sections.answer.map(cardParagraph).join('') + (sections.command === null ? '' : commandBox(sections.command))
     + htmlTests(sections.tests) + [...sections.read].map(cardParagraph).join('') + groups + sections.kept.map(cardParagraph).join('');
   const technical = tag('details', '<summary>Technical details</summary>' + technicalHtml(card, f)
-    + links(card).map((link) => tag('p', htmlCell(link))).join(''), ' class="technical"');
+    + links(card, f).map((link) => tag('p', htmlCell(link))).join(''), ' class="technical"');
   return tag('details', tag('summary', htmlText(cardTitle(card, f))) + '<a id="' + html(cardAnchor(card)) + '"></a>' + answer + technical, card.outcome === 'brings_back' ? ' class="card danger"' : ' class="card"');
+}
+function reportCards(f: ReportFacts): { full: Card[]; waiting: Card[] } {
+  return { full: f.cards.filter(card => card.outcome !== 'not_checked' || card.attempts.length > 0),
+    waiting: [...f.cards.filter(card => card.outcome === 'not_checked' && card.attempts.length === 0), ...(f.pendingCards ?? [])] };
+}
+function waitingLine(card: Card, f: ReportFacts): Text {
+  return card.sentence.trim() ? line`${reference(card)}: ${narrative(card.sentence, [...f.cards, ...(f.pendingCards ?? [])])}` : reference(card);
+}
+function waitingCards(f: ReportFacts, format: 'html' | 'markdown'): string {
+  const cards = reportCards(f).waiting;
+  if (cards.length === 0) return '';
+  const title = String(cards.length) + (cards.length === 1 ? ' change' : ' changes') + ' without a result';
+  const rows = cards.map(card => {
+    const anchor = '<a id="' + html(cardAnchor(card)) + '"></a>';
+    const references = links(card, f).map(link => format === 'html' ? htmlCell(link) : mdCell(link));
+    const suffix = references.length === 0 ? '' : ' · ' + references.join(' · ');
+    return format === 'html' ? tag('li', anchor + htmlText(waitingLine(card, f)) + suffix) : '- ' + anchor + markdownText(waitingLine(card, f)) + suffix;
+  });
+  const body = format === 'html' ? tag('ul', rows.join('')) : '\n\n' + rows.join('\n') + '\n\n';
+  return tag('details', tag('summary', title) + body, ' class="waiting-cards"');
 }
 function mdVitals(f: ReportFacts, s: Summary): string {
   return ['| Fact | Value |', '| --- | --- |', ...vitalSigns(f, s).map((row) => `| ${row.label} | ${markdownText(row.value, false, true)} |`)].join('\n');
@@ -127,7 +151,7 @@ export function renderMarkdown(input: ReportFacts): string {
     ...mdReady(facts, s),
     ...sections(facts, s).flatMap(mdSection),
     '## The numbers', ...numberLines(s).map((value) => markdownText(value)), mdNumbers(s), mdVitals(facts, s), reportTechnical(facts, 'markdown'),
-    '## The cards', ...[...facts.cards, ...(facts.pendingCards ?? [])].map((card) => mdCard(card, facts)),
+    '## The cards', ...reportCards(facts).full.map((card) => mdCard(card, facts)), waitingCards(facts, 'markdown'),
     '## How to check this report', ...markdownChecking(facts),
   ];
   return lines.join('\n\n') + '\n';
@@ -176,7 +200,7 @@ export function renderHtml(input: ReportFacts): string {
     + (plainText(warning) === '' ? '' : tag('p', tag('strong', warningText), warningClass))
     + paragraphs([controlSentence(s)]) + htmlTimeline(facts)
     + htmlReady(facts, s)
-    + htmlSections(facts, s) + reportTechnical(facts, 'html') + '<h2>The numbers</h2>' + paragraphs(numberLines(s)) + htmlNumbers(s) + htmlVitals(facts, s) + '<h2>The cards</h2>' + [...facts.cards, ...(facts.pendingCards ?? [])].map((card) => htmlCard(card, facts)).join('')
+    + htmlSections(facts, s) + reportTechnical(facts, 'html') + '<h2>The numbers</h2>' + paragraphs(numberLines(s)) + htmlNumbers(s) + htmlVitals(facts, s) + '<h2>The cards</h2>' + reportCards(facts).full.map((card) => htmlCard(card, facts)).join('') + waitingCards(facts, 'html')
     + '<h2>How to check this report</h2>' + htmlChecking(facts);
   return '<!doctype html>\n' + tag('html', tag('head', head) + tag('body', tag('main', body)), ' lang="en"') + '\n';
 }

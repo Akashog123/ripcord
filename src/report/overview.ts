@@ -1,13 +1,13 @@
 import type { ReportFacts } from './types.js';
 import type { Summary } from './summarize.js';
-import { html, markdown, money } from './text.js';
+import { html, markdown } from './text.js';
 import { reportTime, timeZone } from './time.js';
 
 function counts(f: ReportFacts, s: Summary): [string, string][] {
   const amount = '$' + ((f.spend.tirionMicros + f.spend.omegaMicros) / 1_000_000).toFixed(2);
-  const cost = money(f.spend.tirionMicros + f.spend.omegaMicros, f.spend);
+  const cost = (f.ended === null ? 'spent so far' : 'spent') + (f.spend.estimated ? ' (estimated)' : '');
   return [[String(s.outcomes.ready), 'ready'], [String(s.readyBeyondGit), 'Git could not do'],
-    s.compared === 0 ? [String(s.total), 'changes looked at'] : [String(s.matches) + ' of ' + String(s.controls), "same as Git's own undo"], [amount, cost.replace(amount, '').trim() || 'spent']];
+    s.compared === 0 ? [String(s.total), 'changes looked at'] : [String(s.matches) + ' of ' + String(s.controls), "same as Git's own undo"], [amount, cost]];
 }
 function unknownCost(f: ReportFacts): string {
   const runs = f.spend.unknownRuns ?? 0;

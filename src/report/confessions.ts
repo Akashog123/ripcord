@@ -64,13 +64,23 @@ function gaveUp(f: ReportFacts): Text[] {
     line`${reference(card)}: ${sentence(namedText(plainText(reason(card)), f.cards))} We stopped after ${plural(card.attempts.length, 'attempt')}.`);
 }
 function omitted(code: string, count: number): Text {
+  const single = count === 1;
   const descriptions: Record<string, string> = {
-    'no-source': 'touch no source file', title: 'are releases, chores or earlier reverts', 'no-tests': 'change no test',
-    old: 'are older than the window', 'branch-merge': 'are merge commits, and their parts were looked at one by one',
-    limit: 'above the limit for one night', 'too-large': 'too large to read',
+    'no-source': single ? 'touches no source file' : 'touch no source file',
+    title: single ? 'is a release, chore or earlier revert' : 'are releases, chores or earlier reverts',
+    'no-tests': single ? 'changes no test' : 'change no test',
+    old: single ? 'is older than the window' : 'are older than the window',
+    'branch-merge': single ? 'is a merge commit' : 'are merge commits',
+    limit: single ? 'is above the limit for one night' : 'are above the limit for one night',
+    'too-large': single ? 'is too large to read' : 'are too large to read',
   };
   const description = descriptions[code];
-  return description === undefined ? line`${count} left out: ${inlineCode(code)}.` : line`${count} ${description}.`;
+  const subject = plural(count, 'change');
+  const verb = single ? 'was' : 'were';
+  if (description === undefined) return line`${subject} ${verb} left out: ${inlineCode(code)}.`;
+  const mergeParts = single ? ' Its parts were looked at one by one.' : ' Their parts were looked at one by one.';
+  const parts = code === 'branch-merge' ? mergeParts : '';
+  return line`${subject} ${description} and ${verb} left out.${parts}`;
 }
 function unchecked(f: ReportFacts): Text[] {
   const groups = new Map<string, Card[]>();
@@ -78,7 +88,13 @@ function unchecked(f: ReportFacts): Text[] {
     const why = plainText(narrative(card.sentence, knownChanges(f)));
     groups.set(why, [...(groups.get(why) ?? []), card]);
   }
-  const lines = Array.from(groups, ([why, cards]) => line`${namedText(why.replace(/[.!?]$/u, ''), f.cards)}: ${joinText(cards.slice(0, 5).map(reference), ', ')}.${cards.length > 5 ? ' and ' + String(cards.length - 5) + ' more, listed under "Not checked" in the technical details' : ''}`);
+  const lines = Array.from(groups, ([why, cards]) => {
+    const clean = why.replace(/^Not checked[:.]?\s*/iu, '').replace(/[.!?]$/u, '');
+    const label = /undo changes installed packages/iu.test(clean)
+      ? line`Not checked, because the undo changes installed packages`
+      : line`Not checked (${namedText(clean, f.cards)})`;
+    return line`${label}: ${joinText(cards.slice(0, 5).map(reference), ', ')}.${cards.length > 5 ? ' and ' + String(cards.length - 5) + ' more, listed under "Not checked" in the technical details' : ''}`;
+  });
   const pending = Math.max(0, f.scope.taken - f.cards.length);
   if (f.ended === null && f.scope.taken === 0) lines.push(line`The list of changes was not complete when this report was written.`);
   if (pending > 0) lines.push(line`${plural(pending, 'change')} ${pending === 1 ? 'was' : 'were'} taken but ${pending === 1 ? 'has' : 'have'} no result yet.`);
@@ -102,16 +118,20 @@ function baselineDetails(f: ReportFacts): Text[] {
     ...(base.checks.length === 0 ? [line`We do not know which base checks ran.`] : []),
     ...base.checks.filter((check) => check.state === 'red').map((check) => line`${checkName(check.name)} was already red.`),
     ...(allGreen ? [] : base.checks.filter((check) => check.state === 'green').map((check) => line`${checkName(check.name)} was green.`)),
-    ...base.knownRed.map((test) => line`${test.file}: ${test.name} was already failing.`),
-    ...base.unstable.map((test) => line`${test.file}: ${test.name} was unstable before we started.`),
+    ...baselineTests('Already failing before we started', base.knownRed),
+    ...baselineTests('Unstable before we started', base.unstable),
     ...base.excluded.map((file) => {
-      const why = sentence(line`${file.reason}`);
-      return line`${file.file} was excluded. ${why}`;
+      const reason = file.reason.replace(/[.!?]$/u, '').replace(/^because\s+/iu, '');
+      const why = /^(?:did|does|was|could|would|has|had)\b/iu.test(reason) ? 'it ' + reason : reason.charAt(0).toLowerCase() + reason.slice(1);
+      return line`Left out: ${file.file}, because ${why}.`;
     })];
 }
+function baselineTests(label: string, tests: { name: string; file: string }[]): Text[] {
+  const names = tests.map(test => line`${test.name} (${test.file})`);
+  return tests.length === 0 ? [] : [line`${label}: ${joinText(names, ', ')}.`];
+}
 function baseline(f: ReportFacts): Text[] {
-  const lines = baselineDetails(f);
-  return lines.length < 3 || lines.length > 5 ? lines : [lines[0] ?? line``, joinText(lines.slice(1), ' ')];
+  return baselineDetails(f);
 }
 function timeSpent(f: ReportFacts, s: Summary): Text[] {
   const parts = f.outages.slice(0, 5).filter((outage) => outage.minutes === null || outage.minutes > 0).map((outage) => {
@@ -157,7 +177,6 @@ export function confessions(f: ReportFacts, s: Summary): Confessions {
   if (f.outages.length === 0) absent.push('outages');
   if (f.baseline?.excluded.length === 0) absent.push('excluded files');
   let remaining = 12;
-  let omitted = 0;
   const limited = groups.map((group, index) => {
     const reserved = groups.slice(index + 1).reduce((count, later) => count + Math.min(2, later.lines.length), 0);
     const allowance = Math.min(5, Math.max(0, remaining - reserved));
@@ -166,10 +185,9 @@ export function confessions(f: ReportFacts, s: Summary): Confessions {
     const hidden = group.lines.length - count;
     if (hidden > 0 && allowance > 0) lines.push(line`and ${hidden} more, listed in the technical details`);
     remaining -= lines.length;
-    omitted += hidden;
     return { ...group, lines };
   }).filter((group) => group.lines.length > 0);
-  const empty = absent.length === 0 ? [] : [line`We also looked for ${absent.join(', ')}, and found none.`];
-  if (omitted > 0) empty.push(line`and ${omitted} more, listed in the technical details`);
+  const absentNames = absent.map(value => line`${value}`);
+  const empty = absent.length === 0 ? [] : [line`We also looked for ${english(absentNames)}, and found none.`];
   return { warning: warning(f), groups: limited, empty };
 }

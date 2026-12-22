@@ -1,7 +1,10 @@
 import type { Crew } from '../crew/types.js';
 import { OmegaSpendBudgetExceededError } from '@future-agi/omega-core';
-import { BudgetExceeded, Verdict } from '../durable/index.js';
+import { BudgetExceeded, CrewCallBudgetRefused, Verdict } from '../durable/index.js';
 import type { Tools } from './tools.js';
+
+export const CREW_CAP_MICROS = 250_000;
+export const TIRION_CAP_MICROS = 1_500_000;
 
 const queues = new WeakMap<Crew, Promise<unknown>>();
 interface AttemptReservation { crew: string[]; tirion: string[]; all: string[] }
@@ -9,7 +12,7 @@ const attempts = new WeakMap<Tools['durable']['ledger'], Map<string, AttemptRese
 function pool(tools: Tools, item: string): AttemptReservation | undefined { return attempts.get(tools.durable.ledger)?.get(item); }
 export function tirionReservation(tools: Pick<Tools, 'config'>): number {
   const budget = Math.floor(tools.config.maxUsdBudget * 1_000_000);
-  return Math.min(Math.ceil(budget / (tools.config.workers * tools.config.maxAttemptsPerChange * 2)), Math.floor((budget - 3 * crewReservation(tools)) / 2));
+  return Math.min(TIRION_CAP_MICROS, Math.ceil(budget / (Math.max(2, tools.config.workers * tools.config.maxAttemptsPerChange) * 2)), Math.floor((budget - 3 * crewReservation(tools)) / 2));
 }
 export function attemptReservation(tools: Pick<Tools, 'config'>): number {
   return 3 * crewReservation(tools) + 2 * tirionReservation(tools);
@@ -35,7 +38,8 @@ function releaseReservation(tools: Tools, item: string, slots: AttemptReservatio
   if (pool(tools, item) === slots) attempts.get(tools.durable.ledger)?.delete(item);
   for (const id of slots.all) {
     const reservation = tools.durable.ledger.reservations(item, id)[0];
-    if (reservation?.settled === null) tools.durable.ledger.settle(id, 0);
+    if (reservation?.settled === null) tools.durable.ledger.settle(id,
+      slots.crew.includes(id) || slots.tirion.includes(id) ? 0 : reservation.reserved);
   }
 }
 export async function withAttemptReservation<T>(tools: Tools, item: string, attempt: number, run: () => Promise<T>): Promise<T> {
@@ -52,7 +56,7 @@ export function takeTirionReservation(tools: Tools, item: string, requested: str
   const credit = pool(tools, item);
   if (!credit) return { id: requested, cap: reserveTirion(tools, item, requested) };
   const id = credit.tirion.shift();
-  if (!id) throw new Verdict('The attempt used all its Tirion reservations');
+  if (!id) return { id: requested, cap: reserveTirion(tools, item, requested) };
   claim(tools, item, id);
   return { id, cap: tirionReservation(tools) };
 }
@@ -70,18 +74,23 @@ export function crewSpend(crew: Crew): { microDollars: number; unknownCalls: num
   return crew.spent();
 }
 export function crewReservation(tools: Pick<Tools, 'config'>): number {
-  return Math.ceil(tools.config.maxUsdBudget * 1_000_000 / (tools.config.workers * tools.config.maxAttemptsPerChange * 4));
+  return Math.min(CREW_CAP_MICROS, Math.ceil(tools.config.maxUsdBudget * 1_000_000 / (Math.max(2, tools.config.workers * tools.config.maxAttemptsPerChange) * 4)));
 }
 export function settledMicros(tools: Tools, shift: string): number {
   const ledger = tools.durable.ledger;
   return ledger.items(shift).flatMap(item => ledger.reservations(item.key, ''))
     .reduce((sum, reservation) => sum + (reservation.settled ?? 0), 0);
 }
+export function budgetReason(tools: Tools, shift: string): string {
+  const budget = tools.config.maxUsdBudget;
+  const left = Math.max(0, budget - settledMicros(tools, shift) / 1_000_000);
+  return `$${left.toFixed(2)} of $${budget.toFixed(2)} is left, which is not enough for another attempt.`;
+}
 export function reserveTirion(tools: Tools, item: string, id: string): number {
   const ledger = tools.durable.ledger;
   const budget = Math.floor(tools.config.maxUsdBudget * 1_000_000);
   const remaining = budget - settledMicros(tools, ledger.requireItem(item).shift);
-  const cap = Math.max(0, Math.min(Math.ceil(budget / (tools.config.maxAttemptsPerChange * Math.max(2, tools.config.workers))), remaining));
+  const cap = Math.max(0, Math.min(tirionReservation(tools), remaining));
   if (cap === 0) throw new BudgetExceeded();
   ledger.reserve({ id, item, source: 'tirion', capMicros: cap, budgetMicros: budget });
   return cap;
@@ -95,7 +104,6 @@ export function meteredTools(tools: Tools, item: string): Tools {
       const cap = crewReservation(tools);
       const credit = pool(tools, item);
       const reserved = credit?.crew.shift();
-      if (credit && !reserved) throw new Verdict('The attempt used all its crew reservations');
       const id = reserved ?? `omega-${tools.randomId()}`;
       if (!reserved) ledger.reserve({ id, item, source: 'omega', capMicros: cap, budgetMicros: Math.floor(tools.config.maxUsdBudget * 1_000_000) });
       if (reserved) claim(tools, item, id);
@@ -103,7 +111,10 @@ export function meteredTools(tools: Tools, item: string): Tools {
       const unknown = crewSpend(crew).unknownCalls;
       try { return await operation(); }
       catch (error) {
-        if (error instanceof OmegaSpendBudgetExceededError) throw new Verdict('The crew call exceeded its reservation');
+        if (error instanceof OmegaSpendBudgetExceededError) {
+          if (crew.spentMicros() === before && crewSpend(crew).unknownCalls === unknown) throw new CrewCallBudgetRefused();
+          throw new Verdict('The crew call exceeded its reservation');
+        }
         throw error;
       } finally {
         ledger.settle(id, Math.max(0, crew.spentMicros() - before));

@@ -95,7 +95,7 @@ export async function finishCanary(tools: Tools, shift: Shift): Promise<void> {
     if (pull.headRefName === canaryBranch(shift.id)) await tools.github.closePullRequest(pull.number);
   }
 }
-async function storedGate(tools: Tools, item: string): Promise<NonNullable<ItemFacts['canary']>> {
+export async function storedGate(tools: Tools, item: string): Promise<NonNullable<ItemFacts['canary']>> {
   const rows = await tools.durable.journal.list({ taskId: item, status: 'succeeded' });
   const gate = rows.find(row => /^canary(?:-\d+)?$/u.test(row.epochId) && row.stepId === 'gate');
   if (!gate) return 'unknown';

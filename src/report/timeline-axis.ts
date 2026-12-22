@@ -29,10 +29,22 @@ export function timelineTicks(range: Range, offset = 0): number[] {
   return ticks.filter((_, index) => index === 0 || index === ticks.length - 1 || index % stride === 0);
 }
 export function axis(range: Range, offset: number | undefined, x: (at: number) => string): string {
-  const ticks = timelineTicks(range, offset);
-  return ticks.map((at, index) => {
-    const anchor = index === 0 ? 'start' : 'middle';
-    const align = index === ticks.length - 1 ? 'end' : anchor;
+  const candidates = timelineTicks(range, offset);
+  const first = candidates[0] ?? range.from, last = candidates.at(-1) ?? range.to;
+  // The chart is at least 300 px wide; reserving space at that width also covers wider windows.
+  const position = (at: number): number => Number.parseFloat(x(at)) * 3;
+  const ticks = [{ at: first, align: 'start' }];
+  let previousRight = position(first) + 36;
+  for (const at of candidates.slice(1, -1)) {
+    const center = position(at);
+    const align = center - 18 - previousRight < 8 ? 'start' : 'middle';
+    const left = center - (align === 'middle' ? 18 : 0), right = left + 36;
+    if (left - previousRight < 8 || position(last) - 36 - right < 8) continue;
+    ticks.push({ at, align });
+    previousRight = right;
+  }
+  ticks.push({ at: last, align: 'end' });
+  return ticks.map(({ at, align }) => {
     return `<text x="${x(at)}" y="18" text-anchor="${align}">${html(clock(new Date(at).toISOString(), offset))}</text>`;
   }).join('');
 }

@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { Unavailable } from '../src/durable/index.js';
+import { refusalDescription, sameRefusal } from '../src/pipeline/refusals.js';
+import type { AttemptFacts } from '../src/pipeline/tools.js';
 import { prove } from '../src/pipeline/prove.js';
 import { testBase, noticingTest, execute, noFolders, step, withWorld, written, verdictOf } from './fixtures/pipeline-world.js';
 
@@ -17,6 +19,34 @@ it('traces, measures, inspects and publishes exactly the final commit', async ()
     expect(repeated).toEqual(results.publish);
     expect(world.tools.github.ensurePullRequest).toHaveBeenCalledTimes(2);
     await noFolders(world);
+  });
+}, 90_000);
+
+it('counts and fingerprints all retained lines, including progress after twenty', async () => {
+  await withWorld(async world => {
+    const input = await written(world);
+    const trace = world.tools.traceOf;
+    let tail = 'first tail';
+    world.tools.traceOf = async options => ({ ...await trace(options), left: Array.from({ length: 35 }, (_, index) => ({
+      file: 'src/a.mjs', line: index + 1, text: index === 34 ? tail : `line ${String(index)}`,
+    })) });
+    const first = await verdictOf(step(prove(world.context, input), 'trace').run({}));
+    tail = 'different tail';
+    const second = await verdictOf(step(prove(world.context, input), 'trace').run({}));
+    expect(first.trace).toMatchObject({ leftCount: 35 });
+    const saved = first.trace;
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Missing trace');
+    expect(saved.leftHash).toMatch(/^[a-f0-9]{16}$/u);
+    expect(saved.left).toHaveLength(20);
+    expect(refusalDescription('trace', first)).toContain('35 lines of the change were still there');
+    const attempt = (number: number, evidence: AttemptFacts['evidence']): AttemptFacts => ({
+      number, evidence, step: 'trace', result: 'failed', why: 'trace', minutes: 0, rewrite: null, final: null,
+    });
+    expect(sameRefusal([attempt(1, first), attempt(2, first)])).toBe(true);
+    expect(sameRefusal([attempt(1, first), attempt(2, second)])).toBe(false);
+    const legacy = { trace: { left: [{ file: 'src/a.mjs', line: 1, text: 'old' }] } };
+    expect(sameRefusal([attempt(1, legacy), attempt(2, legacy)])).toBe(true);
+    expect(refusalDescription('trace', legacy)).toContain('1 line of the change was still there');
   });
 }, 90_000);
 

@@ -41,7 +41,7 @@ export function doctorServices(cwd: string, env: NodeJS.ProcessEnv): DoctorServi
   return { run: (command, args) => program(command, args, cwd, env),
     disk: availableDisk,
     probe: config => tirionProbe(cwd, env, config),
-    memory: freemem, model: modelProbe, platform: process.platform, temporary: tmpdir(), node: process.versions.node,
+    memory: freemem, model: config => modelProbe(config, cwd, env), platform: process.platform, temporary: tmpdir(), node: process.versions.node,
     sonar: (config, target) => nightChecks(cwd, env).sonar(config, target) };
 }
 function supportedNode(version: string): boolean {
@@ -85,7 +85,7 @@ export async function doctor(cwd: string, env: NodeJS.ProcessEnv, terminal: Term
   }
   await check(`Node ${services.node}`, 'Install Node 22.18 or later.', () => { if (!supportedNode(services.node)) throw new Error('Old Node'); });
   await check('Git', 'Install Git and put it on PATH.', () => services.run('git', ['--version']));
-  await check('GitHub authentication', 'run gh auth login.', () => services.run('gh', ['auth', 'status']));
+  await check('GitHub authentication', 'run gh auth login.', () => services.run('gh', ['api', 'user', '--jq', '.login']));
   await check('Tirion', 'Install Tirion and set TIRION_BIN.', async () => {
     const version = (await services.run(config.tirionBin, ['--version'])).trim();
     if (!version) throw new Error('Version missing');
@@ -97,7 +97,10 @@ export async function doctor(cwd: string, env: NodeJS.ProcessEnv, terminal: Term
     if (result.level === 'note') { notes++; doctorLine(terminal, 'note', result.message); return false; }
     else return result.message;
   });
-  await check('Model (at most 16 output tokens)', 'check OMEGA_MODEL, OMEGA_BASE_URL and the model key.', () => services.model(config));
+  for (const model of [config.omegaModel, config.omegaInspectorModel]) {
+    await check(`Model ${model.slice(model.indexOf(':') + 1)} (at most 16 output tokens)`, 'check OMEGA_MODEL, OMEGA_INSPECTOR_MODEL, OMEGA_BASE_URL and the model key.',
+      () => services.model({ ...config, omegaModel: model }));
+  }
   let target: Target | undefined;
   await check('Target file', 'fix TARGET_FILE and its JSON settings.', () => { target = loadTarget(config.targetFile); });
   if (target) {
@@ -118,7 +121,7 @@ export async function doctor(cwd: string, env: NodeJS.ProcessEnv, terminal: Term
 
 type Check = (name: string, next: string, action: () => unknown) => Promise<void>;
 export function mainsSleepSeconds(text: string): number | null {
-  const value = /\b0x([a-f\d]{8})\b/iu.exec(text)?.[1];
+  const value = [...text.matchAll(/\b0x([a-f\d]{8})\b/giu)].at(-2)?.[1];
   return value === undefined ? null : Number.parseInt(value, 16);
 }
 async function sleepSetting(services: DoctorServices, terminal: Terminal): Promise<void> {

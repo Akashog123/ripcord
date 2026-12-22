@@ -19,10 +19,15 @@ it('stores one complete scripted night with a fixed local clock and timezone', a
   await expect(text).toMatchFileSnapshot('./fixtures/pipeline-night.txt');
   const lines = text.trimEnd().split('\n');
   expect(lines.every(line => /^2030-01-01T\d{2}:\d{2}:\d{2}\+05:30 \S+(?: \S+)?\s+/u.test(line))).toBe(true);
-  for (const word of ['START', 'SURVEY', 'BASE', 'CANARY', 'TAKE', 'PROBE', 'RANK', 'BRIEF', 'TIRION', 'TESTS', 'TRACE', 'SUITE', 'INSPECT', 'PR', 'SONAR', 'FAILED', 'READY', 'TANGLED', 'FLAW', 'NO TEST', 'GAVE UP', 'UNCHECKED', 'ALIVE', 'IDLE', 'END']) {
+  for (const word of ['START', 'SURVEY', 'BASE', 'CANARY', 'TAKE', 'PROBE', 'RANK', 'BRIEF', 'TIRION', 'TESTS', 'TRACE', 'SUITE', 'INSPECT', 'PR', 'SONAR', 'FAILED', 'READY', 'TANGLED', 'FLAW', 'NO TEST', 'GAVE UP', 'SKIPPED', 'ALIVE', 'IDLE', 'END']) {
     expect(lines.some(line => line.slice(26).startsWith(word.padEnd(8) + ' '))).toBe(true);
   }
-  expect(text).not.toMatch(/ started| skipped| finished:|c-[a-f\d]{10}|[‘’]| GIT\s/u);
+  for (const line of lines) {
+    expect(line.slice(26, 34).trim().length).toBeLessThanOrEqual(8);
+    expect(line[34]).toBe(' ');
+    expect(line[35]).not.toBe(' ');
+  }
+  expect(text.replace('1 skipped.', '')).not.toMatch(/ started| skipped| finished:|c-[a-f\d]{10}|[‘’]| GIT\s/u);
   expect(lines.filter(line => line.slice(26).startsWith('TESTS    ') && line.includes(' probe:'))).toEqual([
     "2030-01-01T05:30:25+05:30 TESTS    #106 probe: the tests checked Git's rollback in 1 s, the same tests as expected, 2 tests notice the undo, 2517 passed, 0 failed, 12 files.",
   ]);

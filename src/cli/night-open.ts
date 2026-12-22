@@ -21,7 +21,8 @@ export async function waitForTools<T>(open: () => Promise<T>, signal: AbortSigna
       if (left <= 0) throw new OpeningDeadline();
       const pause = Math.min(outagePause(failures++), left);
       warning(`Opening the tools is unavailable: ${error.message}. Trying again in ${String(pause / 1000)} s.`);
-      await clock.sleep(pause, signal);
+      try { await clock.sleep(pause, signal); }
+      catch (error) { signal.throwIfAborted(); throw error; }
     }
   }
 }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Config } from '../config.js';
+import { priceTableFor } from '../model-prices.js';
 import { listChanges, commitInfo, type Change } from '../changes/history.js';
 import { createCrew } from '../crew/agents.js';
 import type { Crew, Inspection, Plan, PriceTable } from '../crew/types.js';
@@ -22,7 +23,7 @@ import { undoTests } from '../rehearse/undo-tests.js';
 import { runWitness, type SuiteNumbers, type Witness } from '../rehearse/witness.js';
 import { createSonarClient, type SonarClient, type SonarGate, type SonarIssue } from '../sonar/client.js';
 import { resolveSonarHost } from '../sonar/host.js';
-import type { Target } from '../target/target.js';
+import { fileRoles, type Target } from '../target/target.js';
 import { Workspace, type Prepared } from '../target/workspace.js';
 import { runTirion } from '../tirion/runner.js';
 import { crewReservation } from './meter.js';
@@ -34,7 +35,7 @@ export interface Evidence {
   read(path: string): Promise<Json>;
 }
 export interface ProbeResult {
-  state: UndoResult['state']; conflicts: UndoResult['conflicts']; commit: string | null;
+  state: UndoResult['state']; conflicts: UndoResult['conflicts']; documents?: string[]; commit: string | null;
 }
 export interface WitnessResult {
   verdict: Witness['verdict']; same: number; noticedCount: number; noticed: { file: string; name: string }[];
@@ -65,7 +66,7 @@ export interface ItemFacts {
 export interface Tools {
   config: Config; target: Target; workspace: Pick<Workspace, 'hub' | 'prepare' | 'sweep'>; hub: Hub;
   durable: Durable; tirion: typeof runTirion;
-  github: Pick<GitHub, 'branchHead' | 'pushBranch' | 'ensurePullRequest' | 'openPullRequests' | 'closePullRequest' | 'mergePullRequest' | 'reopenPullRequest' | 'reanalyse'>;
+  github: Pick<GitHub, 'branchHead' | 'pushBranch' | 'ensurePullRequest' | 'openPullRequests' | 'closePullRequest' | 'mergePullRequest' | 'reopenPullRequest' | 'reanalyse'> & Partial<Pick<GitHub, 'pullRequest'>>;
   sonar: Pick<SonarClient, 'assertProject' | 'waitForPullRequest' | 'gate' | 'issues'>;
   crew: Crew; lessons: Pick<Lessons, 'recall' | 'remember' | 'close'>; clock: Clock;
   log: Pick<ShiftLog, 'append' | 'appendLine' | 'resume'>; evidence: Evidence; redact: Redactor;
@@ -158,7 +159,7 @@ export async function createTools(config: Config, target: Target, options: Creat
     evidence: options.evidence ?? createEvidence(join(root, 'evidence'), redact), redact,
     randomId: options.randomId ?? randomUUID,
     suite: options.suite ?? { runSuite, runWitness, measureBaseline },
-    gitUndo, undoTests, checkTests, traceOf, changes: { listChanges, commitInfo, blame, readVersion },
+    gitUndo, undoTests, checkTests, traceOf: input => traceOf({ ...input, files: fileRoles(input.files, target).source }), changes: { listChanges, commitInfo, blame, readVersion },
     files: { readFile, writeFile, mkdir }, endProcessesUnder,
   };
 }
@@ -167,7 +168,7 @@ function realCrew(config: Config, hub: Hub, options: CreateToolsOptions): Crew {
   if (!options.priceTable) throw new Error('Real crew requires an explicit model price table');
   return createCrew({ hub, ...(options.traceFile === undefined ? {} : { traceFile: options.traceFile }), config: {
     model: config.omegaModel, inspectorModel: config.omegaInspectorModel, maxRunUsd: crewReservation({ config }) / 1_000_000,
-    priceTable: options.priceTable, ...(config.omegaBaseUrl === undefined ? {} : { baseUrl: config.omegaBaseUrl }),
+    priceTable: priceTableFor([config.omegaModel, config.omegaInspectorModel], options.priceTable), ...(config.omegaBaseUrl === undefined ? {} : { baseUrl: config.omegaBaseUrl }),
     ...(config.omegaApiKey === undefined ? {} : { apiKey: config.omegaApiKey }),
   } });
 }

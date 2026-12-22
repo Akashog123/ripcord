@@ -16,7 +16,7 @@ export interface ShiftResult {
 }
 export interface RunShiftOptions {
   config: Config; target: Target; tools: Tools; clock?: Clock; signal?: AbortSignal; steps?: Steps;
-  mode?: Shift['mode']; shiftId?: string; resumeShiftId?: string; releaseLock?: boolean;
+  mode?: Shift['mode']; shiftId?: string; resumeShiftId?: string; plannedEnd?: string; releaseLock?: boolean;
   onShift?(shift: Shift, resumed: boolean): void | Promise<void>;
   onProgress?(state: ShiftResult): void | Promise<void>;
   onEvent?(event: DurableEvent): void;

@@ -1,5 +1,5 @@
 import { dirname, join } from 'node:path';
-import { Unavailable, Verdict, type Json, type Results } from '../durable/index.js';
+import { Verdict, type Json, type Results } from '../durable/index.js';
 import { SnapshotRefused, type Folder } from '../git/hub.js';
 import type { PipelineContext, WitnessResult } from './tools.js';
 import { commitAuthor } from './names.js';
@@ -31,8 +31,13 @@ export async function inFolder<T>(context: PipelineContext, commit: string, labe
   const folder = await context.tools.hub.folder(commit, { root: context.prepared.root, label });
   try { return await action(folder); }
   finally {
-    const closed = await context.tools.hub.close(folder);
-    if (!closed.removed) throw new Unavailable(`Could not close disposable folder: ${closed.reason}`);
+    try {
+      const closed = await context.tools.hub.close(folder);
+      if (!closed.removed) throw new Error(closed.reason);
+    } catch (error) {
+      context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key, kind: 'folder-retained', level: 'WARN',
+        message: context.tools.redact(`Could not remove ${folder.path}: ${error instanceof Error ? error.message : String(error)}`) });
+    }
   }
 }
 

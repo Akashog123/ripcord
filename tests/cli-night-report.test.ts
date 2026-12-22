@@ -1,12 +1,20 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { nightReporter, postReport } from '../src/cli/night-report.js';
+import { headlineFacts, nightReporter, postReport } from '../src/cli/night-report.js';
+import { missingReports } from '../src/cli/night-start.js';
 import { locations } from '../src/cli/paths.js';
 import { collectFacts } from '../src/report/collect.js';
-import { fullNight } from './fixtures/report-night.js';
+import { fullNight, makeCard } from './fixtures/report-night.js';
 import { nightWorld } from './fixtures/night-world.js';
 import { withDirectory } from './fixtures/repo.js';
+
+it('tells the scribe only the checked count and hours rounded to one decimal', () => {
+  const facts = { ...fullNight(), workedMinutes: 74,
+    cards: [makeCard(1, 'ready'), makeCard(2, 'not_checked'), makeCard(3, 'gave_up')] };
+  expect(headlineFacts(facts)).toMatchObject({ counts: { checked: 2, not_checked: 1 }, hours: 1.2 });
+  expect(headlineFacts({ ...facts, workedMinutes: null })).toMatchObject({ hours: 0 });
+});
 
 it('stores one final headline and the trace file for deterministic model-free reports', async () => {
   await withDirectory(async root => {
@@ -19,7 +27,13 @@ it('stores one final headline and the trace file for deterministic model-free re
       await world.durable.runSteps({ item: canary.key, epoch: 'canary', steps: [{ id: 'gate', run: () => ({ result: 'rejected' }) }] });
       ledger.appendEvent({ shift: 'night', kind: 'program-start', level: 'INFO', message: 'Started', data: { traceFile: '.ripcord/traces/night-start.json' } });
       await world.durable.runSteps({ item: item.key, epoch: 'prove-1', steps: [{ id: 'inspect', run: () => ({ verdict: 'no_objection', sawWholeDiff: true, traceId: 'crew-trace-1' }) }] });
-      const scribe = vi.spyOn(world.tools.crew, 'writeHeadline').mockResolvedValue({ headline: 'Stored headline', sentence: 'Stored sentence.', source: 'scribe' });
+      let spend = 0;
+      world.tools.crew.spentMicros = () => spend;
+      world.tools.crew.spent = () => ({ microDollars: spend, unknownCalls: 0 });
+      const scribe = vi.spyOn(world.tools.crew, 'writeHeadline').mockImplementation(() => {
+        spend += 17;
+        return Promise.resolve({ headline: 'Stored headline', sentence: 'Stored sentence.', source: 'scribe' });
+      });
       const reporter = nightReporter(locations(root, {}), world.tools);
       await reporter(ledger.requireShift('night'));
       expect(scribe).not.toHaveBeenCalled();
@@ -28,12 +42,17 @@ it('stores one final headline and the trace file for deterministic model-free re
       expect(openReport.match(/; this night is still open/gu)).toHaveLength(1);
       expect(openReport).not.toContain('night is still running');
       ledger.endShift('night');
+      expect(missingReports(ledger).map(shift => shift.id)).toEqual(['night']);
       await reporter(ledger.requireShift('night'));
       const first = await readFile(join(root, 'runs', 'MORNING_REPORT.md'), 'utf8');
       expect(first).toContain('Stored headline');
       expect(first).toContain('Trace id: crew-trace-1; file: .ripcord/traces/night-start.json');
       await reporter(ledger.requireShift('night'));
       expect(scribe).toHaveBeenCalledOnce();
+      expect(ledger.spentMicros('night')).toBe(17);
+      expect(ledger.requireItem('night/headline').closed).not.toBeNull();
+      expect(ledger.events(0, { shift: 'night', kind: 'final-report' })).toHaveLength(1);
+      expect(missingReports(ledger)).toEqual([]);
       expect(ledger.events().filter(event => event.kind === 'headline')).toHaveLength(1);
       const collected = await collectFacts({ ledger, journal: world.durable.journal, evidence: world.tools.evidence,
         git: world.tools.hub.git, shift: 'night' });

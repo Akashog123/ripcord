@@ -86,6 +86,12 @@ function nightFailure(argv: string[], error: unknown): void {
   if (!(error instanceof CommandError)) throw error;
   if (process.connected) process.send?.({ type: 'ended', code: error.exitCode });
 }
+async function commandFailure(name: string | undefined, error: unknown, env: NodeJS.ProcessEnv): Promise<unknown> {
+  if (name !== 'undo' || error instanceof CommandError) return error;
+  const { temporaryFailure, checkReason } = await import('./night-checks.js');
+  if (!temporaryFailure(error)) return error;
+  return new CommandError(`${checkReason(error, env).replace(/[.!?]$/u, '')}. Nothing was merged by this command; try again when the service answers.`, 3);
+}
 export async function runCli(argv: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv; terminal?: Terminal } = {}): Promise<number> {
   const cwd = options.cwd ?? process.cwd();
   const env = options.env ?? process.env;
@@ -94,8 +100,11 @@ export async function runCli(argv: string[], options: { cwd?: string; env?: Node
     return await dispatch(argv, cwd, env, terminal);
   } catch (error) {
     nightFailure(argv, error);
-    terminal.write(error instanceof CommandError ? error.message : 'The command could not finish; check the stored files and configuration, then try again.');
-    if (env.RIPCORD_DEBUG === '1' && error instanceof Error) terminal.write(error.stack ?? error.message);
+    error = await commandFailure(argv[0], error, env);
+    const message = error instanceof CommandError ? error.message : 'The command could not finish; check the stored files and configuration, then try again.';
+    const marked = (text: string): string => argv[0] === 'drill' && !text.startsWith('DRILL') ? `DRILL ${text}` : text;
+    terminal.write(marked(message));
+    if (env.RIPCORD_DEBUG === '1' && error instanceof Error) for (const line of (error.stack ?? error.message).split('\n')) terminal.write(marked(line));
     return error instanceof CommandError ? error.exitCode : 1;
   }
 }

@@ -1,10 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import { renderCard, renderHtml, renderMarkdown, summarize } from '../src/report/index.js';
+import { specialSentence } from '../src/report/wording.js';
 import { namedText } from '../src/report/names.js';
 import { plainText } from '../src/report/presentation.js';
 import { emptyNight, fullNight, makeCard } from './fixtures/report-night.js';
 
 describe('report facts regressions', () => {
+  it('quotes the most frequent reason without rewriting numbers or words', () => {
+    const sentence = '#7095 needs #7001 undone first';
+    const facts = { ...fullNight(), cards: [
+      ...Array.from({ length: 12 }, (_, index) => makeCard(index, 'tangled', { sentence })),
+      makeCard(13, 'gave_up', { sentence: 'A different reason' }),
+    ] };
+    expect(plainText(specialSentence(summarize(facts), facts)))
+      .toBe('Most often: ' + sentence + ' (12 changes). Nothing was merged.');
+    const single = { ...facts, cards: [makeCard(1, 'gave_up', { sentence: 'Only reason.' })] };
+    expect(plainText(specialSentence(summarize(single), single)))
+      .toBe('Most often: Only reason. (1 change). Nothing was merged.');
+  });
+  it('counts all noticing tests while keeping the name preview short', () => {
+    const noticed = Array.from({ length: 50 }, (_, index) => ({ file: 'test.ts', name: 'case ' + String(index) }));
+    const card = makeCard(1, 'ready', { noticed, noticedCount: 125 });
+    const facts = { ...fullNight(), cards: [card] };
+    for (const text of [renderMarkdown(facts), renderHtml(facts)]) {
+      expect(text).toContain('case 0 and 124 more');
+      expect(text).toContain('and 120 more');
+      expect(text).not.toContain('case 5');
+    }
+    expect(renderCard(card, facts)).toContain('and 120 more');
+  });
+  it('offers only usable local evidence instructions in a drill', () => {
+    const facts = { ...fullNight(), mode: 'drill' as const };
+    for (const text of [renderMarkdown(facts), renderHtml(facts), renderCard(facts.cards[0] ?? makeCard(1, 'ready'), facts)]) {
+      expect(text).toContain('drill only');
+      expect(text).not.toContain('npx ripcord undo');
+      expect(text).not.toContain('npx ripcord show');
+      expect(text.toLowerCase()).not.toContain('link withheld');
+    }
+    for (const text of [renderMarkdown(facts), renderHtml(facts)]) {
+      expect(text).toContain('night-shift.log in the folder of this report');
+      expect(text).not.toContain('href="https://github.com');
+      expect(text).not.toContain('](<https://github.com');
+    }
+  });
   it('escapes terminal line injection and bidi controls without breaking joined emoji on the web', () => {
     const value = 'name\nDRILL forged\u001b[31m\t\u202e👩‍💻';
     const card = makeCard(1, 'ready', { noticed: [{ file: 'test.ts', name: value }] });
@@ -34,7 +72,7 @@ describe('report facts regressions', () => {
     const facts = fullNight();
     const card = makeCard(1, 'not_checked', { sentence: 'Current skip reason.', attempts: [{ number: 1, result: 'failed', step: 'suite', why: 'Older failure.', minutes: 1 }], tirion: facts.cards[0]?.tirion ?? null });
     const report = renderMarkdown({ ...facts, cards: [card] });
-    expect(report).toContain('- Current skip reason: #7381 Example change 1.');
+    expect(report).toContain('- Not checked (Current skip reason): #7381 Example change 1.');
     const confessions = report.split('## 3:40 AM confessions')[1]?.split('## What the crew learned')[0] ?? '';
     expect(confessions).not.toContain('Kept the later route prefix');
     expect(report).toContain('Tirion\'s words, not checked by us:');

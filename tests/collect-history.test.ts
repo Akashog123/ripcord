@@ -59,6 +59,15 @@ it('unions measured work intervals and never invents zero for missing or unfinis
   expect(workingMinutes([event(0, 'started', row), event(0, 'finished', row),
     event(1, 'started', row), event(3, 'finished', row)])).toBe(2);
 });
+it('cuts all interrupted work off at the last event before each restart', () => {
+  const row = { epoch: 'write-1', step: 'rewrite' };
+  expect(workingMinutes([event(0, 'started', row), event(2, 'started', row, 'night/other'),
+    event(10, 'heartbeat'), event(60, 'resumed'), event(61, 'adopted', row),
+    event(62, 'started', row), event(64, 'finished', row), event(65, 'adopted', row, 'night/other')])).toBe(12);
+  expect(workingMinutes([event(0, 'started', row), event(10, 'heartbeat'), event(60, 'resumed'),
+    event(61, 'heartbeat'), event(120, 'resumed')])).toBe(10);
+  expect(workingMinutes([event(0, 'started', row), event(60, 'resumed')])).toBeNull();
+});
 it('sums disjoint work in milliseconds before converting to minutes', () => {
   const row = { epoch: 'write-1', step: 'rewrite' };
   const tick = (milliseconds: number, kind: string): DurableEvent => ({ ...event(0, kind, row),

@@ -1,11 +1,38 @@
 import { expect, it, vi } from 'vitest';
 import { BudgetExceeded, Unavailable, Verdict } from '../src/durable/index.js';
-import { undoChange } from '../src/pipeline/change.js';
+import { closeChange, undoChange } from '../src/pipeline/change.js';
+import { itemEvidence } from '../src/report/collect-journal.js';
+import { collectedCard } from '../src/report/collect-card.js';
+import { readyFacts } from './fixtures/pipeline-data.js';
 import { SnapshotRefused } from '../src/git/hub.js';
 import { contextFor, evidenceName, factsFor } from '../src/pipeline/state.js';
 import { meteredTools } from '../src/pipeline/meter.js';
 import { nightWorld } from './fixtures/night-world.js';
 import { temporary } from './helpers.js';
+
+it('reads dependency names and check times saved by the real closure', async () => {
+  const world = await nightWorld(await temporary());
+  try {
+    const item = await world.addItem();
+    const facts = { ...readyFacts(), change: world.changes[0] ?? readyFacts().change,
+      testedAt: '2030-01-01T00:03:00Z', checkMinutes: 2.5, lastStep: 'suite' };
+    if (!facts.witness) throw new Error('Missing witness');
+    facts.witness = { ...facts.witness, noticedCount: 125, verdict: 'tangled',
+      damage: [{ age: 'later', commit: 'e'.repeat(40), title: 'Later route guard', file: 'route.test.ts', key: null, test: null, kind: 'file' }] };
+    await closeChange({ tools: world.tools, item, change: facts.change,
+      shift: world.durable.ledger.requireShift(item.shift) }, facts);
+    const closed = world.durable.ledger.requireItem(item.key);
+    const card = collectedCard(closed, await itemEvidence(closed,
+      await world.durable.journal.list({ taskId: item.key }), world.tools.evidence));
+    expect(card.blockedBy).toMatchObject([{ title: 'Later route guard' }]);
+    expect(card.noticedCount).toBe(125);
+    expect(card.testedAt).toBe(facts.testedAt);
+    expect(card.checkMinutes).toBe(2.5);
+    const withoutJournal = await itemEvidence(closed, [], world.tools.evidence);
+    expect(withoutJournal.testedAt).toBe(facts.testedAt);
+    expect(withoutJournal.checkMinutes).toBe(2.5);
+  } finally { await world.close(); }
+});
 
 it.each(['revert', 'plan', 'rewrite', 'trace'])('closes typed budget exhaustion in %s without reporting a crash or retrying', async stage => {
   const world = await nightWorld(await temporary(), { onStep: (_name, step) => {

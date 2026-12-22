@@ -9,14 +9,16 @@ import type { Steps } from './steps.js';
 import { closingFacts, guardClosure } from './finalize.js';
 import { changeLabel, plainText } from './texts.js';
 import { waitingForCanary } from './canary-retry.js';
-import { beginAttemptReservation } from './meter.js';
+import { surveyEpoch } from './epochs.js';
+import { beginAttemptReservation, budgetReason } from './meter.js';
 
 async function work(night: Night, item: WorkItem, steps: Steps): Promise<void> {
   const started = night.tools.clock.now().getTime();
-  const release = beginAttemptReservation(night.tools, item.key, 0);
-  night.active.set(item.key, { item, since: started });
-  emit(night, 'take', `${changeLabel(payload(item).change)} ${plainText(item.title)}`);
+  let release: (() => void) | undefined;
   try {
+    release = beginAttemptReservation(night.tools, item.key, 0);
+    night.active.set(item.key, { item, since: started });
+    emit(night, 'take', `${changeLabel(payload(item).change)} ${plainText(item.title)}`);
     const result = await undoChange({ item, tools: night.tools, steps, signal: night.signal, canary: night.canary });
     if (result.status === 'closed') {
       if (result.facts.budgetExceeded) night.stopped = 'budget';
@@ -34,13 +36,13 @@ async function work(night: Night, item: WorkItem, steps: Steps): Promise<void> {
     if (night.signal.aborted) return;
     await guardClosure(night.tools, item, () => closeFailed(night, item, error));
     await report(night);
-  } finally { release(); night.active.delete(item.key); heartbeat(night); }
+  } finally { try { release?.(); } finally { night.active.delete(item.key); heartbeat(night); } }
 }
 async function closeFailed(night: Night, item: WorkItem, error: unknown): Promise<void> {
   const message = night.tools.redact(error instanceof Error ? error.message : String(error));
   const context = { tools: night.tools, item, shift: night.shift, change: payload(item).change };
   if (error instanceof Unavailable) { await postpone(context, message, error.retryAfterMs); noteError(night, message); return; }
-  const reason = error instanceof BudgetExceeded ? 'The budget for this night is used up' : `Not checked: ${message}.`;
+  const reason = error instanceof BudgetExceeded ? budgetReason(night.tools, night.shift.id) : `Not checked: ${message}.`;
   const facts = await closingFacts(context, night.canary);
   facts.ended = true;
   await closeChange(context, facts, { outcome: 'not_checked', sentence: reason, blockedBy: [] }, night.signal);
@@ -83,7 +85,7 @@ async function poll(night: Night, steps: Steps): Promise<void> {
   await night.tools.workspace.hub.fetch();
   const head = (await night.tools.hub.git.run(['rev-parse', '--verify', `refs/remotes/origin/${night.tools.target.baseBranch}^{commit}`])).trim();
   if (head === night.base || stopTaking(night)) return;
-  const epoch = `survey-${head.slice(0, 10)}`;
+  const epoch = await surveyEpoch(night.tools, night.shift.id, `survey-${head.slice(0, 10)}`);
   night.base = (await survey(night.tools, night.shift, epoch, night.signal)).base;
   await probeAndRank(night.tools, night.shift, epoch, steps, night.signal, error => probeResult(night, error));
 }

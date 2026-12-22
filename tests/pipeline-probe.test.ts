@@ -26,7 +26,7 @@ it('records actual source conflicts and does not run a witness', async () => {
     const runWitness = vi.spyOn(world.tools.suite, 'runWitness');
     const context = { ...world.context, base: later };
     const results = await execute(probe(context));
-    expect(results.revert).toEqual({ state: 'conflict', conflicts: { source: ['src/a.mjs'], tests: [], other: [] }, commit: null });
+    expect(results.revert).toEqual({ state: 'conflict', conflicts: { source: ['src/a.mjs'], tests: [], other: [] }, documents: [], commit: null });
     expect(results.witness).toBeNull();
     expect(runWitness).not.toHaveBeenCalled();
     expect(await step(probe(context), 'revert').reconcile?.({})).toBeUndefined();

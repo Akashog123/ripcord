@@ -1,13 +1,13 @@
 import { basename, resolve } from 'node:path';
 import { endLine, logLine, logMessage, logWord, shiftName, startLine } from './log.js';
-import { releaseUnusedAttemptReservations } from './meter.js';
+import { budgetReason, releaseUnusedAttemptReservations } from './meter.js';
 import type { Shift } from '../durable/index.js';
 import { BudgetExceeded } from '../durable/index.js';
-import { checkCanary, finishCanary } from './canary.js';
+import { checkCanary, finishCanary, storedGate } from './canary.js';
 import { decideOutcome } from './outcome.js';
 import { closeAtEnd, closingFacts, closingWindow, guardClosure } from './finalize.js';
 import { retrySurvey } from './survey-retry.js';
-import { resumeLog } from './resume.js';
+import { recordResume, resumeLog } from './resume.js';
 import { schedule } from './scheduler.js';
 import { payload } from './state.js';
 import { surveyEpoch } from './epochs.js';
@@ -16,6 +16,8 @@ import * as defaults from './steps.js';
 import { emit, heartbeat, safeEmit, safeHeartbeat, probeResult, report, resultOf, type Night, type RunShiftOptions, type ShiftResult } from './shift-state.js';
 import type { Tools } from './tools.js';
 export type { RunShiftOptions, ShiftResult } from './shift-state.js';
+
+export class WorkspaceBusy extends Error {}
 
 async function cleanStart(tools: Tools, signal: AbortSignal): Promise<string[]> {
   tools.durable.lock.assertHeld();
@@ -32,7 +34,7 @@ async function cleanStart(tools: Tools, signal: AbortSignal): Promise<string[]> 
       const failures = await tools.workspace.sweep();
       return [...notes, ...failures.map(failure => `Folder retained: ${failure.path}: ${failure.reason}`)];
     }
-    if (retry === 3) throw new Error(`Process ${result.survived.join(', ')} is still writing in the workspace ${folder}. Stopped before hub recovery because all folders share one Git folder.`);
+    if (retry === 3) throw new WorkspaceBusy(`Process ${result.survived.join(', ')} is still writing in the workspace ${folder}. Stopped before hub recovery because all folders share one Git folder.`);
     await tools.clock.sleep(10_000, signal);
   }
   throw new Error('Startup process cleanup did not finish');
@@ -45,14 +47,14 @@ async function start(tools: Tools, options: RunShiftOptions, signal: AbortSignal
     recordResume(tools, shift);
     return { shift, resumed: true };
   }
+  if (options.resumeShiftId) throw new Error('A pinned restart cannot create a new shift');
   if (previous) await retire(tools, options, previous, signal);
-  const plannedEnd = new Date(tools.clock.now().getTime() + options.config.shiftDurationHours * 3_600_000).toISOString();
+  const plannedEnd = options.plannedEnd ?? new Date(tools.clock.now().getTime() + options.config.shiftDurationHours * 3_600_000).toISOString();
   await retrySurvey(tools, plannedEnd, signal, () => tools.workspace.hub.fetch(), message => { logLine(tools, '', 'WARN', tools.redact(message)); });
   const baseCommit = (await tools.hub.git.run(['rev-parse', '--verify', `refs/remotes/origin/${tools.target.baseBranch}^{commit}`])).trim();
   const shift = ledger.startShift({ id: options.shiftId && options.shiftId !== previous?.id ? options.shiftId : shiftName(tools),
-    mode: options.mode ?? 'live', baseCommit, plannedEnd });
-  ledger.appendEvent({ shift: shift.id, level: 'INFO', kind: 'shift-started', message: 'Night settings recorded.',
-    data: { repo: tools.target.repo, utcOffsetMinutes: -tools.clock.now().getTimezoneOffset() } });
+    mode: options.mode ?? 'live', baseCommit, plannedEnd, settings: { repo: tools.target.repo,
+      budgetMicros: Math.floor(options.config.maxUsdBudget * 1_000_000), utcOffsetMinutes: -tools.clock.now().getTimezoneOffset() } });
   logLine(tools, shift.id, 'START', startLine(tools, shift));
   return { shift, resumed: false };
 }
@@ -103,20 +105,9 @@ async function finish(night: Night): Promise<ShiftResult> {
   await finishItems(night, window);
   night.tools.durable.ledger.endShift(night.shift.id);
   await report(night);
-  const reasons = { time: 'The planned end was reached', budget: 'The budget for this night is used up', errors: 'Stopped after errors' };
+  const reasons = { time: 'The planned end was reached', budget: budgetReason(night.tools, night.shift.id), errors: 'Stopped after errors' };
   emit(night, 'shift-end', endLine(night.tools, night.shift.id, reasons[night.stopped]));
   return resultOf(night);
-}
-function recordResume(tools: Tools, shift: Shift): void {
-  const ledger = tools.durable.ledger;
-  const events = ledger.events().filter(event => event.shift === shift.id);
-  const items = ledger.openItems(shift.id).map(item => {
-    const last = events.findLast(event => event.item === item.key && event.kind === 'started');
-    const data = last?.data;
-    const step = data !== null && typeof data === 'object' && !Array.isArray(data) && typeof data.step === 'string' ? data.step : null;
-    return { item: item.key, step };
-  });
-  ledger.appendEvent({ shift: shift.id, level: 'INFO', kind: 'resumed', message: 'Resuming the interrupted shift.', data: { items } });
 }
 function settleResumed(tools: Tools, shift: Shift): void {
   releaseUnusedAttemptReservations(tools, shift.id);
@@ -130,6 +121,7 @@ async function resume(night: Night): Promise<void> {
 }
 async function retire(tools: Tools, options: RunShiftOptions, shift: Shift, signal: AbortSignal): Promise<void> {
   const night = nightState(tools, options, shift, signal);
+  night.canary = await storedGate(tools, `${shift.id}/canary`);
   const reason = 'the night ended while Ripcord was not running';
   logLine(tools, shift.id, 'END', `Closing expired shift ${shift.id}: ${reason}.`);
   settleResumed(tools, shift);
@@ -141,9 +133,10 @@ async function retire(tools: Tools, options: RunShiftOptions, shift: Shift, sign
     await guardClosure(tools, item, async () => {
       const { change } = payload(item);
       const context = { tools, shift, item, change };
-      const facts = await closingFacts(context, 'unknown', window);
+      const facts = await closingFacts(context, night.canary, window);
       facts.ended = true;
-      await closeAtEnd(context, facts, { outcome: 'not_checked', sentence: reason, blockedBy: [] }, window);
+      await closeAtEnd(context, facts, facts.status === 'verified' ? decideOutcome(facts)
+        : { outcome: 'not_checked', sentence: reason, blockedBy: [] }, window);
     });
   }
   for (const item of tools.durable.ledger.openItems(shift.id)) tools.durable.ledger.closeItem(item.key, 'not_checked', reason);
@@ -199,6 +192,8 @@ export async function runShift(options: RunShiftOptions): Promise<ShiftResult> {
     const pinned = await finishPinned(tools, options, controller.signal);
     if (pinned) return pinned;
     const notes = await cleanStart(tools, controller.signal);
+    const expired = await finishPinned(tools, options, controller.signal);
+    if (expired) return expired;
     const { shift, resumed } = await start(tools, options, controller.signal);
     const night = nightState(tools, options, shift, controller.signal);
     unsubscribe = tools.durable.ledger.onEvent(event => {

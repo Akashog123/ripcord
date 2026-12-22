@@ -11,7 +11,7 @@ export type TaskChange = Pick<Change, 'title' | 'commit' | 'pr'>;
 export interface RewriteTaskInput {
   change: TaskChange; brief: Pick<Plan, 'mustGo' | 'mustStay' | 'trap'>;
   files: readonly string[]; conflict: ConflictText; feedback: unknown; commands: readonly string[];
-  markerId: string; remaining?: { lines: TraceLine[]; omitted: number };
+  markerId: string; documents?: readonly string[]; remaining?: { lines: TraceLine[]; omitted: number };
 }
 export interface TestsTaskInput {
   change: TaskChange; files: readonly string[];
@@ -50,6 +50,7 @@ export function rewriteTask(input: RewriteTaskInput): string {
     section('The change (read it with the command in the data):', changeData(input.change)),
     section('What must go, what must stay, and the trap:', input.brief),
     section('The only files you may edit:', input.files),
+    ...(input.documents?.length ? [section('Git already took back these documents. Do not edit them:', input.documents)] : []),
     ...(input.conflict === null ? [] : ['The listed source files hold both sides of a conflict. Resolve the undo, preserving later work.', section('Conflict data:', input.conflict)]),
     ...(input.remaining ? [section('Lines of today\'s files that this change wrote. Each one must be gone or have its old text back:', input.remaining)] : []),
     section('Evidence of the last failed attempt:', input.feedback),

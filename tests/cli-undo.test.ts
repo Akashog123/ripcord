@@ -113,6 +113,14 @@ it('reconciles an already merged advisory without asking for approval or making 
   expect(services.ready).not.toHaveBeenCalled();
   expect(services.merge).not.toHaveBeenCalled();
 });
+it('checks the actual parent again on an already merged retry', async () => {
+  const { card, services } = setup();
+  services.pull.mockResolvedValue({ state: 'MERGED', headRefOid: final, baseRefName: 'main' });
+  services.firstParent.mockResolvedValue(final);
+  await expect(undoCard(card, base, 'main', true, services, terminal().output)).rejects.toMatchObject({
+    exitCode: 3, message: `Merged, but main had moved to ${final}. This combination was not tested: run the suite on main now.` });
+  expect(services.merge).not.toHaveBeenCalled();
+});
 it.each([
   { error: new Error('The pull request head moved'), reason: 'head moved' },
   { error: new Error('The pull request base changed'), reason: 'base changed' },

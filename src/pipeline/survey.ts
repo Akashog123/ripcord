@@ -65,7 +65,7 @@ export async function survey(tools: Tools, shift: Shift, epoch = 'survey', signa
           const decision = { outcome: 'not_checked' as const, sentence: 'Not checked: this undo changes installed packages.', blockedBy: [] };
           tools.durable.ledger.closeItem(added.key, decision.outcome, decision.sentence);
           tools.durable.ledger.appendEvent({ shift: shift.id, item: added.key, kind: 'outcome', level: 'INFO',
-            data: { word: 'UNCHECKED' }, message: outcomeLine(change, decision, shift.mode === 'drill') });
+            data: { word: 'SKIPPED' }, message: outcomeLine(change, decision, shift.mode === 'drill') });
         }
       }
       const result = json({ base, baseline, ...listed });
@@ -101,9 +101,11 @@ function withoutFinalStop(text: string): string {
 }
 async function rank(tools: Tools, shift: string, inputs: RankInput[], signal?: AbortSignal): Promise<string[]> {
   let ordered: string[];
+  let fallback = true;
   let reasons = new Map<string, string>();
   try {
     const ranking = await tools.crew.rankChanges(inputs, signal ? { signal } : {});
+    fallback = ranking.source !== 'crew';
     if (ranking.reason) warning(tools, shift, ranking.reason);
     ordered = ranking.order.map(entry => entry.name);
     reasons = new Map(ranking.order.map(entry => [entry.name, entry.why]));
@@ -119,7 +121,8 @@ async function rank(tools: Tools, shift: string, inputs: RankInput[], signal?: A
   repaired.push(...inputs.filter(input => !repaired.includes(input.name)).map(input => input.name));
   const mixed = mixControls(repaired, new Set(inputs.filter(input => input.probe === 'clean').map(input => input.name)));
   const first = inputs.find(input => input.name === mixed[0]);
-  if (first) {
+  if (fallback) summary(tools, shift, 'ranking', 'The crew could not rank the changes. They are taken newest first.');
+  else if (first) {
     const reason = reasons.get(first.name);
     const label = first.pr === null ? first.name.slice(2) : '#' + String(first.pr);
     summary(tools, shift, 'ranking', `The crew put ${label} first${reason ? ': ' + withoutFinalStop(reason) : ''}.`);
@@ -135,7 +138,10 @@ async function probeItem(tools: Tools, item: WorkItem, steps: Steps, signal?: Ab
     signal?.throwIfAborted();
     if (error instanceof BudgetExceeded) throw error;
     const message = tools.redact(error instanceof Error ? error.message : String(error));
-    tools.durable.ledger.closeItem(item.key, 'not_checked', `Not checked: ${message}.`);
+    const attempts = await tools.durable.journal.list({ taskId: item.key });
+    if (!attempts.some(row => /^(?:write|prove)-\d+$/u.test(row.epochId))) {
+      tools.durable.ledger.closeItem(item.key, 'not_checked', `Not checked: ${message}.`);
+    }
     return message;
   }
 }

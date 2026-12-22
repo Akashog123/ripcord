@@ -3,16 +3,10 @@ import { SqliteOmegaDurableTaskJournalStore } from '@future-agi/omega-core';
 import { createEvidence } from '../pipeline/tools.js';
 import { collectFacts } from '../report/collect.js';
 import { renderCard, writeReports, type Card, type ReportFacts } from '../report/index.js';
-import { version } from '../version.js';
-import { program } from './program.js';
 import { openLedger, latestShift, liveShifts, storedGit, type Locations } from './stored.js';
 import { localDate, localTime } from './presentation.js';
 import { CommandError, terminalText, type Terminal } from './terminal.js';
 
-async function programCommit(): Promise<string | null> {
-  try { return (await program('git', ['rev-parse', 'HEAD'], import.meta.dirname, process.env)).trim(); }
-  catch { return null; }
-}
 export async function readFacts(paths: Locations, id?: string): Promise<ReportFacts> {
   using ledger = openLedger(paths);
   const shift = latestShift(ledger, id);
@@ -20,8 +14,7 @@ export async function readFacts(paths: Locations, id?: string): Promise<ReportFa
   const journal = await SqliteOmegaDurableTaskJournalStore.open(join(paths.state, 'state.db'));
   try {
     return await collectFacts({ ledger, shift, journal, git, evidence: createEvidence(join(paths.state, 'evidence')),
-      lessonsFile: join(paths.state, 'lessons.sqlite'),
-      program: { version, commit: await programCommit() } });
+      lessonsFile: join(paths.state, 'lessons.sqlite') });
   } finally { journal.close(); }
 }
 export function matchCards(facts: ReportFacts, query: string): Card[] {

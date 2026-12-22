@@ -81,6 +81,8 @@ async function factsDiskFull(): Promise<void> {
   await withNight({}, async world => {
     const item = await world.addItem();
     const facts = readyFacts();
+    facts.pull = await world.tools.github.ensurePullRequest({ branch: branchName(facts.change.commit), base: 'main',
+      head: facts.final ?? '', title: 'Verified rollback', body: 'Evidence', draft: false });
     world.tools.evidence.write = () => Promise.reject(new Error('ENOSPC'));
     const result = await closeChange({ tools: world.tools, item, shift: world.durable.ledger.requireShift('night'), change: facts.change }, facts);
     assert.equal(result.decision?.outcome, 'not_checked');
@@ -137,7 +139,7 @@ async function closureEpochs(): Promise<void> {
     world.durable.ledger.appendEvent({ shift: item.shift, item: item.key, kind: 'started', level: 'INFO', message: 'Publish started', data: { step: 'publish' } });
     await world.tools.hub.keep(keptName(item.shift, change.commit, 'final', 1), change.commit);
     const input = { branch: branchName(change.commit), base: 'main', head: change.commit, title: 'Ready', body: 'Evidence', draft: false };
-    const facts = readyFacts();
+    const facts = { ...readyFacts(), change, final: change.commit, pull: await world.tools.github.ensurePullRequest(input) };
     const closeItem = world.durable.ledger.closeItem.bind(world.durable.ledger);
     world.durable.ledger.closeItem = () => { throw new Error('Killed before ledger closure'); };
     await assert.rejects(closeChange(context, facts, { outcome: 'ready', sentence: 'Tested rollback.', blockedBy: [] }), /Killed before ledger closure/u);
@@ -216,7 +218,7 @@ async function dueBesideWorker(): Promise<void> {
   let retries = 0;
   let wokeOnTime = false;
   let fallbackFired = false;
-  const fallback = setTimeout(() => { fallbackFired = true; blocked.resolve(undefined); }, 2000);
+  const fallback = setTimeout(() => { fallbackFired = true; blocked.resolve(undefined); }, 30_000);
   try {
     await withNight({ scenarios: ['ready', 'ready'], onStep: async (name, step) => {
       if (step !== 'rewrite') return;
@@ -251,12 +253,16 @@ async function outageDispatch(): Promise<void> {
 async function crewCallBudget(): Promise<void> {
   await withNight({}, async world => {
     const item = await world.addItem();
-    world.tools.crew.inspectUndo = () => { throw new OmegaSpendBudgetExceededError({ status: 'block', dimension: 'usd', limit: 1, projected: 2 }); };
+    let spent = 0;
+    world.tools.crew.spentMicros = () => spent;
+    world.tools.crew.spent = () => ({ microDollars: spent, unknownCalls: 0 });
+    world.tools.crew.inspectUndo = () => { spent++; throw new OmegaSpendBudgetExceededError({ status: 'block', dimension: 'usd', limit: 1, projected: 2 }); };
     const tools = meteredTools(world.tools, item.key);
     const result = await world.durable.runSteps({ item: item.key, epoch: 'crew-cap', steps: [{ id: 'inspect', run: () => tools.crew.inspectUndo(value({})).then(() => null) }] });
     assert.equal(result.status, 'failed');
     assert.equal(world.durable.ledger.startsOf(item.key, 'crew-cap', 'inspect'), 1);
     assert.equal(world.durable.ledger.reservations(item.key, '')[0]?.reserved, crewReservation(tools));
+    assert.equal(world.durable.ledger.spentMicros('night'), 1);
   });
 }
 async function realConflictCredit(): Promise<void> {

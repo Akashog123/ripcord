@@ -1,3 +1,4 @@
+import { closingEpoch } from '../pipeline/names.js';
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { DurableEvent, WorkItem } from '../durable/ledger.js';
@@ -85,15 +86,23 @@ function mergedSpans(spans: { start: number; end: number }[]): { start: number; 
 function unionMinutes(spans: { start: number; end: number }[]): number {
   return mergedSpans(spans).reduce((total, span) => total + span.end - span.start, 0) / 60_000;
 }
+function addWorkSpan(spans: { start: number; end: number }[], start: string, end: string): void {
+  if (minutes(start, end) !== null) spans.push({ start: Date.parse(start), end: Date.parse(end) });
+}
+function interruptWork(pending: Map<string, string>, spans: { start: number; end: number }[], end: string | undefined): void {
+  if (end) for (const start of pending.values()) addWorkSpan(spans, start, end);
+  pending.clear();
+}
 export function workingMinutes(events: DurableEvent[]): number | null {
   const pending = new Map<string, string>();
   const spans: { start: number; end: number }[] = [];
-  for (const event of events) {
+  for (const [index, event] of events.entries()) {
+    if (event.kind === 'resumed') interruptWork(pending, spans, events[index - 1]?.time);
     const key = rowKey(event);
     if (event.kind === 'started') pending.set(key, event.time);
     if (!['finished', 'verdict', 'unavailable', 'crashed', 'poisoned', 'adopted'].includes(event.kind)) continue;
     const start = pending.get(key);
-    if (start && minutes(start, event.time) !== null) spans.push({ start: Date.parse(start), end: Date.parse(event.time) });
+    if (start) addWorkSpan(spans, start, event.time);
     pending.delete(key);
   }
   if (pending.size || !spans.length) return null;
@@ -105,7 +114,8 @@ export function changeSpans(items: WorkItem[], events: DurableEvent[]): NonNulla
   return items.flatMap(item => {
     if (item.closed === null) return [];
     const first = events.find(event => event.item === item.key && event.kind === 'started'
-      && /^(?:(?:write|prove)-\d+|close)$/u.test(String(object(event.data).epoch)));
+      && (/^(?:write|prove)-\d+$/u.test(String(object(event.data).epoch))
+        || object(event.data).epoch === closingEpoch(item.outcome ?? 'not_checked')));
     if (!first || minutes(first.time, item.closed) === null) return [];
     return [{ name: item.name, from: first.time, to: item.closed }];
   });

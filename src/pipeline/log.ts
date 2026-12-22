@@ -31,9 +31,9 @@ export function startLine(tools: Tools, shift: Shift): string {
   return `Shift ${shift.id} on ${tools.target.repo} at ${shift.baseCommit.slice(0, 10)}. Planned end ${end}. ${String(tools.config.workers)} ${tools.config.workers === 1 ? 'worker' : 'workers'}, spending limit $${tools.config.maxUsdBudget.toFixed(2)}.`;
 }
 const outcomeWords: Readonly<Record<string, string>> = {
-  ready: 'READY', tangled: 'TANGLED', brings_back: 'FLAW', unwitnessed: 'NO TEST', gave_up: 'GAVE UP', not_checked: 'UNCHECKED',
+  ready: 'READY', tangled: 'TANGLED', brings_back: 'FLAW', unwitnessed: 'NO TEST', gave_up: 'GAVE UP', not_checked: 'SKIPPED',
 };
-export function outcomeWord(outcome: string): string { return outcomeWords[outcome] ?? 'UNCHECKED'; }
+export function outcomeWord(outcome: string): string { return outcomeWords[outcome] ?? 'SKIPPED'; }
 export function endLine(tools: Tools, shift: string, reason: string): string {
   const counts = new Map<string, number>();
   for (const item of tools.durable.ledger.items(shift).filter(item => /^c-[a-f\d]{10}$/u.test(item.name))) {

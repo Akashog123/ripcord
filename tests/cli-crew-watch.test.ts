@@ -42,6 +42,17 @@ it('treats a spawn error as a crash rather than rejecting', async () => {
   expect(await result).toEqual({ code: null, signal: null, clean: null });
   expect(vi.getTimerCount()).toBe(0);
 });
+it.each([0, 130])('keeps ended code %s when ten silent minutes require killing the process', async clean => {
+  vi.useFakeTimers();
+  const { events, child, kill } = crew();
+  const result = watch(child, vi.fn(), vi.fn());
+  events.emit('message', { type: 'ended', code: clean });
+  await vi.advanceTimersByTimeAsync(599_999);
+  expect(kill).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+  expect(await result).toEqual({ code: null, signal: 'SIGKILL', clean });
+});
 it('counts its own ticks, resets on alive during long work and ignores wall-clock jumps', async () => {
   vi.useFakeTimers();
   const { events, child, kill } = crew(), hung = vi.fn();

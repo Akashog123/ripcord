@@ -73,7 +73,7 @@ describe('independent review regressions', () => {
       expect(output).toContain('3 calls without a price');
     }
     facts.spend.unknownCalls = 0;
-    expect(renderHtml(facts)).toContain('<dd>estimated $1.42</dd>');
+    expect(renderHtml(facts)).toContain('<dd>$1.42 estimated</dd>');
   });
 
   it('labels every drill card, as well as the first visible line and document title', () => {
@@ -84,9 +84,11 @@ describe('independent review regressions', () => {
     expect(renderMarkdown(facts)).toMatch(/^# DRILL:/u);
     for (const report of [document, renderMarkdown(facts)]) {
       const summaries = Array.from(report.matchAll(/<details class="card(?: danger)?">\s*<summary>([\s\S]*?)<\/summary>/gu), (match) => match[1]);
-      expect(summaries).toHaveLength(facts.cards.length);
+      const detailedCount = facts.cards.filter(card => card.outcome !== 'not_checked' || card.attempts.length > 0).length;
+      expect(summaries).toHaveLength(detailedCount);
+      expect(report).toContain('<details class="waiting-cards"><summary>1 change without a result</summary>');
       for (const summary of summaries) expect(summary).toMatch(/^DRILL:/u);
-      expect(report.match(/<details class="technical"><summary>Technical details<\/summary>/gu)).toHaveLength(facts.cards.length);
+      expect(report.match(/<details class="technical"><summary>Technical details<\/summary>/gu)).toHaveLength(detailedCount);
       expect(report).not.toMatch(/<details[^>]*\bopen\b/gu);
     }
   });

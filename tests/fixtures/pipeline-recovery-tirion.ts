@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Unavailable } from '../../src/durable/index.js';
+import { Unavailable, Verdict } from '../../src/durable/index.js';
 import { unfinishedTirion } from '../../src/pipeline/unfinished-runs.js';
 import { undoChange } from '../../src/pipeline/change.js';
 import { editWithTirion, saveReceipt, settleAbandoned } from '../../src/pipeline/tirion-step.js';
@@ -85,7 +85,7 @@ async function freeUnfinishedRuns(): Promise<void> {
       await assert.rejects(editWithTirion(context, { path: root, commit: context.base, git: world.tools.hub.git }, 'Undo', ['src/a.mjs'], 'rewrite', context.base), Unavailable);
     }
     assert.equal(unfinishedTirion(world.tools, item.key), undefined);
-    assert.deepEqual(world.durable.ledger.events(0, { item: item.key, kind: 'tirion-unfinished' }).map(event => event.data), Array.from({ length: 4 }, () => ({ micros: 0 })));
+    assert.deepEqual(world.durable.ledger.events(0, { item: item.key, kind: 'tirion-unfinished' }), []);
   }, { scenarios: ['ready'] });
 }
 async function threeRewriteKills(): Promise<void> {
@@ -110,7 +110,28 @@ async function threeRewriteKills(): Promise<void> {
     assert.equal(ledger.events(0, { item: item.key, kind: 'tirion-unfinished' }).length, 0);
   }, { scenarios: ['ready'] });
 }
+async function throwingPaidRun(kind: 'crash' | 'verdict' | 'stop' | 'free'): Promise<void> {
+  await withRecoveryNight(async (world, root) => {
+    const item = await world.addItem();
+    const controller = new AbortController();
+    const context = { ...await contextFor(item, world.tools), attempt: 1, feedback: undefined };
+    world.tools.tirion = options => {
+      options.onUsage?.(kind === 'free' ? 0 : 17);
+      if (kind === 'stop') controller.abort(new Error('Stopped'));
+      throw kind === 'verdict' ? new Verdict('Wrong files') : new Error('Connection lost');
+    };
+    for (let run = 0; run < 3; run++) {
+      await assert.rejects(editWithTirion(context, { path: root, commit: context.base, git: world.tools.hub.git },
+        'Undo', [], 'rewrite', context.base, controller.signal));
+    }
+    const events = world.durable.ledger.events(0, { item: item.key, kind: 'tirion-unfinished' });
+    assert.equal(events.length, kind === 'crash' ? 3 : 0);
+    assert.equal(unfinishedTirion(world.tools, item.key) !== undefined, kind === 'crash');
+  }, { scenarios: ['ready'] });
+}
+
 export const recoveryTirionCases: [string, () => Promise<void>][] = [
+  ...(['crash', 'verdict', 'stop', 'free'] as const).map(kind => [`counts thrown paid runs correctly for ${kind}`, () => throwingPaidRun(kind)] as [string, () => Promise<void>]),
   ['finishes a change after three kills during the same rewrite', threeRewriteKills],
   ['does not end a change after free unfinished Tirion runs', freeUnfinishedRuns],
   ['bounds paid Tirion runs with a degraded sandbox to three', () => limitedRuns('sandboxDegraded')],

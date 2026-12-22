@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { Verdict } from '../src/durable/errors.js';
-import { baselineOf, compare } from '../src/rehearse/baseline.js';
+import { baselineOf, compare, recountedBaseline } from '../src/rehearse/baseline.js';
 import { testKey } from '../src/rehearse/events.js';
 import { file, record } from './fixtures/results.js';
 
@@ -8,6 +8,54 @@ function stable(tests = [record()]): ReturnType<typeof baselineOf> {
   const suite = { files: [file(tests)] };
   return baselineOf(suite, suite);
 }
+
+const recount = [{ file: 'test/a.mjs', line: 1, old: 'const expectedErrors = 97;', new: 'const expectedErrors = 96;' }];
+
+test.each(['pass', 'fail', 'skip', 'todo', 'unfinished'] as const)('A recounted title compares its %s state under the new name', status => {
+  const baseline = stable([record('should expose 97 errors')]);
+  const suite = { files: [file([record('should expose 96 errors', status)])] };
+  const compared = compare(suite, recountedBaseline(suite, baseline, recount));
+  expect(compared.differences).toMatchObject(status === 'pass' ? []
+    : [{ kind: status === 'unfinished' ? 'fail' : status, test: { name: 'should expose 96 errors' } }]);
+});
+
+test('Recounting consumes a new test only once and preserves parents and file boundaries', () => {
+  const baseline = stable([record('should expose 97 errors'), record('should expose 97 errors', 'pass', { occurrence: 2 }),
+    record('should expose 97 errors', 'pass', { parents: ['other'], path: 'other > should expose 97 errors' })]);
+  const suite = { files: [file([record('should expose 96 errors')])] };
+  expect(compare(suite, recountedBaseline(suite, baseline, recount)).differences).toMatchObject([
+    { kind: 'missing', test: { occurrence: 2 } }, { kind: 'missing', test: { parents: ['other'] } },
+  ]);
+  for (const lines of [[], recount.map(line => ({ ...line, file: 'test/other.mjs' })),
+    [{ ...recount[0], file: 'test/a.mjs', line: 1, old: 'const count = 98;', new: 'const count = 96;' }]]) {
+    expect(compare(suite, recountedBaseline(suite, baseline, lines)).differences).toHaveLength(3);
+  }
+});
+
+test('A recounted duplicate can get a fresh occurrence number under its new name', () => {
+  const baseline = stable([record('97 errors'), record('97 errors', 'pass', { occurrence: 2 })]);
+  const suite = { files: [file([record('97 errors'), record('96 errors')])] };
+  expect(compare(suite, recountedBaseline(suite, baseline, recount)).differences).toEqual([]);
+});
+
+test('Recounting does not accept extra numeric changes or an existing new name', () => {
+  const baseline = stable([record('97 errors in 2 groups'), record('should expose 97 errors'), record('should expose 96 errors')]);
+  const suite = { files: [file([record('96 errors in 1 groups'), record('should expose 96 errors')])] };
+  expect(compare(suite, recountedBaseline(suite, baseline, recount)).differences).toMatchObject([
+    { kind: 'missing', test: { name: '97 errors in 2 groups' } },
+    { kind: 'missing', test: { name: 'should expose 97 errors' } },
+  ]);
+});
+
+test('Recounted known red tests retain their old failure identity', () => {
+  const baseline = stable([record(), record('97 errors', 'fail')]);
+  const suite = { files: [file([record(), record('96 errors', 'fail')])] };
+  expect(compare(suite, recountedBaseline(suite, baseline, recount)).differences).toEqual([]);
+  const changed = { files: [file([record(), record('96 errors', 'fail', { errorName: 'TypeError' })])] };
+  expect(compare(changed, recountedBaseline(changed, baseline, recount)).differences).toMatchObject([
+    { kind: 'changed-failure', test: { name: '96 errors' } },
+  ]);
+});
 
 test('Attributable failures survive a hung A file', () => {
   const baseline = stable([record('own'), record('hanging')]);

@@ -16,7 +16,7 @@ export interface NightChecks {
 }
 export function nightChecks(cwd: string, env: NodeJS.ProcessEnv): NightChecks {
   return { run: (command, args) => program(command, args, cwd, env),
-    model: async config => { const { modelProbe } = await import('./model-probe.js'); await modelProbe(config); },
+    model: async config => { const { modelProbe } = await import('./model-probe.js'); await modelProbe(config, cwd, env); },
     probe: config => tirionProbe(cwd, env, config),
     sonar: async (config, target) => {
       await createSonarClient({ project: target.sonarProject, hostUrl: resolveSonarHost(config.sonarHostUrl, target.sonarHost),
@@ -69,8 +69,11 @@ export async function preflight(cwd: string, env: NodeJS.ProcessEnv, terminal: T
     if (result.level === 'problem') throw new Error(result.message);
     if (result.level === 'note') terminal.write(`note ${result.message}`);
   }, true);
-  await check('Model (at most 16 output tokens)', 'Check OMEGA_MODEL, OMEGA_BASE_URL and the model key.', () => services.model(config), true);
-  await check('GitHub login', 'Run gh auth login.', () => services.run('gh', ['auth', 'status']), true);
+  for (const model of [config.omegaModel, config.omegaInspectorModel]) {
+    await check(`Model ${model.slice(model.indexOf(':') + 1)} (at most 16 output tokens)`, 'Check OMEGA_MODEL, OMEGA_INSPECTOR_MODEL, OMEGA_BASE_URL and the model key.',
+      () => services.model({ ...config, omegaModel: model }), true);
+  }
+  await check('GitHub login', 'Run gh auth login.', () => services.run('gh', ['api', 'user', '--jq', '.login']), true);
   if (target) {
     const value = target;
     await check('GitHub push permission', 'Give this account push permission to the target repository.', () => pushPermission(services, value), true);

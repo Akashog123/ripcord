@@ -10,13 +10,13 @@ export async function terminalEpoch(tools: Tools, item: string, epoch: string): 
   return poisoned || rows.some(row => row.status !== 'succeeded'
     && tools.durable.ledger.startsOf(item, epoch, row.stepId) >= 5);
 }
-export async function surveyEpoch(tools: Tools, shift: string): Promise<string> {
+export async function surveyEpoch(tools: Tools, shift: string, prefix = 'survey'): Promise<string> {
+  const number = (name: string): number => Number(name.slice(`${prefix}-retry-`.length)) || 0;
   const names = tools.durable.ledger.items(shift).map(item => item.name)
-    .filter(name => /^survey(?:-retry-\d+)?$/u.test(name));
-  const last = names.toSorted((a, b) => surveyNumber(a) - surveyNumber(b)).at(-1) ?? 'survey';
-  return await terminalEpoch(tools, `${shift}/${last}`, last) ? `survey-retry-${String(surveyNumber(last) + 1)}` : last;
+    .filter(name => name === prefix || name.startsWith(`${prefix}-retry-`));
+  const last = names.toSorted((a, b) => number(a) - number(b)).at(-1) ?? prefix;
+  return await terminalEpoch(tools, `${shift}/${last}`, last) ? `${prefix}-retry-${String(number(last) + 1)}` : last;
 }
-function surveyNumber(name: string): number { return Number(name.replace('survey-retry-', '')) || 0; }
 export function initialSurvey(epoch: string): boolean { return /^survey(?:-retry-\d+)?$/u.test(epoch); }
 export async function canaryEpoch(tools: Tools, item: string): Promise<string> {
   const rows = await tools.durable.journal.list({ taskId: item });

@@ -14,6 +14,7 @@ export interface Card {
   tirion: { sessions: string[]; toolCalls: number; refused: number; minutes: number; micros: number; unknownCalls: number; estimated: boolean; words: string } | null;
   trace: { left: number; added: { file: string; line: number; text: string }[]; dropped: (CommitRef & { lines: number })[]; sameAsGit: boolean | null } | null;
   noticed: { file: string; name: string }[];
+  noticedCount?: number;
   suite: { passed: number; failed: number; knownRed: number; skipped: number } | null;
   // collectFacts must map crew.inspector.withdrawn to Card.inspector.withdrawn (missing becomes null), even for verdict no_objection.
   inspector: { withdrawn: string | null; verdict: 'no_objection' | 'objection' | 'ignored' | 'unproven_objection' | 'withdrawn'; text: string | null; sawWholeDiff: boolean } | null;
@@ -37,7 +38,7 @@ export interface ReportFacts {
   scope: { taken: number; left: Record<string, number> };
   baseline: { tests: number; files: number; checks: { name: string; state: 'green' | 'red' }[]; knownRed: { file: string; name: string }[]; unstable: { file: string; name: string }[]; excluded: { file: string; reason: string }[] } | null;
   canary: { result: 'rejected' | 'not_rejected' | 'unknown'; pull: string | null; conditions: string[] };
-  spend: { unknownRuns?: number; tirionMicros: number; omegaMicros: number; unknownCalls: number; estimated: boolean; note: string };
+  spend: { reservedMicros?: number; unknownRuns?: number; tirionMicros: number; omegaMicros: number; unknownCalls: number; estimated: boolean; note: string };
   sonarFound: number; gateErrors: number;
   headline: string; sentence: string; collectedHeadline?: boolean;
   cards: Card[]; lessons: { text: string; from: string; usedBy: string[] }[];

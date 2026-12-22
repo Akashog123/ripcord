@@ -155,6 +155,32 @@ it('keeps conflicting tests out of rewrite and restricts their repair to the lis
   });
 }, 90_000);
 
+it.each(['check', 'evidence'] as const)('reuses a paid test edit after its %s fails and the steps restart', async stage => {
+  await withWorld(async world => {
+    world.context.base = await world.repo.commit('Later test edit', {
+      'test/a.mjs': testBase + noticingTest.replace('value, 2', 'value, 3'),
+    });
+    world.state.edit = options => writeUpdates(options.folder, options.edit.includes('src/a.mjs')
+      ? { 'src/a.mjs': source(1) } : { 'test/a.mjs': testBase });
+    const steps = write(world.context);
+    const plan = await step(steps, 'plan').run({});
+    const rewrite = await step(steps, 'rewrite').run({ plan });
+    const check = world.tools.checkTests;
+    const evidence = world.tools.evidence.write.bind(world.tools.evidence);
+    world.tools.checkTests = input => stage === 'check' ? Promise.reject(new Error('EPERM check')) : check(input);
+    world.tools.evidence.write = (path, content) => stage === 'evidence' && path.endsWith('/tests-1.json')
+      ? Promise.reject(new Error('ENOSPC evidence')) : evidence(path, content);
+    await expect(step(steps, 'tests').run({ rewrite })).rejects.toThrow(stage === 'check' ? 'EPERM check' : 'ENOSPC evidence');
+    expect(world.state.calls).toBe(2);
+    expect(await world.tools.hub.kept(keptName(world.context.shift.id, world.context.change.commit, 'test-edit', 1))).toBeTypeOf('string');
+    world.tools.checkTests = check;
+    world.tools.evidence.write = evidence;
+    await step(write(world.context), 'tests').run({ rewrite });
+    expect(world.state.calls).toBe(2);
+    await noFolders(world);
+  });
+}, 90_000);
+
 it('supplies the first rewrite with at most 300 traced lines and keeps later feedback', async () => {
   await withWorld(async world => {
     const left = Array.from({ length: 305 }, (_, index) => ({ file: 'src/a.mjs', line: index + 1, text: `feature-${String(index)}` }));

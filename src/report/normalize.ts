@@ -1,6 +1,6 @@
 import type { Card, ReportFacts } from './types.js';
 
-export type CardFacts = Pick<ReportFacts, 'repo' | 'base' | 'mode' | 'utcOffsetMinutes'> & { canary?: Pick<ReportFacts['canary'], 'result'>; cards?: Card[]; pendingCards?: Card[]; changes?: ReportFacts['changes'] };
+export type CardFacts = Pick<ReportFacts, 'repo' | 'base' | 'mode' | 'utcOffsetMinutes'> & { ended?: string | null } & { canary?: Pick<ReportFacts['canary'], 'result'>; cards?: Card[]; pendingCards?: Card[]; changes?: ReportFacts['changes'] };
 interface CanaryFacts { cards: Card[]; canary?: Pick<ReportFacts['canary'], 'result'> }
 const blocked = 'The canary was not confirmed rejected. Do not pull any rollback from this night.';
 export function normalize<T extends CanaryFacts>(facts: T): T {

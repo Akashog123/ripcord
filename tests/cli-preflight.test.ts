@@ -40,7 +40,7 @@ it('prints each definite problem and its remedy without exposing a secret', asyn
     const standIns = services(), io = terminal();
     standIns.run.mockImplementation((command, args) => {
       if (command === 'tirion') return Promise.reject(new Error('ENOENT'));
-      if (args[0] === 'auth') return Promise.reject(new Error('not logged in: secret email@example.org'));
+      if (args[0] === 'api' && args[1] === 'user') return Promise.reject(new Error('not logged in: secret email@example.org'));
       return Promise.resolve('false');
     });
     standIns.sonar.mockRejectedValue(new Error('404'));
@@ -57,7 +57,7 @@ it.each(['problem', 'note'] as const)('treats a Tirion sign-in %s distinctly and
     standIns.probe.mockResolvedValue({ level, message: level === 'problem' ? 'Tirion is not signed in. Run tirion auth login, or name the variable of its key in TIRION_ENV_PASS.' : 'Tirion provider is unavailable; the night will wait for it.' });
     expect(await preflight(cwd, {}, io.output, standIns)).toBe(level !== 'problem');
     expect(io.lines.join('\n')).toContain(level === 'problem' ? 'TIRION_ENV_PASS' : 'the night will wait for it');
-    expect(standIns.model).toHaveBeenCalledOnce();
+    expect(standIns.model).toHaveBeenCalledTimes(2);
   });
 });
 it.each([new Error('401 Unauthorized'), new Error('HTTP 503')])('checks the model route as well as Tirion: %s', async error => {
@@ -67,6 +67,33 @@ it.each([new Error('401 Unauthorized'), new Error('HTTP 503')])('checks the mode
     standIns.model.mockRejectedValue(error);
     expect(await preflight(cwd, {}, io.output, standIns)).toBe(error.message.includes('503'));
     expect(io.lines.join('\n')).toContain(error.message.includes('503') ? 'the night will wait for it' : 'OMEGA_MODEL');
+  });
+});
+it.each([
+  { reason: 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com', allowed: true },
+  { reason: 'gh: Bad credentials (HTTP 401)', allowed: false },
+])('distinguishes the real GitHub login response: $reason', async ({ reason, allowed }) => {
+  await withDirectory(async cwd => {
+    await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));
+    const standIns = services(), io = terminal();
+    standIns.run.mockImplementation((command, args) => {
+      if (command === 'gh' && args[1] === 'user') return Promise.reject(new Error(reason));
+      return Promise.resolve(command === 'gh' ? 'true' : '1.2.3');
+    });
+    expect(await preflight(cwd, {}, io.output, standIns)).toBe(allowed);
+    expect(standIns.run).toHaveBeenCalledWith('gh', ['api', 'user', '--jq', '.login']);
+    expect(standIns.run).not.toHaveBeenCalledWith('gh', ['auth', 'status']);
+    expect(io.lines.join('\n')).toContain(`${allowed ? 'note' : 'problem'} GitHub login`);
+  });
+});
+it.each(['HTTP 503', '401 Unauthorized'])('checks and names the inspector independently: %s', async reason => {
+  await withDirectory(async cwd => {
+    await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));
+    const standIns = services(), io = terminal();
+    standIns.model.mockImplementation(config => config.omegaModel.endsWith('sol') ? Promise.reject(new Error(reason)) : Promise.resolve());
+    expect(await preflight(cwd, {}, io.output, standIns)).toBe(reason.includes('503'));
+    expect(standIns.model.mock.calls.map(([config]) => config.omegaModel)).toEqual(['openai:gpt-6.1-terra', 'openai:gpt-6.1-sol']);
+    expect(io.lines.join('\n')).toContain('Model gpt-6.1-sol (at most 16 output tokens)');
   });
 });
 it('refuses malformed targets and missing prices before starting a night', async () => {

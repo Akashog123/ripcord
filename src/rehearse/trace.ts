@@ -7,6 +7,7 @@ import { gitUndo } from './revert.js';
 import { diffLines, followFiles, type GitDiffLine } from './trace-files.js';
 import { laterRemovals, losses } from './trace-losses.js';
 import { movedSource } from './trace-moves.js';
+import { versionRows } from './trace-rows.js';
 
 export interface TraceLine { file: string; line: number; text: string }
 export interface Trace {
@@ -38,7 +39,7 @@ function lostLines(before: BlameLine[], after: BlameLine[]): BlameLine[] {
   return missing.filter(line => !consume(moved, normalized(line.text)));
 }
 
-function retainedChange(parent: BlameLine[], changed: BlameLine[], after: BlameLine[], later: BlameLine[]): Set<BlameLine> {
+function retainedChange(parent: BlameLine[], changed: BlameLine[], after: BlameLine[], later: BlameLine[], added: ReadonlySet<number>): Set<BlameLine> {
   const own = introduced(parent, changed);
   const text = (line: BlameLine): string => normalized(line.text);
   const remaining = counts(changed.filter(line => own.has(origin(line))), text);
@@ -48,19 +49,19 @@ function retainedChange(parent: BlameLine[], changed: BlameLine[], after: BlameL
   for (const line of after) {
     if (!retained.has(line) && !consume(inherited, text(line)) && consume(remaining, text(line))) retained.add(line);
   }
-  const allowed = counts([...parent, ...later], text);
-  const excess = counts(after, text);
-  for (const [key, count] of excess) excess.set(key, Math.max(0, count - (allowed.get(key) ?? 0)));
-  return new Set([...retained].filter(line => consume(excess, text(line))));
+  const credit = counts(later, text);
+  const excess = counts(after.filter(line => added.has(line.line)), text);
+  for (const [key, count] of excess) excess.set(key, Math.max(0, count - (credit.get(key) ?? 0)));
+  return new Set([...retained].filter(line => added.has(line.line) && consume(excess, text(line))));
 }
 
 async function retainedFor(options: {
   hub: Hub; git: string | null; candidate: string; file: string; parent: BlameLine[];
-  changed: BlameLine[]; after: BlameLine[]; before: BlameLine[]; newer: Set<string>;
+  changed: BlameLine[]; after: BlameLine[]; before: BlameLine[]; newer: Set<string>; added: Set<number>;
 }): Promise<Set<BlameLine>> {
   const { hub, git, candidate, file, parent, changed, after, before, newer } = options;
   if (git && await versionObject(hub, git, file) === await versionObject(hub, candidate, file)) return new Set();
-  return retainedChange(parent, changed, after, before.filter(line => newer.has(line.commit)));
+  return retainedChange(parent, changed, after, before.filter(line => newer.has(line.commit)), options.added);
 }
 
 async function control(options: TraceOptions): Promise<string | null> {
@@ -128,12 +129,16 @@ export async function traceOf(options: TraceOptions): Promise<Trace> {
     const after = await blame(hub, candidate, file);
     const parent = await blame(hub, change.parent, original);
     const changed = await blame(hub, change.commit, original);
+    const parentRows = await versionRows(hub, change.parent, original, candidate, file);
+    const beforeRows = await versionRows(hub, base, file, candidate, file);
     const lost = losses({ file, parent, changed, before, after, newer, own: introduced(parent, changed),
+      restoredParent: parentRows?.restored, restoredBefore: beforeRows?.restored,
       control: await controlLines(hub, git, file),
       later: await laterRemovals(hub, change.commit, base, file) });
     notRestored.push(...lost.notRestored);
     olderLost.push(...lost.olderLost);
-    const retained = await retainedFor({ hub, git, candidate, file, parent, changed, after, before, newer });
+    const retained = await retainedFor({ hub, git, candidate, file, parent, changed, after, before, newer,
+      added: parentRows?.added ?? new Set(after.map(line => line.line)) });
     const old = new Set([...before, ...parent].map(line => normalized(line.text)));
     for (const line of after.filter(line => meaningful(line.text))) {
       const location = { file, line: line.line, text: line.text };

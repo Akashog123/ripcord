@@ -60,12 +60,12 @@ export function lessonLine(lesson: ReportFacts['lessons'][number], f: ReportFact
   return line`${text}${punctuation} Learned from ${namedText(lesson.from, knownChanges(f))}. Used by ${namedText(lesson.usedBy.join(', ') || 'none', knownChanges(f))}.`;
 }
 export function specialSentence(s: Summary, f: ReportFacts): Text {
-  if (s.canaryBlocked || s.outcomes.ready > 0) return line`Nothing was merged.`;
+  if (s.outcomes.ready > 0) return line`Nothing was merged.`;
   const counts = new Map<string, number>();
   for (const card of f.cards) counts.set(card.sentence, (counts.get(card.sentence) ?? 0) + 1);
-  const main = [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0] ?? 'No completed rollback checks were recorded.';
-  const text = main.replace(/\b\d+(?:\.\d+)?\b/gu, 'some').replace(/[.!?]$/u, '');
-  return line`${narrative(text, knownChanges(f))}. Nothing was merged.`;
+  const main = [...counts].toSorted((a, b) => b[1] - a[1])[0];
+  if (!main) return line`No completed rollback checks were recorded. Nothing was merged.`;
+  return line`Most often: ${main[0]} (${plural(main[1], 'change')}). Nothing was merged.`;
 }
 export function reportedTime(f: ReportFacts): Text {
   return line`Report written at: ${f.writtenAt === undefined ? 'unknown' : reportTimestamp(f.writtenAt, f.utcOffsetMinutes) ?? 'unknown'}.`;

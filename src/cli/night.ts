@@ -5,7 +5,7 @@ import { loadConfig } from '../config.js';
 import { acquireInstanceLock, AlreadyRunningError, openDurable, type Shift } from '../durable/index.js';
 import { priceTableFor } from '../model-prices.js';
 import { createTools, type Tools } from '../pipeline/tools.js';
-import { runShift } from '../pipeline/shift.js';
+import { runShift, WorkspaceBusy } from '../pipeline/shift.js';
 import { findProgram } from '../process/programs.js';
 import { createRedactor } from '../redact.js';
 import { loadTarget } from '../target/target.js';
@@ -13,7 +13,7 @@ import { nightReporter } from './night-report.js';
 import { identifiedSteps } from './night-steps.js';
 import { nightLog } from './night-log.js';
 import { OpeningDeadline, waitForTools } from './night-open.js';
-import { recordProgramStart, restoredBudget } from './night-start.js';
+import { missingReports, recordProgramStart, restoredBudget } from './night-start.js';
 import { recordFailure } from './night-errors.js';
 import { programVersions } from './program-versions.js';
 import { outcomes } from './stored.js';
@@ -60,6 +60,11 @@ async function recordStart(tools: Tools, shift: Shift, traceFile: string): Promi
   await recordProgramStart(tools.durable.ledger, { shift: shift.id, traceFile, budgetMicros: tools.config.maxUsdBudget * 1_000_000, versions: await programVersions() },
     () => sendMessage({ type: 'shift', id: shift.id }));
 }
+async function recoverReports(context: StartContext, tools: Tools): Promise<void> {
+  for (const shift of missingReports(tools.durable.ledger)) {
+    await nightReporter(context.paths, { ...tools, config: restoredBudget(tools.config, tools.durable.ledger, shift.id) })(shift);
+  }
+}
 async function work(context: StartContext, signal: AbortSignal): Promise<number> {
   if (context.shift && !process.connected) throw new CommandError('Only the supervisor may select a shift; run npx ripcord start to resume it.', 2);
   let config = configuration(context);
@@ -79,16 +84,18 @@ async function work(context: StartContext, signal: AbortSignal): Promise<number>
       catch { throw new CommandError('That live shift was not found; inspect npx ripcord status before starting again.', 2); }
     }
     config = restoredBudget(config, durable.ledger, id);
+    const plannedEnd = previous?.id === id ? previous.plannedEnd : new Date(Date.now() + config.shiftDurationHours * 3_600_000).toISOString();
     const directory = join(context.paths.state, 'traces');
     await mkdir(directory, { recursive: true });
     const traceFile = join(directory, `${id}-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID()}.json`);
     await writeFile(traceFile, '[]', { flag: 'wx', mode: 0o600 });
     const log = nightLog(context.paths, context.env, context.terminal), core = durable;
     tools = await waitForTools(() => createTools(config, target, { durable: core, stateRoot: context.paths.state, traceFile, priceTable: config.priceTable, log }),
-      signal, message => { log.appendLine(message); }, previous ? Date.parse(previous.plannedEnd) : Date.now() + config.shiftDurationHours * 3_600_000);
+      signal, message => { log.appendLine(message); }, Date.parse(plannedEnd));
+    await recoverReports(context, tools);
     const reporter = nightReporter(context.paths, tools);
     const activeTools = tools;
-    const result = await runShift({ config, target, tools, signal, shiftId: id, releaseLock: false, steps: identifiedSteps(),
+    const result = await runShift({ config, target, tools, signal, shiftId: id, plannedEnd, releaseLock: false, steps: identifiedSteps(),
       ...(context.shift ? { resumeShiftId: context.shift } : {}),
       onShift: shift => recordStart(activeTools, shift, relative(context.paths.cwd, traceFile).replaceAll('\\', '/')),
       onProgress: state => reporter(state.shift) });
@@ -100,10 +107,10 @@ async function work(context: StartContext, signal: AbortSignal): Promise<number>
     finally { try { await durable?.close(); } finally { lock.release(); } }
   }
 }
-function knownFailure(error: unknown): CommandError | undefined {
+export function knownFailure(error: unknown): CommandError | undefined {
   if (error instanceof CommandError) return error;
   if (error instanceof AlreadyRunningError) return new CommandError('Another night holds the lock; wait for it to finish, then run npx ripcord start again.', 3);
-  if (error instanceof Error && /Unrecognized processes|still writing below/u.test(error.message)) return new CommandError('A process is still using the workspace; stop it and run npx ripcord start again.', 3);
+  if (error instanceof WorkspaceBusy) return new CommandError('A process is still using the workspace; stop it and run npx ripcord start again.', 3);
   return undefined;
 }
 export async function runNight(context: StartContext): Promise<number> {

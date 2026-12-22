@@ -1,4 +1,5 @@
 import type { OmegaDurableTaskJournalRecord as Record, OmegaDurableTaskJournalStore } from '@future-agi/omega-core';
+import { closingEpoch, evidenceName } from '../pipeline/names.js';
 import type { WorkItem } from '../durable/ledger.js';
 import type { Evidence, ItemFacts } from '../pipeline/tools.js';
 import { emptyFacts, payload, reasonOf } from '../pipeline/state.js';
@@ -69,17 +70,27 @@ function attempts(rows: Record[], item: WorkItem): ItemFacts['attempts'] {
   });
 }
 export async function itemEvidence(item: WorkItem, rows: Record[], evidence: Pick<Evidence, 'read'>): Promise<ItemFacts> {
-  const closed = rows.find(row => row.epochId === 'close' && row.stepId === 'facts' && row.status === 'succeeded');
+  const closed = rows.find(row => row.epochId === closingEpoch(item.outcome ?? 'not_checked') && row.stepId === 'facts' && row.status === 'succeeded');
   const path = object(closed?.result).path;
-  const facts = typeof path === 'string' ? storedValue<ItemFacts>(await evidence.read(path)) : emptyFacts(payload(item).change, 'unknown');
+  const saved = await closingFacts(item, evidence, path);
+  const facts = saved ?? emptyFacts(payload(item).change, 'unknown');
   facts.attempts = attempts(rows, item);
-  if (closed) return facts;
+  if (saved) return facts;
   apply(facts, rows.filter(row => row.epochId === 'probe'));
   for (const attempt of facts.attempts) {
     facts.gate = null; facts.trace = null; facts.inspection = null; facts.pull = null;
     apply(facts, rows.filter(row => [`write-${String(attempt.number)}`, `prove-${String(attempt.number)}`].includes(row.epochId)));
   }
   return facts;
+}
+async function closingFacts(item: WorkItem, evidence: Pick<Evidence, 'read'>, path: unknown): Promise<ItemFacts | null> {
+  if (typeof path === 'string') return storedValue<ItemFacts>(await evidence.read(path));
+  if (item.closed === null) return null;
+  try { return storedValue<ItemFacts>(await evidence.read(evidenceName(item.shift, item.name, 'facts'))); }
+  catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
+  }
 }
 export function gateErrorCount(rows: Record[]): number {
   return rows.filter(row => {

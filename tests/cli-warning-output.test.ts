@@ -15,7 +15,7 @@ it.each(['status', 'undo', 'drill', 'doctor', 'start', 'night'])('routes %s warn
       cwd, env: { ...baseEnv(process.env), FIXTURE_TOKEN: 'fixture-secret' }, timeoutMs: 80_000, redact: createRedactor([]) });
     expect(result.spawnError).toBeUndefined();
     expect(result.timedOut).toBe(false);
-    expect(result.exitCode).toBe(command === 'drill' ? 2 : 0);
+    expect(result.exitCode).toBe(0);
     const message = 'Fixture warning: [redacted]\\u000anext line';
     const file = join(cwd, 'runs', 'night-shift.log');
     if (command === 'start' || command === 'night') {
@@ -26,7 +26,7 @@ it.each(['status', 'undo', 'drill', 'doctor', 'start', 'night'])('routes %s warn
       expect(result.stderr).not.toContain('Fixture warning:');
     } else {
       expect(existsSync(file)).toBe(false);
-      expect(result.stderr).toContain(message + '\n');
+      expect(result.stderr).toContain((command === 'drill' ? 'DRILL ' : '') + message + '\n');
       expect(result.stdout).not.toContain('Fixture warning:');
     }
     expect(result.stdout + result.stderr).not.toContain('fixture-secret');

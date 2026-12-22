@@ -14,7 +14,7 @@ import { baseCommit, finalCommit, readyFacts, rewriteResult } from './pipeline-d
 
 export type Scenario = 'ready' | 'unwitnessed' | 'tangled' | 'brings_back' | 'gave_up' | 'not_checked';
 export interface WorldOptions {
-  scenarios?: Scenario[]; controls?: number[]; durationHours?: number; canary?: 'OK' | 'ERROR';
+  scenarios?: Scenario[]; controls?: number[]; durationHours?: number; canary?: 'OK' | 'ERROR'; retrySleepMs?: number;
   onStep?(name: string, step: string, attempt: number): void | Promise<void>;
 }
 export async function optional(path: string): Promise<Json | undefined> {
@@ -32,7 +32,8 @@ export async function nightWorld(root: string, options: WorldOptions = {}) {
     signal?.throwIfAborted(); time += ms; return Promise.resolve();
   } };
   const durable = await openDurable({ lock, file: join(root, 'state.db'), clock: () => clock.now(),
-    outcomes: ['ready', 'unwitnessed', 'tangled', 'brings_back', 'gave_up', 'not_checked'], sleep: clock.sleep });
+    outcomes: ['ready', 'unwitnessed', 'tangled', 'brings_back', 'gave_up', 'not_checked'],
+    sleep: (ms, signal) => clock.sleep(options.retrySleepMs ?? ms, signal) });
   const scenarios = options.scenarios ?? ['ready'];
   const changes = scenarios.map((scenario, index) => ({ ...readyFacts().change,
     commit: (index + 1).toString(16).padStart(40, '0').split('').reverse().join(''),

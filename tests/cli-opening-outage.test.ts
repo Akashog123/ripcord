@@ -15,6 +15,13 @@ vi.mock('../src/pipeline/tools.js', async original => ({ ...await original<typeo
 vi.mock('../src/durable/index.js', async original => ({ ...await original<typeof import('../src/durable/index.js')>(),
   acquireInstanceLock: () => ({ release: mocks.release }),
   openDurable: () => Promise.resolve({ ledger: { openShift: () => mocks.shift(), events: () => [] }, close: mocks.close }),
+  // Native promise timers do not advance with the watchdog's fake clock.
+  sleep: (milliseconds: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+    signal?.throwIfAborted();
+    const abort = (): void => { clearTimeout(timer); reject(new DOMException('The operation was aborted', 'AbortError')); };
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, milliseconds);
+    signal?.addEventListener('abort', abort, { once: true });
+  }),
 }));
 vi.mock('../src/process/programs.js', () => ({ findProgram: () => process.execPath }));
 vi.mock('../src/target/target.js', async original => ({ ...await original<typeof import('../src/target/target.js')>(), loadTarget: () => ({}) }));
@@ -55,7 +62,8 @@ it('records the redacted unexpected failure before passing the original error on
 it('keeps the watchdog alive during a fourteen minute first clone and during retries, and clears the timer after a stop', async () => {
   await withDirectory(async cwd => {
     const connected = Object.getOwnPropertyDescriptor(process, 'connected'), send = Object.getOwnPropertyDescriptor(process, 'send');
-    const events = new EventEmitter(), kill = vi.fn(() => true), hung = vi.fn();
+    const events = new EventEmitter(), hung = vi.fn();
+    const kill = vi.fn(() => { events.emit('exit', null, 'SIGKILL'); events.emit('disconnect'); return true; });
     const child = Object.assign(events, { connected: true, kill }) as unknown as ChildProcess;
     Object.defineProperty(process, 'connected', { configurable: true, value: true });
     Object.defineProperty(process, 'send', { configurable: true, value: (message: unknown, callback: () => void) => { events.emit('message', message); callback(); } });
@@ -77,8 +85,10 @@ it('keeps the watchdog alive during a fourteen minute first clone and during ret
       process.emit('message', { type: 'stop' }, undefined);
       await vi.advanceTimersByTimeAsync(14 * 60_000);
       expect(await night).toBe(130);
-      events.emit('exit', 130, null); events.emit('disconnect');
-      expect((await ended).clean).toBe(130);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+      expect(hung).toHaveBeenCalledOnce();
+      expect(await ended).toEqual({ code: null, signal: 'SIGKILL', clean: 130 });
       expect(mocks.open).toHaveBeenCalledTimes(2);
       expect(io.lines.filter(line => line.includes('Trying again'))).toHaveLength(1);
       expect(mocks.close).toHaveBeenCalledOnce();

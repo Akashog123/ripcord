@@ -4,7 +4,7 @@ import {
   type OmegaDurableTaskJournalStore,
 } from '@future-agi/omega-core';
 import { serviceOf } from './service.js';
-import { BudgetExceeded, Verdict, Unavailable } from './errors.js';
+import { BudgetExceeded, CrewCallBudgetRefused, Verdict, Unavailable } from './errors.js';
 import type { InstanceLock } from './instance-lock.js';
 import { parseJson, positiveInteger, redactJson, type Json, type Results } from './json.js';
 import type { Ledger } from './ledger.js';
@@ -79,7 +79,7 @@ async function executeStep(options: RunStepsOptions, step: Step, prior: Results)
     signal?.throwIfAborted();
     return result;
   } catch (error) {
-    if (signal?.aborted || error instanceof Unavailable) ledger.discountStart(start);
+    if (signal?.aborted || error instanceof Unavailable || error instanceof CrewCallBudgetRefused) ledger.discountStart(start);
     signal?.throwIfAborted();
     throw error;
   }
@@ -101,7 +101,7 @@ async function reconcile(options: RunStepsOptions, operation: NonNullable<Step['
 
 function rethrowReconcileFailure(options: RunStepsOptions, step: string, error: unknown): void {
   options.signal?.throwIfAborted();
-  if (error instanceof Unavailable || error instanceof Verdict || error instanceof BudgetExceeded) throw error;
+  if (error instanceof Unavailable || error instanceof Verdict || error instanceof BudgetExceeded || error instanceof CrewCallBudgetRefused) throw error;
   if (options.ledger.startsOf(options.item, options.epoch, step) < (options.maxStarts ?? 5)) {
     options.ledger.recordStart(options.item, options.epoch, step);
     throw error;
@@ -206,7 +206,7 @@ async function fromReceipt(options: RunStepsOptions, receipt: Awaited<ReturnType
 
 async function handleError(options: RunStepsOptions, step: string, error: unknown, last: unknown): Promise<StepsResult | undefined> {
   options.signal?.throwIfAborted();
-  if (error !== last) throw error;
+  if (error !== last || error instanceof CrewCallBudgetRefused) throw error;
   if (error instanceof Poisoned || error instanceof BudgetExceeded) return poisoned(options, step, error.message);
   if (error instanceof Unavailable) {
     emit(options, step, 'unavailable', error.message, error.message);

@@ -3,6 +3,7 @@ import type { Terminal } from './terminal.js';
 import { CommandError, terminalText } from './terminal.js';
 import { Unavailable } from '../durable/errors.js';
 import { duration, localTime } from './presentation.js';
+import { temporaryFailure } from './night-checks.js';
 
 export class MergeDifference extends Error {
   constructor(names: string[]) { super(`The merge differs from the baseline: ${names.slice(0, 3).join('; ')}`); }
@@ -41,6 +42,7 @@ async function checkMovedMain(card: Card, main: string, services: UndoServices, 
   try { await services.checkMerge(card, main); terminal.write('Merge suite and checks: ok'); }
   catch (error) {
     terminal.write('Merge suite and checks: refused');
+    if (temporaryFailure(error)) throw error;
     const reason = error instanceof MergeDifference ? errorText(error) : `The merge could not be checked: ${errorText(error)}`;
     throw new CommandError(`${reason}; inspect the target before trying again.`, 3);
   }
@@ -84,7 +86,9 @@ export async function undoCard(card: Card, base: string, branch: string, yes: bo
   if (current.state === 'MERGED') {
     const commit = await services.mergeCommit(pull.number);
     if (!commit) throw new CommandError('The merge commit is unknown; run the same command again to check.');
-    terminal.write(`Already merged: ${commit}`); return;
+    terminal.write(`Already merged: ${commit}`);
+    await verifyParent(commit, base, services);
+    return;
   }
   check(terminal, 'Pull request open', current.state === 'OPEN', 'The pull request is not open; inspect it before trying again.');
   check(terminal, 'SonarQube gate for final', await services.gate(pull.number, final) === 'OK',

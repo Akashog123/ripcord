@@ -14,7 +14,7 @@ export function watch(child: ChildProcess, shift: (id: string) => void, hung: ()
       child.removeListener('exit', exit);
       child.removeListener('disconnect', disconnect);
       child.removeListener('error', error);
-      resolve({ code, signal, clean: killed ? null : clean });
+      resolve({ code, signal, clean });
     };
     const message = (value: unknown): void => {
       if (value === null || typeof value !== 'object' || !('type' in value)) return;

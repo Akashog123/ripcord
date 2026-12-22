@@ -10,7 +10,8 @@ export function checkingSteps(f: ReportFacts): Text[] {
   const name = ready === undefined ? '<change>' : commandTarget(ready, f);
   const diff = ready?.final == null ? line`No final rollback commit was recorded, so no diff command can be given.`
     : line`git diff ${commit(ready.base)} ${commit(ready.final)}`;
-  const log = f.mode === 'drill' ? '.ripcord/drill/' + f.shift + '/night-shift.log' : 'runs/night-shift.log';
+  const log = f.mode === 'drill' ? 'night-shift.log in the folder of this report' : 'runs/night-shift.log';
+  if (f.mode === 'drill') return [line`Drill only. Read the stored evidence in this report folder.`, diff, line`Log: ${log}.`];
   const undo = f.canary.result === 'rejected' ? line`${inlineCode('npx ripcord undo ' + name)} This checks everything again and asks before it merges.`
     : line`Undo commands are withheld until the canary is rejected.`;
   return [line`npx ripcord show ${name}`, diff, line`Log: ${log} (shift ${f.shift}). Open the shift journal and the trace named on the card.`, undo];
@@ -27,6 +28,7 @@ export function checkingNotes(f: ReportFacts): Text[] {
     line`Spend note: ${f.spend.note}`, ...f.canary.conditions.map((condition) => line`Canary: ${condition}`)];
 }
 export function linkNote(f: ReportFacts): string | null {
+  if (f.mode === 'drill') return null;
   const urls = f.cards.flatMap((card) => [card.pull?.url, card.sonar?.url]).filter((url): url is string => typeof url === 'string' && url !== '');
   if (!urls.some((url) => allowedUrl(url) === null)) return null;
   return f.repo === 'unknown' ? 'Links are left out because the repository of this night is not known.'

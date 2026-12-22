@@ -73,18 +73,29 @@ results. A file that hangs or crashes in either run is left out, with the reason
 percent of its files are left out, or when no test passes.
 `compare(suite, baseline, removed)` returns every difference that matters: a test that passed and now fails, is skipped
 or is missing; a file that no longer completes; a known red test with a different kind of failure. Tests in `removed`
-may be missing. Unstable tests are ignored and listed.
+may be missing. When a missing test has a new name in the same file under the same parents, the numbers of one
+validated `recounted` line may identify it: compare its new state against its old state, and name damage by the new
+name. Each new test can match only one missing test. Without a recount in that file, names must match as before.
+Unstable tests are ignored and listed.
 
 ## src/rehearse/revert.ts
 `gitUndo({ hub, change, base, folder })` runs `git revert --no-commit`, with `-m 1` for merges, and returns `clean` or
 `conflict` with the files by role. A conflict is read from the index (`ls-files -u`), not from the exit code. Any other
-error is thrown. An empty result is `gone`: the change is no longer on the base branch. Files that are neither source
-nor test keep today's version, and are reported as `kept`.
+error is thrown. A result without source or test changes is `gone`, also when only documents would change.
+Outside source and tests, files ending in `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc` or `.txt` are documents, except
+history and licence files named `CHANGELOG`, `CHANGES`, `HISTORY`, `RELEASES`, `RELEASE_NOTES`, `NEWS`, `LICENSE`,
+`LICENCE` or `NOTICE` with or without an extension, in any case or folder. Cleanly undone documents stay undone and
+are returned as `documents`. Conflicting documents and all other files outside source and tests keep today's version
+and are returned as `kept`. Probe candidates and final commits include those documents. Before every rewrite, code
+puts them in the folder and tells Tirion not to edit them; they are not editable files. Cards compute `kept` from files
+of the change outside source and tests that equal today's version in the final commit.
 
 ## src/rehearse/trace.ts
+Only source files count for `left`, `dropped` and `added`; documents are not judged.
 `traceOf({ hub, base, candidate, change, files })` compares `git blame -w` of the base commit and of the candidate commit:
 - `left`: lines of the undone change that are still in the candidate, with file, line and text. Blank lines and lines
   with only brackets or punctuation do not count.
+  Within one diff hunk, each removed row excuses one added row differing only by one trailing comma (ignoring spaces at the ends), both for retained change lines and for restored older lines in `notRestored` and `olderLost`.
 - `dropped`: lines of other, newer commits that the candidate no longer has, counted by commit with its title.
 - `added`: lines that are neither on the base commit nor in the version before the change. This is new code.
 - `sameAsGit`: for a control change, whether every source file equals Git's own undo, and the diff when not.

@@ -4,7 +4,7 @@ This night had not ended when this report was written, at 07:40.
 
 Nothing was merged.
 
-**3** ready · **1** Git could not do · **2 of 2** same as Git's own undo · estimated **$0.53**
+**3** ready · **1** Git could not do · **2 of 2** same as Git's own undo · spent so far (estimated) **$0.53**
 
 Akashog123/fastify, night of 2026-12-22. Times are UTC+05:30.
 
@@ -28,18 +28,18 @@ Tirion matched Git's exact undo in 2 of 2 cases where Git could do it alone.
 
 **What we did not check**
 
-- 98 touch no source file.
-- 32 are releases, chores or earlier reverts.
-- 12 change no test.
-- 7 are merge commits, and their parts were looked at one by one.
-- 52 are older than the window.
+- 98 changes touch no source file and were left out.
+- 32 changes are releases, chores or earlier reverts and were left out.
+- 12 changes change no test and were left out.
+- 7 changes are merge commits and were left out. Their parts were looked at one by one.
+- 52 changes are older than the window and were left out.
 
 **What was already broken**
 
 - Before we started: 2527 tests in 203 files, lint green.
-- test/fastify-instance.test.js: fastify instance should contains listeningOrigin property (IPv6) was already failing. test/http-methods/custom-http-methods.test.js: missing method from http client was already failing.
+- Already failing before we started: fastify instance should contains listeningOrigin property (IPv6) (test/fastify-instance.test.js), missing method from http client (test/http-methods/custom-http-methods.test.js).
 
-We also looked for wrong objections, crashes, outages, excluded files, and found none.
+We also looked for wrong objections, crashes, outages and excluded files, and found none.
 
 ## The numbers
 
@@ -59,7 +59,7 @@ SonarQube judged 3 rollbacks and rejected none.
 | Restarts | no restarts |
 | Changes looked at | 3 |
 | Left out | 201 |
-| Spend | estimated $0.53 |
+| Spend | $0.53 estimated |
 | Base | ae312eea4e Tell SonarQube Cloud which folders are source and which are tests |
 | Shift | small (Akashog123/fastify) |
 | SonarQube test | rejected our planted bug, as it should |
@@ -88,7 +88,7 @@ This undo also takes out 1 line that is older than the change.
 
 The inspector saw it and had no objection.
 
-lib/reply.js:1156:   } else {
+- lib/reply.js:1156: } else {
 
 <details class="technical"><summary>Technical details</summary>
 
@@ -224,7 +224,7 @@ Tests that notice this undo:
 
 - test/request-headers-lazy.test.js: does not read the request headers for a route that does not use them
 
-Not undone on purpose: docs/Reference/Request.md
+Left as it is on purpose: docs/Reference/Request.md.
 
 <details class="technical"><summary>Technical details</summary>
 
@@ -279,6 +279,8 @@ Pull request #4
 </details>
 
 </details>
+
+
 
 ## How to check this report
 

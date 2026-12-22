@@ -5,7 +5,7 @@ import type { Hub } from '../git/hub.js';
 import { matches, type Target } from '../target/target.js';
 import { baselinePassed, confirm, confirmNotices, notices } from './witness-confirm.js';
 export { confirm } from './witness-confirm.js';
-import { compare, type Baseline, type Comparison, type Difference, type TestIdentity } from './baseline.js';
+import { compare, recountedBaseline, type Baseline, type Comparison, type Difference, type TestIdentity } from './baseline.js';
 import { failureSignature, testKey, type TestRecord } from './events.js';
 import { blame, introduced, origin, readVersion } from './git-data.js';
 import { runSuite, type SuiteResult } from './suite.js';
@@ -23,7 +23,7 @@ export interface Witness {
   checks: CheckResult[];
 }
 export interface SuiteNumbers { passed: number; failed: number; skipped: number; knownRed: number; same: number; files: number; durationMs: number }
-interface JudgeOptions { a: Comparison; b: Comparison; change: Change; base: string; hub: Hub; baseline: Baseline; checks?: CheckResult[] }
+interface JudgeOptions { a: Comparison; b: Comparison; change: Change; base: string; hub: Hub; baseline: Baseline; bBaseline?: Baseline; checks?: CheckResult[] }
 
 async function addedTests(hub: Hub, change: Change): Promise<number> {
   let count = 0;
@@ -34,12 +34,26 @@ async function addedTests(hub: Hub, change: Change): Promise<number> {
   return count;
 }
 
+function noticeComparison(comparison: Comparison, baseline: Baseline, recounted: Baseline): Comparison {
+  const keys = new Map<string, string>();
+  for (const before of baseline.files) {
+    const after = recounted.files.find(file => file.file === before.file)?.tests ?? [];
+    before.tests.forEach((test, index) => {
+      const next = after[index];
+      if (next && testKey(next) !== testKey(test)) keys.set(`${before.file}:${testKey(next)}`, testKey(test));
+    });
+  }
+  return { ...comparison,
+    differences: comparison.differences.map(entry => ({ ...entry, key: keys.get(`${entry.file}:${entry.key ?? ''}`) ?? entry.key })),
+    ignored: comparison.ignored.map(entry => ({ ...entry, key: keys.get(`${entry.file}:${entry.key}`) ?? entry.key })) };
+}
+
 export async function judge(options: JudgeOptions): Promise<Witness> {
-  const noticed = notices(options.a, options.b, options.baseline);
-  const damage = await attributeDamage(options.b.differences, options);
+  const noticed = notices(options.a, noticeComparison(options.b, options.baseline, options.bBaseline ?? options.baseline), options.baseline);
+  const damage = await attributeDamage(options.b.differences, { ...options, baseline: options.bBaseline ?? options.baseline });
   const unknown = (difference: Difference): boolean => difference.kind === 'file' || difference.kind === 'new-failure'
     || difference.kind === 'changed-failure'
-    || (difference.kind === 'fail' && (!baselinePassed(difference, options.baseline)
+    || (difference.kind === 'fail' && (!(baselinePassed(difference, options.baseline) || baselinePassed(difference, options.bBaseline ?? options.baseline))
       || difference.test?.status !== 'fail' || difference.test.failureType === null
       || difference.test.failureType === 'testTimeoutFailure' || difference.test.failureType === 'cancelledByParent'));
   const unclearA = !noticed.length && (options.a.differences.some(unknown) || options.a.unclear?.length);
@@ -143,18 +157,20 @@ export async function runWitness(options: WitnessOptions): Promise<Witness & { s
   const aSuite = { files: [...(full ? [] : bSuite.files.filter(file => !different.includes(file.file))), ...partialA.files]
     .sort((a, b) => a.file.localeCompare(b.file)) };
   let a = compare(aSuite, baseline, [], 'a');
-  let b = compare(bSuite, baseline, removed);
+  const bBaseline = recountedBaseline(bSuite, baseline, checked.recounted ?? []);
+  let b = compare(bSuite, bBaseline, removed);
   if (b.differences.length) {
     const folder = await hub.folder(final, { root: options.root, label: 'confirm' });
-    try { b = await confirm({ ...options, folder, comparison: b, baseline, removed }); }
+    try { b = await confirm({ ...options, folder, comparison: b, baseline: bBaseline, removed }); }
     finally { await hub.close(folder); }
   }
-  const unstable = new Set(b.ignored.map(test => `${test.file}:${test.key}`));
+  const noticeB = noticeComparison(b, baseline, bBaseline);
+  const unstable = new Set([...b.ignored, ...noticeB.ignored].map(test => `${test.file}:${test.key}`));
   a.differences = a.differences.filter(item => !unstable.has(`${item.file}:${item.key ?? ''}`));
-  a = await confirmNotices(a, b, todaysTests.commit, { ...options });
+  a = await confirmNotices(a, noticeB, todaysTests.commit, { ...options });
   const started = performance.now();
   const checks = await finalChecks(options);
   const checkMinutes = ((bSuite.durationMs ?? 0) + performance.now() - started) / 60_000;
-  const witness = await judge({ a, b, change, base, hub, baseline, checks });
-  return { ...witness, suite: suiteNumbers(bSuite, baseline, witness.noticed), checkMinutes };
+  const witness = await judge({ a, b, change, base, hub, baseline, bBaseline, checks });
+  return { ...witness, suite: suiteNumbers(bSuite, bBaseline, witness.noticed), checkMinutes };
 }

@@ -35,10 +35,17 @@ export async function assertComplete(cwd: string, output: string): Promise<void>
   expect(output).toContain('10 of 10 outcomes as expected');
   expect(output).not.toMatch(/ExperimentalWarning|\n {1,12}at |server_is_overloaded/u);
   const table = output.split('\n').filter(line => /^DRILL #\d+ \|/u.test(line));
-  expect(table.map(line => line.split(' | ').slice(0, 2).join(' | '))).toEqual(outcomes.map((outcome, index) => `DRILL #${String(101 + index)} | ${outcome}`));
+  const words = ['Tested rollback', 'Tested rollback', 'Tested rollback', 'Do not undo: a known flaw comes back',
+    'Cannot be undone alone', 'Rollback, but no test shows a difference', 'Do not undo: a known flaw comes back',
+    'We could not do it', 'Not checked', 'Tested rollback'];
+  expect(table.map(line => line.split(' | ').slice(0, 2).join(' | '))).toEqual(words.map((word, index) => `DRILL #${String(101 + index)} | ${word}`));
   const root = await active(cwd);
   const fixture = await readFixture(root);
   using ledger = new Ledger(join(root, 'state.db'), { outcomes: knownOutcomes });
+  const start = ledger.events().find(event => event.kind === 'shift-started');
+  expect(start?.data).toMatchObject({ repo: 'drill/router' });
+  const data = start?.data;
+  expect(data !== null && typeof data === 'object' && !Array.isArray(data) ? data.utcOffsetMinutes : undefined).toBeTypeOf('number');
   const items = ledger.items('drill').filter(item => item.name.startsWith('c-'));
   expect(items).toHaveLength(10);
   expect(items.every(item => item.closed !== null)).toBe(true);
@@ -74,5 +81,9 @@ export async function assertComplete(cwd: string, output: string): Promise<void>
   expect(announcements.length).toBeLessThanOrEqual(rewrites.length);
   expect(announcements.every(event => rewrites.some(rewrite => rewrite.item === event.item))).toBe(true);
   expect(output.trim().split('\n').at(-1)).toBe('DRILL Run npx ripcord doctor to prepare a real night.');
-  for (const file of ['MORNING_REPORT.md', 'morning-report.html']) expect(await readFile(join(root, file), 'utf8')).toContain('DRILL');
+  for (const file of ['MORNING_REPORT.md', 'morning-report.html']) {
+    const report = await readFile(join(root, file), 'utf8');
+    expect(report).toContain('DRILL');
+    expect(report).not.toContain('recorded offset missing');
+  }
 }

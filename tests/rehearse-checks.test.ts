@@ -1,4 +1,6 @@
 import { expect, test, vi } from 'vitest';
+import { sameRefusal } from '../src/pipeline/refusals.js';
+import type { AttemptFacts } from '../src/pipeline/tools.js';
 import { Unavailable } from '../src/durable/errors.js';
 import { runProcess } from '../src/process/run-process.js';
 import { compareChecks, runChecks, type CheckResult } from '../src/rehearse/checks.js';
@@ -58,6 +60,25 @@ test('Repeated diagnostics, changed exits and capped output are not lost', () =>
 
 const check = (extra: Partial<CheckResult> = {}): CheckResult => ({
   name: 'lint', passed: false, output: 'old diagnostic', exitCode: 1, timedOut: false, ...extra,
+});
+
+test.each([undefined, check({ passed: true, exitCode: 0 }), check()])('Refusal checks omit folders before truncation: %j', before => {
+  const green = check({ passed: true, exitCode: 0 });
+  const baseline = before ? [before] : [];
+  const output = (folder: string, position: string) => folder + '\\src\\a.ts\n  ' + position + ' error New rule';
+  const first = compareChecks(baseline, [check({ folder: 'C:\\first', output: output('C:\\first', '12:4') })]);
+  const second = compareChecks(baseline, [check({ folder: 'C:/second', output: output('C:/second', '92:6') })]);
+  expect(first[0]).not.toHaveProperty('folder');
+  expect(first[0]?.output).not.toContain('first');
+  expect(first[0]?.output).toContain('<folder>/src/a.ts');
+  const attempt = (number: number, checks: CheckResult[]): AttemptFacts => ({ number, step: 'suite', result: 'failed',
+    why: 'lint', minutes: 0, rewrite: null, final: null, evidence: { witness: { checks: checks.map(row => ({ ...row })), verdict: 'damaged' } } });
+  expect(sameRefusal([attempt(1, first), attempt(2, second)])).toBe(true);
+  const different = second.map(row => ({ ...row, output: row.output.replace('New rule', 'Other rule') }));
+  expect(sameRefusal([attempt(1, first), attempt(2, different)])).toBe(false);
+  const longFolder = 'C:/' + 'long'.repeat(600);
+  expect(compareChecks([green], [check({ folder: longFolder, output: longFolder + '/src/a.ts:1:2 bad' })])[0]?.output)
+    .toBe('<folder>/src/a.ts:1:2 bad');
 });
 
 test('A red baseline check still reports new diagnostics', () => {

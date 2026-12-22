@@ -34,13 +34,16 @@ export async function laterRemovals(hub: Hub, change: string, base: string, file
 export function losses(options: {
   file: string; parent: BlameLine[]; changed: BlameLine[]; before: BlameLine[]; after: BlameLine[];
   control: BlameLine[] | null; later: BlameLine[]; newer: Set<string>; own: Set<string>;
+  restoredParent?: Set<number> | undefined; restoredBefore?: Set<number> | undefined;
 }): { notRestored: TraceLine[]; olderLost: TraceLine[] } {
   const { file, parent, changed, before, after, control, later, newer, own } = options;
   const removedByChange = tally(missingLines(parent, changed));
   const intentional = tally(later);
-  const notRestored = missingLines(parent, after).filter(line => !take(intentional, line) && take(removedByChange, line));
+  const restoredParent = parent.filter(line => !options.restoredParent?.has(line.line));
+  const notRestored = missingLines(restoredParent, after).filter(line => !take(intentional, line) && take(removedByChange, line));
   const explained = tally(control ? missingLines(before, control) : []);
-  const olderLost = missingLines(before, after).filter(line => !newer.has(line.commit) && !own.has(origin(line))
+  const restoredBefore = before.filter(line => !options.restoredBefore?.has(line.line));
+  const olderLost = missingLines(restoredBefore, after).filter(line => !newer.has(line.commit) && !own.has(origin(line))
     && !take(explained, line));
   const locations = (lines: BlameLine[]): TraceLine[] => lines.filter(line => meaningful(line.text))
     .slice(0, 20).map(line => ({ file, line: line.line, text: line.text }));

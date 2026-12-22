@@ -82,9 +82,15 @@ export class Ledger {
   }
   private run(sql: string, ...values: SQLInputValue[]): void { this.database.prepare(sql).run(...values); }
 
-  startShift(input: { id: string; mode: 'live' | 'drill'; baseCommit: string; plannedEnd: Date | string }): Shift {
-    this.run('INSERT INTO shift(id,mode,base_commit,started,planned_end) VALUES(?,?,?,?,?)',
-      input.id, input.mode, input.baseCommit, this.now(), iso(input.plannedEnd));
+  startShift(input: { id: string; mode: 'live' | 'drill'; baseCommit: string; plannedEnd: Date | string; settings?: Json }): Shift {
+    const event = this.transaction(() => {
+      this.run('INSERT INTO shift(id,mode,base_commit,started,planned_end) VALUES(?,?,?,?,?)',
+        input.id, input.mode, input.baseCommit, this.now(), iso(input.plannedEnd));
+      if (input.settings !== undefined) return this.insertEvent({ shift: input.id, kind: 'shift-started', level: 'INFO',
+        message: 'Night settings recorded.', data: input.settings });
+      return undefined;
+    });
+    if (event) this.notify(event);
     return this.requireShift(input.id);
   }
   requireShift(id: string): Shift {

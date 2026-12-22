@@ -1,3 +1,4 @@
+import { closingEpoch } from './names.js';
 import type { Shift } from '../durable/index.js';
 import type { Tools } from './tools.js';
 import { logMessage } from './log.js';
@@ -11,12 +12,31 @@ function registerRetries(epochs: Record<string, readonly string[]>, name: string
   if (name.startsWith('survey-')) epochs[name] = epochs.survey ?? [];
   for (const row of records) if (/^canary-\d+$/u.test(row.epochId)) epochs[row.epochId] = epochs.canary ?? [];
 }
+
+export function recordShiftStart(tools: Tools, shift: Shift): void {
+  if (tools.durable.ledger.events(0, { shift: shift.id, kind: 'shift-started', last: true }).length) return;
+  tools.durable.ledger.appendEvent({ shift: shift.id, level: 'INFO', kind: 'shift-started', message: 'Night settings recorded.',
+    data: { repo: tools.target.repo, budgetMicros: Math.floor(tools.config.maxUsdBudget * 1_000_000), utcOffsetMinutes: -tools.clock.now().getTimezoneOffset() } });
+}
+
+export function recordResume(tools: Tools, shift: Shift): void {
+  const ledger = tools.durable.ledger;
+  const events = ledger.events().filter(event => event.shift === shift.id);
+  const items = ledger.openItems(shift.id).map(item => {
+    const last = events.findLast(event => event.item === item.key && event.kind === 'started');
+    const data = last?.data;
+    const step = data !== null && typeof data === 'object' && !Array.isArray(data) && typeof data.step === 'string' ? data.step : null;
+    return { item: item.key, step };
+  });
+  ledger.appendEvent({ shift: shift.id, level: 'INFO', kind: 'resumed', message: 'Resuming the interrupted shift.', data: { items } });
+}
+
 export async function resumeLog(tools: Tools, shift: Shift): Promise<void> {
   const epochs: Record<string, readonly string[]> = {
-    probe: ['revert', 'witness'], close: ['pull', 'facts'], survey: ['fetch', 'list', 'baseline', 'enqueue'],
-    canary: ['commit', 'publish', 'gate', 'close'], rank: ['rank'],
+    probe: ['revert', 'witness'], survey: ['fetch', 'list', 'baseline', 'enqueue'],
+    canary: ['commit', 'publish', 'gate', 'close'], rank: ['rank'], close: ['pull', 'facts'],
   };
-  for (const outcome of ['ready', 'not_checked', 'gave_up', 'brings_back', 'unwitnessed', 'tangled']) epochs[`close-${outcome}`] = ['pull', 'facts'];
+  for (const outcome of ['ready', 'not_checked', 'gave_up', 'brings_back', 'unwitnessed', 'tangled']) epochs[closingEpoch(outcome)] = ['pull', 'facts'];
   for (let attempt = 1; attempt <= tools.config.maxAttemptsPerChange; attempt++) {
     epochs[`write-${String(attempt)}`] = ['plan', 'rewrite', 'tests'];
     epochs[`prove-${String(attempt)}`] = ['trace', 'suite', 'inspect', 'publish', 'sonar'];

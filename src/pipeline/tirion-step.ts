@@ -39,6 +39,9 @@ async function execute(context: AttemptContext, folder: Folder, task: string, ed
     cutOff = result.kind === 'timeout' || result.kind === 'idle';
     signal?.throwIfAborted();
     return { result, micros: usage ?? (cutOff ? cap : 0) };
+  } catch (error) {
+    recordUnfinished(context, error, usage ?? 0, signal);
+    throw error;
   } finally {
     ledger.settle(id, usage ?? (cutOff || signal?.aborted ? cap : 0));
     if (usage === null) ledger.appendEvent({ shift: context.shift.id, item: context.item.key, kind: 'cost-unknown', level: 'WARN',
@@ -52,11 +55,17 @@ export async function editWithTirion(context: AttemptContext, folder: Folder, ta
   const paid = await execute(context, folder, task, allowed, step, signal);
   try { return await afterRun(context, () => finishRun(context, folder, parent, step, allowed, before.tree, paid, signal), signal); }
   catch (error) {
-    if (!(error instanceof Verdict)) context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key,
-      kind: 'tirion-unfinished', level: 'WARN', data: { micros: paid.micros }, message: context.tools.redact(error instanceof Error ? error.message : String(error)) });
+    recordUnfinished(context, error, paid.micros, signal);
     throw error;
   }
 }
+function recordUnfinished(context: AttemptContext, error: unknown, micros: number, signal?: AbortSignal): void {
+  if (error instanceof Verdict || signal?.aborted || context.signal?.aborted || micros <= 0) return;
+  context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key,
+    kind: 'tirion-unfinished', level: 'WARN', data: { micros },
+    message: context.tools.redact(error instanceof Error ? error.message : String(error)) });
+}
+
 async function finishRun(context: AttemptContext, folder: Folder, parent: string, step: string, allowed: readonly string[],
   beforeTree: string, paid: { result: TirionResult; micros: number }, signal?: AbortSignal): Promise<RewriteResult> {
   const { result, micros } = paid;
@@ -87,7 +96,7 @@ async function afterRun<T>(context: AttemptContext, operation: () => Promise<T>,
   }
 }
 
-export async function saveReceipt(context: AttemptContext, kind: 'candidate' | 'final', commit: string, result: unknown, signal?: AbortSignal): Promise<void> {
+export async function saveReceipt(context: AttemptContext, kind: 'candidate' | 'final' | 'test-edit', commit: string, result: unknown, signal?: AbortSignal): Promise<void> {
   (signal ?? context.signal)?.throwIfAborted();
   await afterRun(context, async () => {
     await evidence(context, `${kind}-${String(context.attempt)}`, json(context, result));

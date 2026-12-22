@@ -39,6 +39,9 @@ it('passes the configured attempt limit and epochs to the resume log', async () 
     expect(options?.maxAttempts).toBe(3);
     expect(options?.maxStarts).toBe(5);
     expect(options?.epochs.close).toEqual(['pull', 'facts']);
+    for (const outcome of ['ready', 'not_checked', 'gave_up', 'brings_back', 'unwitnessed', 'tangled']) {
+      expect(options?.epochs[`close-${outcome}`]).toEqual(['pull', 'facts']);
+    }
     expect(options?.epochs['write-3']).toEqual(['plan', 'rewrite', 'tests']);
     expect(options?.epochs['prove-3']).toEqual(['trace', 'suite', 'inspect', 'publish', 'sonar']);
   } finally { await world.close(); }

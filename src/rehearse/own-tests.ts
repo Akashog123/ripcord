@@ -11,6 +11,7 @@ import type { Baseline } from './baseline.js';
 import { followFiles } from './trace-files.js';
 import { foreignEdits, partLines, strictParts } from './test-matching.js';
 import { recountEdits, sharedTestLines, type Recounted } from './test-permissions.js';
+import { preserveMixedBlocks } from './test-preservation.js';
 export type { Recounted } from './test-permissions.js';
 
 export interface TestPlan { file: string; original: string; object: string | null; action: 'restore' | 'merged' | 'edit'; from: string; delete: boolean; content: string | null }
@@ -84,6 +85,7 @@ function protectBlocks(file: string, today: string, after: string, parent: strin
   const nextMap = new Map(next.blocks.map(block => [block.key, block]));
   const beforeMap = new Map(before.blocks.map(block => [block.key, block]));
   const problems = inventoryProblems(file, today, after, parent, changed);
+  problems.push(...preserveMixedBlocks(file, before.blocks, nextMap, parent, lines, own));
   if (!strict.has('outside') && withoutBlank(before.prefix.text) !== withoutBlank(next.prefix.text) && !owned(before.prefix, lines, own)) {
     problems.push(`${file}:1: the text before the first test was changed but has no lines from this change.`);
   }

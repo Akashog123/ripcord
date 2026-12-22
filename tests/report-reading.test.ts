@@ -16,8 +16,8 @@ describe('plain morning reading regressions', () => {
     expect(Array.from(text.matchAll(/^\*\*(.*?)\*\*$/gmu), (match) => match[1])).toEqual(labels);
     expect(text).toContain('#7381 Keep named params on nested routers: attempt 1 failed. The newer prefix was removed. Attempt 2 passed.');
     expect(text).toContain('We stopped after 1 attempt.');
-    expect(text).toContain('4 are older than the window.');
-    expect(text).toContain('2 above the limit for one night.');
+    expect(text).toContain('4 changes are older than the window and were left out.');
+    expect(text).toContain('2 changes are above the limit for one night and were left out.');
     expect(text).toContain('Before we started: 415 tests in 28 files, lint and type check green.');
     expect(text).toContain('We also looked for crashes, and found none.');
     expect(text).not.toContain('c-aaaaaaaaa1');
@@ -27,8 +27,8 @@ describe('plain morning reading regressions', () => {
   it('groups unchecked changes with the same reason on one line', () => {
     const cards = [1, 2].map((index) => makeCard(index, 'not_checked', { sentence: 'Changes installed packages.' }));
     const text = renderMarkdown({ ...emptyNight(), cards }).split('## The numbers')[0] ?? '';
-    expect(text).toContain('- Changes installed packages: #7381 Example change 1, #7382 Example change 2.');
-    expect(text.match(/^- Changes installed packages:/gmu)).toHaveLength(1);
+    expect(text).toContain('- Not checked (Changes installed packages): #7381 Example change 1, #7382 Example change 2.');
+    expect(text.match(/^- Not checked \(Changes installed packages\):/gmu)).toHaveLength(1);
   });
 
   it('omits empty groups and zero time entries without losing the green baseline', () => {
@@ -47,7 +47,7 @@ describe('plain morning reading regressions', () => {
       expect(text).not.toContain('**' + title + '**');
       expect(text).not.toContain('Nothing to confess about:');
     }
-    expect(text).toContain('We also looked for crashes, excluded files, and found none.');
+    expect(text).toContain('We also looked for crashes and excluded files, and found none.');
     expect(text).not.toContain('0 min');
     expect(text).not.toContain('waiting for');
   });

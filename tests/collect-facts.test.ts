@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { collectFacts } from '../src/report/collect.js';
 import { summarize } from '../src/report/summarize.js';
 import { renderHtml, renderMarkdown } from '../src/report/index.js';
@@ -9,6 +9,20 @@ import { withWorld } from './fixtures/pipeline-world.js';
 import { nightWorld } from './fixtures/night-world.js';
 import { withDirectory } from './fixtures/repo.js';
 import { finalCommit } from './fixtures/pipeline-data.js';
+
+it('redacts secrets in the base title before either report sees them', async () => {
+  await withDirectory(async root => {
+    const world = await nightWorld(root);
+    try {
+      await world.addItem();
+      const secret = 'ghp_' + 'x'.repeat(30);
+      vi.spyOn(world.tools.hub.git, 'run').mockResolvedValue('Base title ' + secret);
+      const facts = await collectFacts({ ...world.durable, evidence: world.tools.evidence, git: world.tools.hub.git, shift: 'night' });
+      expect(facts.baseTitle).toBe('Base title [redacted]');
+      for (const report of [renderHtml(facts), renderMarkdown(facts)]) expect(report).not.toContain(secret);
+    } finally { await world.close(); }
+  });
+});
 
 it('collects a finished real pipeline change with exactly the ledger outcomes and spend', async () => {
   await withWorld(async world => {
@@ -34,11 +48,34 @@ it('collects a finished real pipeline change with exactly the ledger outcomes an
     expect(facts.cards[0]).toMatchObject({ outcome: 'ready', final: result.facts.final, sonar: { gate: 'OK' } });
     expect(summarize(facts).outcomes.ready).toBe(1);
     expect(facts.spend.tirionMicros + facts.spend.omegaMicros).toBe(tools.durable.ledger.spentMicros(context.shift.id));
-    expect(facts.program?.commit).toBe('a'.repeat(40));
-    expect(facts.versions).toEqual({ Node: process.versions.node, Ripcord: '0.1.0',
-      '@future-agi/omega-core': '1.0.1', '@future-agi/omega-sdk': '1.0.1' });
+    expect(facts.program).toEqual({ version: 'unknown', commit: null });
+    expect(facts.versions).toEqual({ Node: 'unknown', Ripcord: 'unknown',
+      '@future-agi/omega-core': 'unknown', '@future-agi/omega-sdk': 'unknown' });
   });
 }, 90_000);
+it.each([undefined, '1.2.3-recorded'])('uses recorded start versions and commit, including Ripcord %s, rather than the reporting process', async ripcord => {
+  await withDirectory(async root => {
+    const world = await nightWorld(root);
+    try {
+      await world.addItem();
+      world.durable.ledger.appendEvent({ shift: 'night', kind: 'program-start', level: 'INFO', message: 'Started',
+        data: { versions: { ...(ripcord === undefined ? {} : { ripcord }), node: '22.18.0-recorded', commit: 'b'.repeat(40),
+          omega: { '@future-agi/omega-core': 'old-core', '@future-agi/omega-sdk': 'old-sdk' } } } });
+      world.durable.ledger.endShift('night');
+      const facts = await collectFacts({ ...world.durable, evidence: world.tools.evidence, git: world.tools.hub.git,
+        shift: 'night', program: { version: 'today', commit: 'c'.repeat(40) } });
+      expect(facts.program).toEqual({ version: ripcord ?? 'unknown', commit: 'b'.repeat(40) });
+      expect(facts.versions).toEqual({ Node: '22.18.0-recorded', Ripcord: ripcord ?? 'unknown',
+        '@future-agi/omega-core': 'old-core', '@future-agi/omega-sdk': 'old-sdk' });
+      for (const report of [renderHtml(facts), renderMarkdown(facts)]) {
+        expect(report).toContain('22.18.0-recorded');
+        expect(report).toContain('old-core');
+        expect(report).not.toContain('today');
+      }
+    } finally { await world.close(); }
+  });
+});
+
 it('collects journal outage intervals and a restart into both report formats', async () => {
   await withDirectory(async root => {
     const world = await nightWorld(root);

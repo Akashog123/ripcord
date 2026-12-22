@@ -9,7 +9,8 @@ import { undoChange, finishPull } from '../../src/pipeline/change.js';
 import { closeAtEnd, closingWindow } from '../../src/pipeline/finalize.js';
 import { retryCanary, waitingForCanary } from '../../src/pipeline/canary-retry.js';
 import { clearErrors, noteError, stopTaking, type Night } from '../../src/pipeline/shift-state.js';
-import { contextFor, evidenceName, factsFor } from '../../src/pipeline/state.js';
+import { editWithTirion } from '../../src/pipeline/tirion-step.js';
+import { contextFor, evidenceName, factsFor, value } from '../../src/pipeline/state.js';
 import { commands, programs } from '../../src/pipeline/commands.js';
 import { rewriteTask } from '../../src/pipeline/texts.js';
 import { readyFacts } from './pipeline-data.js';
@@ -285,7 +286,47 @@ async function scopedEventQueries(): Promise<void> {
   });
 }
 
+async function innerCallOutage(call: 'plan' | 'inspect' | 'tirion', minutes: number): Promise<void> {
+  await withNight({ scenarios: Array.from({ length: 24 }, () => 'ready'), durationHours: 2, retrySleepMs: 1000 }, async world => {
+    const until = world.clock.now().getTime() + minutes * 60_000;
+    let failures = 0;
+    const fail = (): void => {
+      if (world.clock.now().getTime() < until) { failures++; throw new Error('Model HTTP 401'); }
+    };
+    world.tools.crew.planUndo = () => { fail(); return Promise.resolve(value({})); };
+    world.tools.crew.inspectUndo = () => { fail(); return Promise.resolve(value({})); };
+    world.tools.tirion = () => { fail(); return Promise.reject(new Error('Unexpected restored run')); };
+    const wrap: typeof world.steps.writeSteps = (context, attempt) => write(context, attempt).map(step => ({ ...step,
+      run: async (prior, signal) => {
+        if (step.id === 'plan' && call === 'plan') await context.tools.crew.planUndo(value({}));
+        if (step.id === 'rewrite' && call === 'tirion' && world.clock.now().getTime() < until) {
+          await editWithTirion({ ...context, attempt, feedback: undefined },
+            { path: context.prepared.root, commit: context.base, git: context.tools.hub.git }, 'Undo', [], 'rewrite', context.base, signal);
+        }
+        return step.run(prior, signal);
+      } }));
+    const write = world.steps.writeSteps;
+    world.steps.writeSteps = wrap;
+    const prove = world.steps.proveSteps;
+    world.steps.proveSteps = (context, ...args) => prove(context, ...args).map(step => step.id !== 'inspect' || call !== 'inspect' ? step : {
+      ...step, run: async (prior, signal) => { await context.tools.crew.inspectUndo(value({})); return step.run(prior, signal); },
+    });
+    const result = await runShift({ ...world.tools, tools: world.tools, steps: world.steps, releaseLock: false });
+    assert.ok(failures > 0);
+    assert.ok(result.items.some(item => item.outcome === 'ready'));
+    assert.ok(world.durable.ledger.events(0, { kind: 'repeated-error' }).length > 0,
+      JSON.stringify(world.durable.ledger.events().filter(event => ['item-error', 'postponed', 'crashed'].includes(event.kind)).slice(0, 25)));
+    for (const item of result.items) {
+      assert.equal((await world.durable.journal.list({ taskId: item.key, status: 'failed' })).length, 0);
+    }
+    assert.equal(world.durable.ledger.spentMicros(result.shift.id), 0);
+  });
+}
+
 export const resilienceCases: [string, () => Promise<void>][] = [
+  ...(['plan', 'inspect', 'tirion'] as const).flatMap(call => [2, 20].map(minutes => [
+    `recovers from ${String(minutes)} minutes of errors inside ${call} without a failed attempt`, () => innerCallOutage(call, minutes),
+  ] as [string, () => Promise<void>])),
   ['turns real origin and release fetch failures into an outage', realFetchOutage],
   ['continues six hours after ordinary poll errors', () => pollFailure(false)],
   ['still ends for used-up money in poll', () => pollFailure(true)],

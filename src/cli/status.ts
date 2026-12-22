@@ -82,9 +82,13 @@ export function statusLines(ledger: Ledger, shift: Shift, now = new Date(), runn
     '', 'Last lines of the log', ...recent].map(line => terminalText(presentLog(line)).slice(0, 100)).slice(0, 25);
 }
 export function showStatus(paths: Locations, terminal: Terminal): void {
-  if (!existsSync(join(paths.state, 'state.db'))) { terminal.write('No night yet. Start one with npx ripcord start.'); return; }
+  const running = instanceRunning(paths);
+  const empty = (): void => { terminal.write(running
+    ? 'Ripcord is running, but no night is open yet. See runs/night-shift.log.'
+    : 'No night yet. Start one with npx ripcord start.'); };
+  if (!existsSync(join(paths.state, 'state.db'))) { empty(); return; }
   using ledger = openLedger(paths);
-  const shift = liveShifts(ledger)[0];
-  if (!shift) { terminal.write('No night yet. Start one with npx ripcord start.'); return; }
-  for (const line of statusLines(ledger, shift, new Date(), instanceRunning(paths))) terminal.write(line);
+  const shifts = liveShifts(ledger), shift = shifts.find(value => value.ended === null) ?? shifts[0];
+  if (!shift || running && shift.ended !== null) { empty(); return; }
+  for (const line of statusLines(ledger, shift, new Date(), running)) terminal.write(line);
 }

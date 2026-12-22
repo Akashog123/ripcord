@@ -13,7 +13,8 @@ export const outcomes = {
   gave_up: 'We could not do it', not_checked: 'Not checked',
 };
 export function cardTitle(card: Card, facts: CardFacts): Text {
-  return line`${facts.mode === 'drill' ? 'DRILL: ' : ''}${outcomes[card.outcome]}: ${reference(card)}`;
+  const pending = facts.ended === null && facts.pendingCards?.some(item => item.name === card.name);
+  return line`${facts.mode === 'drill' ? 'DRILL: ' : ''}${pending ? 'No result yet' : outcomes[card.outcome]}: ${reference(card)}`;
 }
 export function reason(card: Card): Text {
   const why = card.attempts.at(-1)?.why;
@@ -25,13 +26,13 @@ function gitDifference(card: Card): Text[] {
   return ['git', 'ours'].flatMap((side) => {
     const label = side === 'git' ? 'Git would write' : 'This rollback has';
     const entries = preview.filter((entry) => entry.side === side);
-    return entries.length === 0 ? [line`${label}: ${card.gitDiff.length >= 20 ? 'nothing in the first 20 lines' : 'nothing'}.`] : [line`${label}:`, ...entries.map((entry) => line`${entry.file}:${entry.line}: ${entry.text}`)];
+    return entries.length === 0 ? [line`${label}: ${card.gitDiff.length >= 20 ? 'nothing in the first 20 lines' : 'nothing'}.`] : [line`${label}:`, ...entries.map((entry) => line`${entry.file}:${entry.line}: ${entry.text.trimStart()}`)];
   }).concat(card.gitDiff.length > 20 ? [line`More differences are recorded; showing the first 20 lines.`] : []);
 }
 function readLines(card: Card): Text[] {
   const trace = card.trace;
   const lines = trace === null ? [] : [
-    ...trace.added.map((entry) => line`Read these lines: ${entry.file}:${entry.line}: ${entry.text}`),
+    ...trace.added.map((entry) => line`Read these lines: ${entry.file}:${entry.line}: ${entry.text.trimStart()}`),
     ...trace.dropped.map((ref) => line`Also lost: ${plural(ref.lines, 'line')} from ${reference(ref)}.`),
   ];
   if (card.blockedBy.length > 0) lines.push(line`Blocked by: ${joinText(card.blockedBy.map(reference))}.`);
@@ -129,23 +130,24 @@ function attemptLine(attempt: Card['attempts'][number]): Text {
   const end = detail && !/[.!?]$/u.test(detail) ? '.' : '';
   return line`Attempt ${attempt.number} ${attempt.result} at ${step} after ${duration(attempt.minutes)}${why}${end}`;
 }
-interface ReadGroup { title: string; lines: Text[] }
+interface ReadGroup { title: string; lines: Text[]; items?: Text[] }
 function readGroups(card: Card): ReadGroup[] {
   const groups = [
-    { title: 'Not restored', lines: card.notRestored.map((entry) => line`${entry.file}:${entry.line}: ${entry.text}`) },
+    { title: 'Not restored', lines: card.notRestored.map((entry) => line`${entry.file}:${entry.line}: ${entry.text.trimStart()}`) },
     { title: 'Also removed', lines: card.olderLost.length === 0 ? [] : [
       line`This undo also takes out ${plural(card.olderLost.length, 'line')} that ${card.olderLost.length === 1 ? 'is' : 'are'} older than the change.`,
       ...(card.inspector?.sawWholeDiff === true && card.inspector.verdict === 'no_objection' ? [line`The inspector saw it and had no objection.`] : []),
-      ...card.olderLost.map((entry) => line`${entry.file}:${entry.line}: ${entry.text}`),
-    ] },
+    ], items: card.olderLost.map((entry) => line`${entry.file}:${entry.line}: ${entry.text.trimStart()}`) },
     { title: 'Outside the change', lines: card.outside.map((path) => line`${path}`) },
   ];
   return groups.filter((group) => group.lines.length > 0);
 }
 function testLines(card: Card): Text[] {
-  const noticed = card.noticed.length === 0 ? [line`No test is recorded as noticing this undo.`]
-    : [line`Tests that notice this undo:`, ...card.noticed.slice(0, 5).map((test) => line`${test.file}: ${test.name}`),
-      ...(card.noticed.length > 5 ? [line`and ${card.noticed.length - 5} more`] : [])];
+  const count = card.noticedCount ?? card.noticed.length;
+  const preview = card.noticed.slice(0, 5);
+  const noticed = count === 0 ? [line`No test is recorded as noticing this undo.`]
+    : [line`Tests that notice this undo:`, ...preview.map((test) => line`${test.file}: ${test.name}`),
+      ...(count > preview.length ? [line`and ${count - preview.length} more`] : [])];
   return card.unstable === 0 ? noticed : [...noticed, line`${plural(card.unstable, 'unstable test')} gave different results tonight and ${card.unstable === 1 ? 'was' : 'were'} not used.`];
 }
 function answerSentence(card: Card): Text {
@@ -174,13 +176,18 @@ function reanalysisLines(card: Card): Text[] {
   return [line`SonarQube was asked again ${times}.`];
 }
 export interface CardSections { answer: Text[]; command: Text | null; tests: Text[]; read: Text[]; kept: Text[]; readGroups: ReadGroup[]; attempts: Text[]; technical: Text[] }
+function cardCommand(card: Card, facts: CardFacts): Text | null {
+  if (facts.mode === 'drill') return line`drill only`;
+  return card.outcome === 'ready' ? line`npx ripcord undo ${commandTarget(card, facts)}` : null;
+}
 export function cardSections(card: Card, facts: CardFacts): CardSections {
+  const kept = card.kept.map(path => line`${path}`);
   return {
     answer: [answerSentence(card), ...(card.flaw === null ? [] : [line`Known flaw: ${card.flaw}`])],
-    command: card.outcome === 'ready' ? line`npx ripcord undo ${commandTarget(card, facts)}` : null,
+    command: cardCommand(card, facts),
     tests: testLines(card),
     read: readLines(card),
-    kept: card.kept.map((path) => line`Not undone on purpose: ${path}`),
+    kept: card.kept.length === 0 ? [] : [line`Left as it is on purpose: ${joinText(kept, ', ')}.`],
     readGroups: readGroups(card),
     attempts: card.attempts.map(attemptLine),
     technical: [...tirionLines(card), ...evidenceLines(card), ...reanalysisLines(card), ...metadataLines(card, facts), ...unknownLine(card)],
@@ -189,7 +196,7 @@ export function cardSections(card: Card, facts: CardFacts): CardSections {
 export function cardLines(card: Card, facts: CardFacts): Text[] {
   const sections = cardSections(card, facts);
   return [...sections.answer, ...(sections.command === null ? [] : [sections.command]), ...sections.tests, ...sections.read,
-    ...sections.readGroups.flatMap((group) => [line`${group.title}:`, ...group.lines]), ...sections.kept,
+    ...sections.readGroups.flatMap((group) => [line`${group.title}:`, ...group.lines, ...(group.items ?? []).map(item => line`- ${item}`)]), ...sections.kept,
     line`Technical details`, ...sections.attempts, ...sections.technical];
 }
 export function checkingCard(card: Card): Text {
@@ -203,7 +210,7 @@ export function renderCard(input: Card, facts: CardFacts): string {
   const card = normalize({ ...facts, cards: [input] }).cards[0];
   if (card === undefined) throw new Error('Card normalization returned no card.');
   const prefix = facts.mode === 'drill' ? 'DRILL ' : '';
-  const urls = [card.pull?.url, card.sonar?.url].filter((url): url is string => typeof url === 'string' && url !== '').map((url) => allowedUrl(url) ?? 'Link withheld.');
+  const urls = (facts.mode === 'drill' ? [] : [card.pull?.url, card.sonar?.url]).filter((url): url is string => typeof url === 'string' && url !== '').map((url) => allowedUrl(url) ?? 'Link withheld.');
   const lines = [plainText(cardTitle(card, facts)), ...cardLines(card, facts).map((value) => plainText(value)),
     'How to check this report', `Base: ${facts.base}.`, plainText(checkingCard(card), true), ...urls];
   return lines.map((value) => prefix + visibleControls(value, true)).join('\n') + '\n';

@@ -1,5 +1,5 @@
 import type { Shift, WorkItem } from '../durable/index.js';
-import { fallbackClosure, finishPull, recordClosure } from './change.js';
+import { fallbackClosure, finishPull, PullChanged, recordClosure } from './change.js';
 import { emptyFacts, evidenceName, factsFor, json, payload } from './state.js';
 import { branchName } from './names.js';
 import type { OutcomeDecision } from './outcome.js';
@@ -45,13 +45,16 @@ export async function closeAtEnd(context: { tools: Tools; item: WorkItem; shift:
   facts: ItemFacts, decision: OutcomeDecision, window: ReturnType<typeof closingWindow>): Promise<void> {
   const { tools, item } = context;
   const github = { ...tools.github,
+    ...(tools.github.pullRequest ? { pullRequest: (number: number) => window.attempt(() => tools.github.pullRequest ? tools.github.pullRequest(number) : Promise.reject(new Error('Missing pull request reader'))) } : {}),
+    reopenPullRequest: (...args: Parameters<Tools['github']['reopenPullRequest']>) => window.attempt(() => tools.github.reopenPullRequest(...args)),
     openPullRequests: () => window.attempt(() => tools.github.openPullRequests()),
     ensurePullRequest: (...args: Parameters<Tools['github']['ensurePullRequest']>) => window.attempt(() => tools.github.ensurePullRequest(...args)),
     closePullRequest: (...args: Parameters<Tools['github']['closePullRequest']>) => window.attempt(() => tools.github.closePullRequest(...args)),
   };
   let final = decision;
-  try { await finishPull({ ...context, tools: { ...tools, github } }, decision); }
+  try { await finishPull({ ...context, tools: { ...tools, github } }, decision, facts); }
   catch (error) {
+    if (error instanceof PullChanged) { fallbackClosure(context, facts, decision, error); return; }
     const pull = facts.pull;
     const reference = pull ? `Pull request #${String(pull.number)} (${pull.url})` : `The pull request for branch ${branchName(context.change.commit)}`;
     const warning = tools.redact(`${reference} may still be open: ${error instanceof Error ? error.message : String(error)}.`);

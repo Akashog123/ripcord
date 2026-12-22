@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { startSupervisor, type SupervisorOptions } from '../src/cli/supervisor.js';
@@ -117,6 +117,19 @@ it('lets a person stop during a retry wait and does not start another crew', asy
     expect(state.io.lines.at(-1)).toBe('Stopped. The same command goes on with this shift.');
   });
 });
+it('reports a completed night when Ctrl+C races with a clean crew exit', async () => {
+  await withDirectory(async root => {
+    const state = world(root, [0]);
+    state.options.spawn = args => {
+      const child = state.spawn(args);
+      queueMicrotask(() => { process.emit('SIGINT'); });
+      return child;
+    };
+    expect(await startSupervisor(state.context, state.options)).toBe(0);
+    expect(state.io.lines.at(-1)).toBe('The night has ended. Report: runs/MORNING_REPORT.md');
+    expect(state.spawn).toHaveBeenCalledOnce();
+  });
+});
 it.each([0, 'crash'] as const)('restarts a crew that dies after the end exactly once: %s', async ending => {
   await withDirectory(async root => {
     const state = world(root, ['crash-after-end', ending]);
@@ -129,10 +142,13 @@ it.each([0, 'crash'] as const)('restarts a crew that dies after the end exactly 
 it('uses the stored planned end, retries once there to finish the report and stops if the workspace stays busy', async () => {
   await withDirectory(async root => {
     const state = world(root, Array.from({ length: 241 }, () => 3));
-    expect(await startSupervisor(state.context, state.options)).toBe(1);
+    expect(await startSupervisor(state.context, state.options)).toBe(3);
     expect(state.waits).toHaveLength(240);
     expect(state.waits.reduce((sum, ms) => sum + ms, 0)).toBe(4 * 3_600_000);
     expect(state.spawn).toHaveBeenCalledTimes(241);
-    expect(state.io.lines.at(-1)).toContain('planned end has passed');
+    expect(state.io.lines.at(-1)).toBe('Another process still holds this night; see npx ripcord status.');
+    const log = await readFile(join(root, 'runs', 'night-shift.log'), 'utf8');
+    expect(log).not.toContain('Another process still holds');
+    expect(log).not.toContain('could not finish');
   });
 });

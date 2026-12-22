@@ -27,6 +27,19 @@ it.each(['expired', 'closed'] as const)('finishes only the requested %s shift an
     } finally { await world.close(); }
   });
 }, 90_000);
+it('keeps the supplied planned end even when workspace cleanup takes time', async () => {
+  await withDirectory(async root => {
+    const world = await nightWorld(root, { scenarios: [] });
+    try {
+      const plannedEnd = new Date(world.clock.now().getTime() + 60_000).toISOString();
+      world.tools.workspace.sweep = () => { world.advance(10_000); return Promise.resolve([]); };
+      const result = await runShift({ ...world.tools, tools: world.tools, steps: world.steps, plannedEnd });
+      expect(result.shift.plannedEnd).toBe(plannedEnd);
+      expect(world.clock.now().toISOString()).toBe(plannedEnd);
+    } finally { await world.close(); }
+  });
+}, 90_000);
+
 it('never falls back to a new shift when a pinned shift is missing', async () => {
   await withDirectory(async root => {
     const world = await nightWorld(root);

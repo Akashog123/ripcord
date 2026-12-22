@@ -158,6 +158,8 @@ async function fallbackReason(thrown: boolean): Promise<void> {
       : Promise.resolve({ order: [], source: 'newest first', repaired: [], reason: 'Model unavailable' });
     const result = await run(world);
     assert.equal(result.items[0]?.outcome, 'ready');
+    const rankings = world.durable.ledger.events().filter(event => event.kind === 'ranking');
+    assert.deepEqual(rankings.map(event => event.message), ['The crew could not rank the changes. They are taken newest first.']);
     const reason = thrown ? 'Malformed ranking' : 'Model unavailable';
     assert.equal(world.durable.ledger.events().filter(event => event.kind === 'survey-warning' && event.message.includes(reason)).length, 1);
     noErrors(world);

@@ -1,10 +1,15 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { readFixture } from '../src/drill/fixture.js';
+import { Ledger } from '../src/durable/ledger.js';
+import { clock } from '../src/report/time.js';
+import { object } from '../src/report/collect-journal.js';
+import { restartFacts } from '../src/report/collect-history.js';
 import { acquireInstanceLock } from '../src/durable/instance-lock.js';
 import { runCli } from '../src/cli/commands.js';
 import { terminal } from './fixtures/cli-world.js';
-import { active, assertComplete, drill, finished } from './fixtures/drill-world.js';
+import { active, assertComplete, drill, finished, knownOutcomes } from './fixtures/drill-world.js';
 import { withDirectory } from './fixtures/repo.js';
 
 it('runs the real pipeline offline with ten expected outcomes and both reports', async () => {
@@ -35,7 +40,41 @@ it.each([1, 15, 35, 70, 110])('resumes after SIGKILL at step %i without duplicat
     expect(resumed.stdout).toContain(`${String(before.length)} finished steps were not run again.`);
     const after = finished(root);
     for (const step of before) expect(after.filter(value => value === step)).toHaveLength(1);
+    using ledger = new Ledger(join(root, 'state.db'), { outcomes: knownOutcomes });
+    const events = ledger.events();
+    const restarts = restartFacts(events);
+    expect(restarts).toHaveLength(1);
+    expect(restarts[0]?.at).toBe(events.find(event => event.kind === 'resumed')?.time);
+    const markdown = await readFile(join(root, 'MORNING_REPORT.md'), 'utf8');
+    expect(markdown).not.toContain('no restarts');
+    expect(markdown).not.toContain('looked for crashes, and found none');
+    const offset = object(events.find(event => event.kind === 'shift-started')?.data).utcOffsetMinutes;
+    const killed = 'killed at ' + clock(restarts[0]?.at ?? '', typeof offset === 'number' ? offset : undefined);
+    expect(markdown).toContain(killed);
+    const html = await readFile(join(root, 'morning-report.html'), 'utf8');
+    expect(html).toContain('1 restart');
+    expect(html).toContain(killed);
+    expect(html).toContain('class="restart"');
+    expect(html).not.toContain('no restarts');
     await assertComplete(cwd, resumed.stdout);
+  });
+}, 900_000);
+
+it('finishes a mismatched drill with exit 1 and starts a new one next time', async () => {
+  await withDirectory(async cwd => {
+    await drill(cwd, ['--kill-at', '1']);
+    const root = await active(cwd);
+    const fixture = await readFixture(root);
+    const first = fixture.recordings[0];
+    if (!first) throw new Error('Missing recording');
+    first.outcome = 'gave_up';
+    await writeFile(join(root, 'fixture.json'), JSON.stringify(fixture));
+    const result = await drill(cwd);
+    expect(result.exitCode, result.stdout + result.stderr).toBe(1);
+    expect(result.stdout).toContain('9 of 10 outcomes as expected');
+    expect(await readFile(join(root, '.finished'), 'utf8')).toBe('DRILL complete\n');
+    await drill(cwd, ['--kill-at', '1']);
+    expect(await active(cwd)).not.toBe(root);
   });
 }, 900_000);
 

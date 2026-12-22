@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { expect, it, vi } from 'vitest';
 import { startSupervisor, type SupervisorOptions } from '../src/cli/supervisor.js';
@@ -79,18 +81,35 @@ it('reports a closing failure rather than starting a night when the closed state
     expect(state.io.lines.at(-1)).toContain('Closing the old night failed; no new night was started.');
   });
 });
-it('does not start a new night after a person stops the closing crew', async () => {
+it('keeps the last good shift and warns once per read failure reason during supervision', async () => {
   await withDirectory(async root => {
     const state = expiredNight(root);
+    state.options.now = () => state.now - 86_400_000;
+    let reads = 0;
+    state.options.readShift = () => {
+      if (reads++ === 0) return { id: 'old-night', end: new Date(state.now).toISOString() };
+      throw new Error('database busy');
+    };
+    expect(await startSupervisor(state.context, state.options)).toBe(0);
+    expect(state.spawn).toHaveBeenCalledOnce();
+    const log = await readFile(join(root, 'runs', 'night-shift.log'), 'utf8');
+    expect(log.match(/The stored night could not be read: database busy/gu)).toHaveLength(1);
+    expect(log).toContain('WARN');
+    expect(reads).toBe(3);
+  });
+});
+it.each([0, 130])('does not start a new night after a person stops the closing crew with %s', async code => {
+  await withDirectory(async root => {
+    const state = expiredNight(root, code);
     state.options.spawn = args => {
       const child = state.spawn(args);
       queueMicrotask(() => { process.emit('SIGINT'); });
       return child;
     };
-    expect(await startSupervisor(state.context, state.options)).toBe(130);
+    expect(await startSupervisor(state.context, state.options)).toBe(code);
     expect(state.spawn).toHaveBeenCalledOnce();
     expect(state.preflight).not.toHaveBeenCalled();
-    expect(state.io.lines.at(-1)).toBe('Stopped. The same command goes on with this shift.');
+    expect(state.io.lines.at(-1)).toBe(code === 0 ? 'The night has ended. Report: runs/MORNING_REPORT.md' : 'Stopped. The same command goes on with this shift.');
   });
 });
 it('still refuses a new night when its checks fail after the old night was closed', async () => {

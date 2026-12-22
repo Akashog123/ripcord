@@ -1,3 +1,4 @@
+import { createRedactor, type Redactor } from '../redact.js';
 import type { DurableEvent, Ledger, Shift, WorkItem } from '../durable/ledger.js';
 import type { Git } from '../git/git.js';
 import type { Baseline, Evidence } from '../pipeline/tools.js';
@@ -8,11 +9,11 @@ import { gateErrorCount, itemEvidence, object, storedValue, type Journal } from 
 import { changeSpans, lessonFacts, outageFacts, restartFacts, workingMinutes } from './collect-history.js';
 import { templateHeadline } from '../crew/headline.js';
 import { summarize } from './summarize.js';
-import { collectedVersions } from './collect-versions.js';
+import { collectedProgram, collectedVersions } from './collect-versions.js';
 
 export interface CollectOptions {
   ledger: Ledger; journal: Journal; evidence: Pick<Evidence, 'read'>; git: Git; shift: Shift | string;
-  repo?: string; lessonsFile?: string; now?: Date; program?: { version: string; commit: string | null };
+  repo?: string; lessonsFile?: string; now?: Date; redact?: Redactor; program?: { version: string; commit: string | null };
 }
 function baselineFacts(baseline: Baseline): ReportFacts['baseline'] {
   const identity = (entry: Baseline['knownRed'][number]) => ({ file: entry.file, name: entry.test.name });
@@ -20,11 +21,14 @@ function baselineFacts(baseline: Baseline): ReportFacts['baseline'] {
     checks: baseline.checks.map(check => ({ name: check.name, state: check.passed ? 'green' : 'red' })),
     knownRed: baseline.knownRed.map(identity), unstable: baseline.unstable.map(identity), excluded: baseline.excluded };
 }
-function spending(ledger: Ledger, shift: string): ReportFacts['spend'] {
-  const rows = ledger.database.prepare('SELECT s.source, SUM(COALESCE(s.settled,s.reserved)) AS micros, SUM(s.settled IS NULL) AS unknown FROM spend s JOIN work_item w ON w.key=s.item WHERE w.shift=? GROUP BY s.source').all(shift);
+function spending(ledger: Ledger, shift: string, events: DurableEvent[]): ReportFacts['spend'] {
+  const rows = ledger.database.prepare('SELECT s.source, SUM(s.settled) AS micros, SUM(CASE WHEN s.settled IS NULL THEN s.reserved ELSE 0 END) AS reserved FROM spend s JOIN work_item w ON w.key=s.item WHERE w.shift=? GROUP BY s.source').all(shift);
   const amount = (source: string): number => Number(rows.find(row => row.source === source)?.micros ?? 0);
-  return { tirionMicros: amount('tirion'), omegaMicros: amount('omega'), unknownCalls: rows.reduce((n, row) => n + Number(row.unknown), 0),
-    estimated: true, note: 'Estimated from stored settlements and open reservations, not a bill; unrecorded usage is unknown.' };
+  return { tirionMicros: amount('tirion'), omegaMicros: amount('omega'),
+    reservedMicros: rows.reduce((n, row) => n + Number(row.reserved), 0),
+    unknownCalls: new Set(events.filter(event => event.kind === 'cost-unknown')
+      .map(event => object(event.data).reservation ?? event.sequence)).size,
+    estimated: true, note: 'Spent estimates use stored settlements; open reservations are shown separately. This is not a bill; unrecorded usage is unknown.' };
 }
 function recordedMinutes(events: DurableEvent[], kind: string, field: string, divisor: number): number | null {
   const values = events.filter(event => event.kind === kind).map(event => object(event.data)[field]);
@@ -57,6 +61,11 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
     const records = await journal.list({ taskId: item.key });
     gateErrors += gateErrorCount(records);
     const card = collectedCard(item, await itemEvidence(item, records, evidence));
+    card.kept = [];
+    if (card.final !== null) {
+      const changed = new Set((await git.run(['diff', '--name-only', '--no-renames', '-z', card.base, card.final, '--'])).split('\0').filter(Boolean));
+      card.kept = payload(item).change.files.other.filter(file => !changed.has(file));
+    }
     (item.closed === null ? pendingCards : cards).push(card);
   }
   const records = await journal.list({ taskId: `${shift.id}/canary` });
@@ -72,22 +81,22 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
   const traces = events.filter(event => event.kind === 'trace-file').map(event => object(event.data))
     .flatMap(data => typeof data.id === 'string' && typeof data.file === 'string' ? [{ id: data.id, file: data.file }] : []);
   const facts: ReportFacts = { mode: shift.mode, shift: shift.id, ...context, base: shift.baseCommit,
-    spans: changeSpans(changes, events), versions: collectedVersions(events, options.program?.version),
-    baseTitle: (await git.run(['show', '-s', '--format=%s', shift.baseCommit])).trimEnd(),
+    spans: changeSpans(changes, events), versions: collectedVersions(events), program: collectedProgram(events),
+    baseTitle: (options.redact ?? createRedactor([]))((await git.run(['show', '-s', '--format=%s', shift.baseCommit])).trimEnd()),
     writtenAt: (options.now ?? new Date()).toISOString(), started: shift.started, ended: shift.ended, plannedEnd: shift.plannedEnd,
     workedMinutes: workingMinutes(events), traces,
     idleMinutes, restarts, scope: { taken: changes.length, left }, baseline,
     canary: { result: gate.result === 'rejected' || gate.result === 'not_rejected' ? gate.result : 'unknown',
       pull: typeof published.url === 'string' ? published.url : null,
       conditions: Array.isArray(object(gate.gate).conditions) ? storedValue<unknown[]>(object(gate.gate).conditions).map(condition => JSON.stringify(condition)) : [] },
-    spend: { ...spending(ledger, shift.id), unknownRuns: new Set(events.filter(event => event.kind === 'cost-unknown')
+    spend: { ...spending(ledger, shift.id, events), unknownRuns: new Set(events.filter(event => event.kind === 'cost-unknown')
       .map(event => object(event.data).reservation ?? event.sequence)).size }, gateErrors, sonarFound: [...cards, ...pendingCards].reduce((n, card) => n + (card.sonar?.issues.length ?? 0), 0),
     headline: 'The stored night', sentence: 'Only recorded checks appear below.', collectedHeadline: true, cards, pendingCards,
     changes: changes.map(item => ({ ...payload(item).change, name: item.name })),
     lessons: lessonFacts(options.lessonsFile, shift.id, [...cards, ...pendingCards], repo),
     confessions: events.filter(event => event.level !== 'INFO')
       .map(event => ({ at: event.time, text: event.message, kind: event.kind, item: event.item ?? null })),
-    outages: outageFacts(events, shift.ended), ...(options.program ? { program: options.program } : {}),
+    outages: outageFacts(events, shift.ended),
   };
   const summary = summarize(facts);
   const fallback = templateHeadline({ counts: { ...summary.outcomes, readyHard: summary.readyBeyondGit },
