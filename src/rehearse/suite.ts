@@ -143,6 +143,19 @@ async function runFile(root: string, file: string, options: SuiteOptions, scratc
   return reconcileFile(measured, expected);
 }
 
+async function cleanupSuite(root: string, scratch: string, signal?: AbortSignal): Promise<void> {
+  try {
+    try {
+      const leftovers = await endProcessesUnder(root);
+      if (leftovers.survived.length) throw new Unavailable('Test processes could not be ended');
+    } finally { await rm(scratch, { recursive: true, force: true }); }
+  } catch (error) {
+    if (!signal?.aborted) throw error;
+    process.emitWarning(error instanceof Error ? error : new Error('Test process cleanup failed during suite abort'), { code: 'RIPCORD_CLEANUP_FAILED' });
+  }
+  signal?.throwIfAborted();
+}
+
 async function executeSuite(options: SuiteOptions): Promise<SuiteResult> {
   options.signal?.throwIfAborted();
   const started = performance.now();
@@ -165,12 +178,7 @@ async function executeSuite(options: SuiteOptions): Promise<SuiteResult> {
     if (failure?.status === 'rejected') throw failure.reason;
     options.signal?.throwIfAborted();
     return { files: results.toSorted((a, b) => a.file.localeCompare(b.file)), durationMs: performance.now() - started };
-  } finally {
-    try {
-      const leftovers = await endProcessesUnder(root);
-      if (leftovers.survived.length) throw new Unavailable('Test processes could not be ended');
-    } finally { await rm(scratch, { recursive: true, force: true }); }
-  }
+  } finally { await cleanupSuite(root, scratch, options.signal); }
 }
 
 export const reporterPath = fileURLToPath(new URL('./reporter.mjs', import.meta.url));

@@ -64,10 +64,10 @@ test('rejects an empty or incomplete list and unsafe roots', async () => {
   expect(list).toHaveBeenCalledOnce();
 });
 
-test('allows twenty seconds for a complete process listing and uses UTF-8 on Windows', async () => {
+test('allows sixty seconds for a complete process listing and uses system modules and UTF-8 on Windows', async () => {
   const run: typeof runProcess = options => {
-    expect(options.timeoutMs).toBe(20_000);
-    if (process.platform === 'win32') expect(options.args.at(-1)).toMatch(/^\[Console\]::OutputEncoding = \[Text.UTF8Encoding\]::new\(\$false\);/u);
+    expect(options.timeoutMs).toBe(60_000);
+    if (process.platform === 'win32') expect(options.args.at(-1)?.startsWith('$env:PSModulePath = "$PSHOME\\Modules"; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false);')).toBe(true);
     return Promise.resolve({ exitCode: 0, signal: null, stdout: process.platform === 'win32'
       ? JSON.stringify({ ProcessId: self.pid, ParentProcessId: 0, CreationDate: 'self', CommandLine: 'self' })
       : `${String(self.pid)} 0 Mon Jan 2 03:04:05 2023 self\n`, stderr: '',

@@ -1,5 +1,5 @@
 import { readlink } from 'node:fs/promises';
-import { baseEnv, rawOutput, runProcess } from './run-process.js';
+import { baseEnv, rawOutput, runProcess, type ProcessResult } from './run-process.js';
 import { findProgram } from './programs.js';
 
 export interface ProcessInfo {
@@ -18,6 +18,15 @@ export interface LeftoverDependencies {
   readonly list?: () => Promise<ProcessInfo[]>;
   readonly killTree?: (pid: number, unchanged: () => Promise<boolean>) => Promise<void> | Promise<import('./tree.js').Termination>;
   readonly killProcess?: (pid: number, unchanged: () => Promise<boolean>) => Promise<import('./tree.js').Termination>;
+}
+
+class ListingError extends Error {
+  readonly aborted: boolean;
+
+  constructor(reason: string, aborted = false) {
+    super(reason);
+    this.aborted = aborted;
+  }
 }
 
 function validPid(value: unknown, zero = false): value is number {
@@ -39,7 +48,7 @@ export function parseWindowsProcesses(text: string): ProcessInfo[] {
   if (!text.trim()) return [];
   let parsed: unknown;
   try { parsed = JSON.parse(text.replace(/^\uFEFF/u, '')); }
-  catch { throw new Error('Invalid JSON in Windows process listing'); }
+  catch { throw new ListingError('Invalid JSON in Windows process listing'); }
   const records: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
   return records.flatMap(windowsProcess);
 }
@@ -70,17 +79,39 @@ export async function listProcesses(deps: LeftoverDependencies, windows: boolean
   if (deps.list) return deps.list();
   const env = baseEnv(deps.env ?? process.env);
   const command = findProgram(windows ? 'powershell' : 'ps', env);
-  const read = async (args: string[]): Promise<string> => {
-    const result = await (deps.run ?? runProcess)({ command, args,
-      cwd: process.cwd(), env, timeoutMs: 20_000, redact: rawOutput, maxOutputBytes: 16 * 1024 * 1024 });
-    if (result.spawnError || result.exitCode !== 0 || result.timedOut || result.aborted || result.truncated || result.lingering) {
-      throw new Error('Could not obtain a complete process listing');
+  const failures: string[] = [];
+  for (;;) {
+    try { return await readListing(deps, windows, command, env); }
+    catch (error) {
+      const aborted = (error instanceof ListingError && error.aborted) || (error instanceof Error && error.name === 'AbortError');
+      let reason = 'listing command failed';
+      if (error instanceof ListingError) reason = error.message;
+      else if (aborted) reason = 'aborted';
+      failures.push(reason);
+      if (aborted || failures.length === 2) throw new Error(`Could not obtain a complete process listing: ${failures.join('; ')}`);
     }
-    return result.stdout;
-  };
-  if (windows) return parseWindowsProcesses(await read(['-NoProfile', '-NonInteractive', '-Command',
-    "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,CommandLine,ExecutablePath,Name | Select-Object ProcessId, ParentProcessId, CreationDate, CommandLine, ExecutablePath, Name | ConvertTo-Json -Compress"]));
-  const rows = parsePsProcesses(await read(['-eww', '-o', 'pid=,ppid=,lstart=,args=']));
+  }
+}
+
+function listingFailure(result: ProcessResult): string | null {
+  if (result.timedOut) return 'time over (60 seconds)';
+  if (result.spawnError) return 'could not start listing';
+  if (result.truncated) return 'output cut off';
+  if (result.lingering) return 'listing process did not exit';
+  return result.exitCode === 0 ? null : `exit code ${String(result.exitCode)}`;
+}
+
+async function readListing(deps: LeftoverDependencies, windows: boolean, command: string, env: NodeJS.ProcessEnv): Promise<ProcessInfo[]> {
+  const args = windows ? ['-NoProfile', '-NonInteractive', '-Command',
+    "$env:PSModulePath = \"$PSHOME\\Modules\"; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,CommandLine,ExecutablePath,Name | Select-Object ProcessId, ParentProcessId, CreationDate, CommandLine, ExecutablePath, Name | ConvertTo-Json -Compress"]
+    : ['-eww', '-o', 'pid=,ppid=,lstart=,args='];
+  const result = await (deps.run ?? runProcess)({ command, args,
+    cwd: process.cwd(), env, timeoutMs: 60_000, redact: rawOutput, maxOutputBytes: 16 * 1024 * 1024 });
+  if (result.aborted) throw new ListingError('aborted', true);
+  const failure = listingFailure(result);
+  if (failure) throw new ListingError(failure);
+  if (windows) return parseWindowsProcesses(result.stdout);
+  const rows = parsePsProcesses(result.stdout);
   if ((deps.platform ?? process.platform) !== 'linux') return rows;
   return Promise.all(rows.map(async row => {
     try { return { ...row, executable: await readlink(`/proc/${String(row.pid)}/exe`) }; }

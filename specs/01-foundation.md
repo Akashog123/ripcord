@@ -113,9 +113,12 @@ first argument, never the thread name from `comm`.
 - Repeat until a new list shows no match, at most three times.
 - Windows: `powershell -NoProfile -NonInteractive` with `$ErrorActionPreference = 'Stop'` and
   `Get-CimInstance Win32_Process`, output as JSON. Elsewhere: `ps -eww -o pid=,ppid=,lstart=,args=`. A list that
-  does not contain our own process is an error, never "nothing found". Each listing has a 20-second limit.
-  Start the PowerShell command with `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false);` so JSON
-  preserves curly quotes, arrows and non-Latin characters on PowerShell 5.1.
+  does not contain our own process is an error, never "nothing found". Each listing has a 60-second limit;
+  retry a failed listing once, except on abort. Report the failure reasons without process data.
+  Start the PowerShell command with `$env:PSModulePath = "$PSHOME\Modules";` to restrict discovery to system
+  modules, followed by `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false);` so JSON preserves curly
+  quotes, arrows and non-Latin characters on PowerShell 5.1. A suite abort keeps the caller's reason even if
+  cleanup fails; report the cleanup failure in a warning.
 - No writer may remain before recovery. The caller waits for writers to finish and stops the startup if any survive.
 
 ## src/git/git.ts
