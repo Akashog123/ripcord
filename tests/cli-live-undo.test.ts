@@ -10,7 +10,7 @@ import { loadTarget } from '../src/target/target.js';
 import { baselineOf } from '../src/rehearse/baseline.js';
 import { runSuite } from '../src/rehearse/suite.js';
 import { runChecks } from '../src/rehearse/checks.js';
-import { removedTests } from '../src/rehearse/witness.js';
+import { removedTests, unwrappedBaseline } from '../src/rehearse/witness.js';
 import { makeCard, emptyNight } from './fixtures/report-night.js';
 import { file, record } from './fixtures/results.js';
 import { terminal } from './fixtures/cli-world.js';
@@ -24,7 +24,7 @@ vi.mock('../src/target/target.js', async original => ({ ...await original<typeof
 vi.mock('../src/durable/instance-lock.js', async original => ({ ...await original<typeof import('../src/durable/instance-lock.js')>(), acquireInstanceLock: () => ({ assertHeld() {}, [Symbol.dispose]() {} }) }));
 vi.mock('../src/rehearse/suite.js', () => ({ runSuite: vi.fn() }));
 vi.mock('../src/rehearse/checks.js', async original => ({ ...await original<typeof import('../src/rehearse/checks.js')>(), runChecks: vi.fn() }));
-vi.mock('../src/rehearse/witness.js', () => ({ removedTests: vi.fn() }));
+vi.mock('../src/rehearse/witness.js', () => ({ removedTests: vi.fn(), unwrappedBaseline: vi.fn() }));
 vi.mock('../src/github/github.js', () => ({ createGitHub: vi.fn(() => ({})) }));
 vi.mock('../src/sonar/client.js', () => ({ createSonarClient: vi.fn(() => ({})) }));
 afterEach(() => vi.resetAllMocks());
@@ -43,6 +43,7 @@ function setup() {
     ? { files: [file([record('96 errors')])] } : { files: baseline.files }));
   vi.mocked(runChecks).mockResolvedValue([]);
   vi.mocked(removedTests).mockResolvedValue([]);
+  vi.mocked(unwrappedBaseline).mockImplementation(({ baseline }) => Promise.resolve(baseline));
   vi.mocked(undoCard).mockImplementation((card, _base, _branch, _yes, services) => services.checkMerge(card, 'c'.repeat(40)));
   const io = terminal();
   const run = () => undoStored(locations('.', {}), {}, card.name, true, io.output);
@@ -54,6 +55,18 @@ it('accepts the same stored recount on a moved-main merge, but not an unrelated 
   await expect(run()).resolves.toBeUndefined();
   card.recounted = [];
   await expect(run()).rejects.toThrow('97 errors');
+});
+it('compares moved-main tests with suite aliases and still refuses a skipped test', async () => {
+  const { run, card } = setup();
+  card.recounted = [];
+  vi.mocked(unwrappedBaseline).mockImplementation(({ baseline }) => Promise.resolve({ ...baseline,
+    files: baseline.files.map(file => ({ ...file, tests: file.tests.map(test => ({ ...test, name: '96 errors', path: '96 errors' })) })) }));
+  await expect(run()).resolves.toBeUndefined();
+  expect(vi.mocked(removedTests).mock.lastCall?.[0].baseline.files[0]?.tests[0]?.name).toBe('96 errors');
+  vi.mocked(runSuite).mockImplementation(options => Promise.resolve({ files: [file([
+    options.baseline ? record('96 errors', 'skip') : record('97 errors'),
+  ])] }));
+  await expect(run()).rejects.toThrow('96 errors');
 });
 it.each([false, true])('warns about a retained merge folder without replacing the check result: failure=%s', async failed => {
   const { run, close, io } = setup();

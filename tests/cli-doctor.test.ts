@@ -35,6 +35,7 @@ it('checks tools and a tiny Tirion sign-in probe without changing sleep settings
     expect(io.lines.every(line => line.length < 90)).toBe(true);
     expect(io.lines).toContain('  ok       Node 22.18.0');
     expect(io.lines).toContain('  ok       Tirion 1.2.3');
+    expect(io.lines.filter(line => line.includes('Tirion sign-in'))).toEqual(['  ok       Tirion sign-in']);
     expect(io.lines.join('\n')).toContain('sleeps after 30 min on mains power');
     expect(io.lines.join('\n')).toContain('powercfg /change standby-timeout-ac 0');
     expect(io.lines.at(-1)).toBe('Ready for npx ripcord start.');

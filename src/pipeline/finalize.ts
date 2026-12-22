@@ -2,6 +2,7 @@ import { Unavailable, type Shift, type WorkItem } from '../durable/index.js';
 import { fallbackClosure, finishPull, PullChanged, recordClosure } from './change.js';
 import { emptyFacts, evidenceName, factsFor, json, payload } from './state.js';
 import { branchName } from './names.js';
+import { closureEvent } from './closure-event.js';
 import type { OutcomeDecision } from './outcome.js';
 import type { ItemFacts, Tools } from './tools.js';
 
@@ -9,7 +10,10 @@ export async function guardClosure(tools: Tools, item: WorkItem, operation: () =
   try { await operation(); }
   catch (error) {
     const warning = tools.redact(`The pull request for ${item.name} may still be open. Closing failed: ${error instanceof Error ? error.message : String(error)}.`);
-    tools.durable.ledger.closeItem(item.key, 'not_checked', warning);
+    const change = /^c-[a-f\d]{10}$/u.test(item.name) ? payload(item).change : undefined;
+    const decision = { outcome: 'not_checked' as const, sentence: warning, blockedBy: [] };
+    tools.durable.ledger.closeItem(item.key, decision.outcome, warning, change
+      ? closureEvent(change, decision, tools.durable.ledger.requireShift(item.shift).mode === 'drill') : undefined);
     tools.durable.ledger.appendEvent({ shift: item.shift, item: item.key, kind: 'closure-failed', level: 'WARN', message: warning });
   }
 }
@@ -52,7 +56,7 @@ export async function closeAtEnd(context: { tools: Tools; item: WorkItem; shift:
     closePullRequest: (...args: Parameters<Tools['github']['closePullRequest']>) => window.attempt(() => tools.github.closePullRequest(...args)),
   };
   let final = decision;
-  try { await finishPull({ ...context, tools: { ...tools, github } }, decision, facts); }
+  try { final = await finishPull({ ...context, tools: { ...tools, github } }, decision, facts); }
   catch (error) {
     if (error instanceof PullChanged) { await fallbackClosure(context, facts, decision, error); return; }
     const pull = facts.pull;

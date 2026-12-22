@@ -37,7 +37,7 @@ async function closingFailure(stage: string, all: boolean): Promise<void> {
     world.tools.github.closePullRequest = async number => {
       const pull = (await world.tools.github.openPullRequests()).find(pull => pull.number === number);
       if (all || pull?.headRefName === branchName(world.changes[0]?.commit ?? '')) { failures++; throw new Error('gh HTTP 401'); }
-      await original(number);
+      return original(number);
     };
     if (stage === 'middle') {
       const prove = world.steps.proveSteps;

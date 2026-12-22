@@ -7,7 +7,7 @@ import { createRedactor } from '../redact.js';
 import { compare, measureBaseline, recountedBaseline } from '../rehearse/baseline.js';
 import { compareChecks, runChecks } from '../rehearse/checks.js';
 import { runSuite } from '../rehearse/suite.js';
-import { removedTests } from '../rehearse/witness.js';
+import { removedTests, unwrappedBaseline } from '../rehearse/witness.js';
 import { createSonarClient } from '../sonar/client.js';
 import { resolveSonarHost } from '../sonar/host.js';
 import { loadTarget } from '../target/target.js';
@@ -68,10 +68,12 @@ async function servicesFor(paths: Locations, env: NodeJS.ProcessEnv, shift: stri
         await folder.git.run(['-c', 'user.name=Ripcord', '-c', 'user.email=ripcord@localhost', 'merge', '--no-commit', '--no-ff', card.final]);
         const packageChanges = await folder.git.run(['diff', '--cached', '--name-only', main, '--', 'package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc']);
         if (packageChanges.trim()) throw new Error('The rollback changes installed packages');
-        const removed = await removedTests({ hub, base: data.base, final: card.final, change: data.change, baseline });
         const suite = await runSuite({ folder, target, baseline });
+        const compared = await unwrappedBaseline({ hub, base: data.base, final: card.final, change: data.change, suite,
+          baseline: recountedBaseline(suite, baseline, card.recounted ?? []) });
+        const removed = await removedTests({ hub, base: data.base, final: card.final, change: data.change, baseline: compared });
         const checks = await runChecks({ folder, target, nodeModules: prepared.nodeModules, baselineChecks: baseline.checks });
-        const comparison = compare(suite, recountedBaseline(suite, baseline, card.recounted ?? []), removed);
+        const comparison = compare(suite, compared, removed);
         if (comparison.unclear?.length) throw new Error(comparison.unclear.slice(0, 3).join('; '));
         const names = [...comparison.differences.map(entry => `${entry.file}: ${entry.test?.name ?? entry.kind}`),
           ...compareChecks(baseline.checks, checks).map(entry => entry.name)];

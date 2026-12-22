@@ -284,11 +284,13 @@ export class GitHub {
     return this.confirmMerge(options.number, options.head);
   }
 
-  async closePullRequest(number: number, comment?: string): Promise<void> {
-    await withRetry(async () => {
+  async closePullRequest(number: number, comment?: string): Promise<'CLOSED' | 'MERGED'> {
+    return withRetry(async () => {
       // An answer can get lost after GitHub closed the request, so each try reads the state again.
-      if ((await this.view(number, false)).state !== 'OPEN') return;
+      const state = (await this.view(number, false)).state;
+      if (state !== 'OPEN') return state;
       await this.gh(['pr', 'close', requestNumber(number), ...(comment === undefined ? [] : ['--comment', this.redact(comment)])], false);
+      return 'CLOSED' as const;
     }, this.options);
   }
 }

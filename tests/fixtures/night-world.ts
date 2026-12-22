@@ -107,7 +107,7 @@ export async function nightWorld(root: string, options: WorldOptions = {}) {
         const pull = { ...original, number, headRefOid: input.head, headRefName: input.branch, baseRefName: input.base, isDraft: input.draft };
         await writeFile(pullsFile, JSON.stringify([...saved.filter(pull => pull.number !== number), pull])); return pull;
       }), openPullRequests: () => exclusivePull(async () => (await pulls()).filter(pull => pull !== null)),
-      closePullRequest: number => exclusivePull(async () => { await writeFile(pullsFile, JSON.stringify((await pulls()).filter(pull => pull?.number !== number))); }) },
+      closePullRequest: number => exclusivePull(async () => { await writeFile(pullsFile, JSON.stringify((await pulls()).filter(pull => pull?.number !== number))); return 'CLOSED' as const; }) },
     sonar: { assertProject: () => Promise.resolve(), waitForPullRequest: () => Promise.resolve(),
       gate: () => Promise.resolve({ status: options.canary ?? 'ERROR', conditions: [], newLines: 7 }), issues: () => Promise.resolve([]) },
   };

@@ -72,7 +72,14 @@ export function omittedTestRows(candidate: string, data: PreservationOrigins): S
     .flatMap(test => Array.from({ length: test.endLine - test.line + 1 }, (_, index) => test.line + index)));
 }
 
+function restoredCopy(old: BlameLine, row: BlameLine, depths?: { parent: FileRow[]; candidate: FileRow[] }): boolean {
+  return old.text.trim().replace(/,$/u, '').trimEnd() === row.text.trim().replace(/,$/u, '').trimEnd()
+    && (!depths || (depths.candidate[row.line - 1]?.depth ?? 0) <= (depths.parent[old.line - 1]?.depth ?? 0));
+}
+
 export function restoredLaterRows(data: PreservationOrigins, removed: BlameLine[], omitted: ReadonlySet<number>, onlyOwn = false): Map<number, number> {
+  const depths = onlyOwn ? { parent: fileRows(data.parent.map(row => row.text).join('\n')),
+    candidate: fileRows(data.today.map(row => row.text).join('\n')) } : undefined;
   const parent = new Map(data.parent.map(row => [origin(row), row.line]));
   const original = new Set([...parent.keys(), ...data.changed.map(origin)]);
   const today = data.today.filter(row => row.text.trim() && !omitted.has(row.line));
@@ -82,7 +89,7 @@ export function restoredLaterRows(data: PreservationOrigins, removed: BlameLine[
     if (onlyOwn ? !data.own.has(origin(row)) : original.has(origin(row))) continue;
     const [lower, upper] = bounds[index] ?? [0, Infinity];
     const previous = removed.find(old => old.line > lower && old.line < upper && !restored.has(old.line)
-      && old.text.trim().replace(/,$/u, '').trimEnd() === row.text.trim().replace(/,$/u, '').trimEnd());
+      && restoredCopy(old, row, depths));
     if (previous) restored.set(previous.line, row.line);
   }
   return restored;
@@ -91,6 +98,8 @@ export function restoredLaterRows(data: PreservationOrigins, removed: BlameLine[
 function prepare(parent: string, candidate: string, data: PreservationOrigins): MatchData {
   const parentRows = fileRows(parent);
   const todayRows = fileRows(data.today.map(row => row.text).join('\n'));
+  const changedRows = fileRows(data.changed.map(row => row.text).join('\n'));
+  const changedDepths = new Map(data.changed.map(row => [origin(row), changedRows[row.line - 1]?.depth]));
   const origins = new Map(data.parent.map(row => [origin(row), row]));
   const omitted = omittedTestRows(candidate, data);
   const today = data.today.filter(row => row.text.trim()).map(row => {
@@ -99,7 +108,7 @@ function prepare(parent: string, candidate: string, data: PreservationOrigins): 
     const old = previous && parentRows[previous.line - 1];
     return { ...shape, text: row.text.trim(), line: row.line, depth: Math.max(shape?.depth ?? 0, old?.depth ?? 0),
       code: shape?.code ?? false, closing: false, parentText: old?.text,
-      shift: Math.max(0, (shape?.depth ?? 0) - (old?.depth ?? 0)),
+      shift: Math.max(0, (shape?.depth ?? 0) - (changedDepths.get(origin(row)) ?? old?.depth ?? 0)),
       parent: omitted.has(row.line) ? undefined : previous?.line, optional: omitted.has(row.line) || data.own.has(origin(row)) };
   });
   const retained = new Set(data.changed.map(origin));

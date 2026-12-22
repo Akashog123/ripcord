@@ -42,6 +42,16 @@ function present(test: Declaration, inventory: ReturnType<typeof declarations>):
   return inventory.keys.has(declarationKey(test)) || inventory.names.has(test.name);
 }
 
+type Span = ReturnType<typeof testSpans>[number];
+
+function inside(line: number, tests: Span[]): boolean {
+  return tests.some(test => line >= test.line && line <= test.endLine);
+}
+
+function laterRemoved(tests: Span[], changed: ReturnType<typeof declarations>, today: ReturnType<typeof declarations>): Span[] {
+  return tests.filter(test => present(test, changed) && !present(test, today));
+}
+
 function requirements(patch: string, data: PreservationOrigins): Requirement[] {
   const live = new Set(data.today.map(origin));
   const retained = new Set(data.changed.map(origin));
@@ -54,22 +64,23 @@ function requirements(patch: string, data: PreservationOrigins): Requirement[] {
     const row = changed.get(line);
     return !!row && live.has(origin(row));
   };
-  const needed = (row: BlameLine): boolean => {
-    const inside = tests.findLast(test => row.line >= test.line && row.line <= test.endLine);
-    return !inside || !present(inside, afterChange) || present(inside, today);
-  };
-  return editHunks(patch).map(hunk => {
+  const excused = laterRemoved(tests, afterChange, today);
+  const deleted = tests.filter(test => !present(test, afterChange));
+  return editHunks(patch).flatMap(hunk => {
     const rows = hunk.before.flatMap((text, index) => {
       const row = parent.get(hunk.old + index);
       return meaningful(text) && row && !retained.has(origin(row)) ? [row] : [];
     });
-    if (!hunk.after.length) {
-      const required = rows.filter(needed);
-      return { rows: required, minimum: required.length, exempt: rows.filter(row => !needed(row)).map(row => row.line) };
-    }
+    const exempt = rows.filter(row => inside(row.line, excused)).map(row => row.line);
+    const needed = rows.filter(row => !inside(row.line, excused));
+    if (!hunk.after.length) return [{ rows: needed, minimum: needed.length, exempt }];
+    const hasTest = declaredTests(hunk.after.join('\n')).some(test => !test.suite);
+    const mandatory = hasTest ? [] : needed.filter(row => inside(row.line, deleted));
+    const quota = needed.filter(row => !mandatory.includes(row));
     const remaining = hunk.after.filter((_, index) => survives(hunk.next + index)).length;
-    const minimum = Math.ceil(rows.length * remaining / hunk.after.length);
-    return { rows, minimum, exempt: minimum ? [] : rows.map(row => row.line) };
+    const minimum = Math.ceil(quota.length * remaining / hunk.after.length);
+    return [{ rows: mandatory, minimum: mandatory.length, exempt: [] },
+      { rows: quota, minimum, exempt: [...exempt, ...(minimum ? [] : quota.map(row => row.line))] }];
   });
 }
 
@@ -135,8 +146,10 @@ export function fileRuleProblems(file: string, patch: string, candidate: string,
   const changed = declarations(data.changed.map(row => row.text).join('\n'));
   const next = declarations(candidate);
   const exempt = new Set(required.flatMap(hunk => hunk.exempt));
-  const missing = testSpans(data.parent.map(row => row.text).join('\n'))
-    .filter(test => !exempt.has(test.line) && (present(test, today) || !changed.keys.has(declarationKey(test))) && !present(test, next))
+  const tests = testSpans(data.parent.map(row => row.text).join('\n'));
+  const excused = laterRemoved(tests, changed, today);
+  const missing = tests
+    .filter(test => !exempt.has(test.line) && !inside(test.line, excused) && !present(test, next))
     .map(test => `${file}: test "${test.name}" existed before this change and may not disappear.`);
   return [...completeness(file, candidate, data, required), ...missing];
 }

@@ -5,7 +5,7 @@ import { testKey } from '../../src/rehearse/events.js';
 import { blame } from '../../src/rehearse/git-data.js';
 import { checkTests } from '../../src/rehearse/own-tests.js';
 import { undoTests } from '../../src/rehearse/undo-tests.js';
-import { removedTests } from '../../src/rehearse/witness.js';
+import { removedTests, unwrappedBaseline } from '../../src/rehearse/witness.js';
 import { oldTest, ownTest, source, target, withChange, withRepo } from './repo.js';
 import { file, record } from './results.js';
 
@@ -43,8 +43,13 @@ export async function unwrappedOlderTest(): Promise<void> {
     const suite = { files: [file([older])] };
     const baseline = baselineOf(suite, suite);
     const removed = await removedTests({ hub: repo.hub, base, final, change, baseline });
-    assert.deepEqual(removed, [`test/a.mjs:${testKey(older)}`]);
-    assert.deepEqual(compare({ files: [file([record('old')])] }, baseline, removed).differences, []);
+    assert.deepEqual(removed, []);
+    const unwrapped = { files: [file([record('old')])] };
+    const compared = await unwrappedBaseline({ hub: repo.hub, base, final, change, baseline, suite: unwrapped });
+    assert.deepEqual(compare(unwrapped, compared, removed).differences, []);
+    const skipped = { files: [file([record('old', 'skip')])] };
+    const skippedBaseline = await unwrappedBaseline({ hub: repo.hub, base, final, change, baseline, suite: skipped });
+    assert.deepEqual(compare(skipped, skippedBaseline, removed).differences.map(entry => entry.kind), ['skip']);
     const missing = await repo.commit('drop inner older test', { 'test/a.mjs': oldTest.split('\n').slice(0, 2).join('\n') + '\n' });
     assert.ok((await checkTests({ hub: repo.hub, base, after: missing, change })).problems.length > 0);
     assert.deepEqual(await removedTests({ hub: repo.hub, base, final: missing, change, baseline }), []);

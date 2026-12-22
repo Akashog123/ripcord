@@ -92,14 +92,62 @@ function removedOwnSuites(candidate: string, data: PreservationOrigins): Declara
   });
 }
 
-function unwrappedTest(test: Declaration, suites: Declaration[], titles: ReadonlySet<string>): boolean {
-  return titles.has(test.name) && suites.some(suite => test.parents[suite.parents.length] === suite.name
-    && suite.parents.every((name, index) => test.parents[index] === name));
+interface RemovedOptions { hub: Hub; base: string; final: string; change: Change; baseline: Baseline }
+
+async function preservationData(options: RemovedOptions, original: string, file: string): Promise<PreservationOrigins> {
+  const parent = await blame(options.hub, options.change.parent, original);
+  const changed = await blame(options.hub, options.change.commit, original);
+  const today = await blame(options.hub, options.base, file);
+  return { parent, changed, today, own: introduced(parent, changed) };
 }
 
-export async function removedTests(options: {
-  hub: Hub; base: string; final: string; change: Change; baseline: Baseline;
-}): Promise<string[]> {
+function unwrappedParents(test: TestRecord, suites: Declaration[]): string[] {
+  return test.parents.filter((name, index) => !suites.some(suite => suite.parents.length === index && suite.name === name
+    && suite.parents.every((parent, at) => test.parents[at] === parent)));
+}
+
+export async function unwrappedBaseline(options: RemovedOptions & { suite: SuiteResult }): Promise<Baseline> {
+  const aliases = new Map<string, TestRecord>();
+  const files = [...options.baseline.files];
+  const names = await followFiles(options.hub, options.change.commit, options.base, options.change.files.tests);
+  for (const [original, current] of names) {
+    const file = current ?? original;
+    const index = files.findIndex(entry => entry.file === file);
+    const before = files[index];
+    const after = options.suite.files.find(entry => entry.file === file);
+    if (!before || !after) continue;
+    const candidate = await readVersion(options.hub, options.final, file) ?? '';
+    const suites = removedOwnSuites(candidate, await preservationData(options, original, file));
+    const known = new Set(before.tests.map(testKey));
+    const present = new Set(after.tests.map(testKey));
+    const available = after.tests.filter(test => !known.has(testKey(test)));
+    const tests = before.tests.map(test => {
+      if (present.has(testKey(test))) return test;
+      const parents = unwrappedParents(test, suites);
+      if (parents.length === test.parents.length) return test;
+      const at = available.findIndex(next => next.name === test.name && JSON.stringify(next.parents) === JSON.stringify(parents));
+      const next = available[at];
+      if (!next) return test;
+      available.splice(at, 1);
+      const renamed = { ...test, parents: next.parents, path: next.path, occurrence: next.occurrence };
+      aliases.set(`${file}:${testKey(test)}`, renamed);
+      return renamed;
+    });
+    files[index] = { ...before, tests };
+  }
+  const knownRed = options.baseline.knownRed.map(entry => {
+    const test = aliases.get(`${entry.file}:${entry.key}`);
+    return test ? { ...entry, key: testKey(test), test } : entry;
+  });
+  return { ...options.baseline, files, knownRed };
+}
+
+function below(test: TestRecord, parent: TestRecord): boolean {
+  const path = [...parent.parents, parent.name];
+  return path.every((name, index) => test.parents[index] === name);
+}
+
+export async function removedTests(options: RemovedOptions): Promise<string[]> {
   const removed: string[] = [];
   const names = await followFiles(options.hub, options.change.commit, options.base, options.change.files.tests);
   for (const [original, current] of names) {
@@ -108,22 +156,19 @@ export async function removedTests(options: {
     if (after === null) { removed.push(file); continue; }
     const declarations = declaredTests(after);
     const next = new Set(declarations.map(declarationKey));
-    const titles = new Set(declarations.filter(test => !test.suite).map(test => test.name));
     const before = declarationIndex(await readVersion(options.hub, options.base, file) ?? '');
-    const parent = await blame(options.hub, options.change.parent, original);
-    const changed = await blame(options.hub, options.change.commit, original);
-    const own = introduced(parent, changed);
-    const today = await blame(options.hub, options.base, file);
-    const data = { parent, changed, today, own };
+    const data = await preservationData(options, original, file);
     const omitted = omittedTestRows(after, data);
-    const suites = removedOwnSuites(after, data);
-    const allowed = new Set(today.filter(row => omitted.has(row.line) || own.has(origin(row))).map(row => row.line));
-    for (const test of options.baseline.files.find(entry => entry.file === file)?.tests ?? []) {
+    const allowed = new Set(data.today.filter(row => omitted.has(row.line) || data.own.has(origin(row))).map(row => row.line));
+    const tests = options.baseline.files.find(entry => entry.file === file)?.tests ?? [];
+    const missing: TestRecord[] = [];
+    for (const test of tests) {
       const declaration = matchingDeclaration(before, test);
       const present = declaration && next.has(declarationKey(declaration));
-      if (!present && (allowed.has(test.line ?? -1) || (declaration && unwrappedTest(declaration, suites, titles)))) {
-        removed.push(`${file}:${testKey(test)}`);
-      }
+      if (!present && allowed.has(test.line ?? -1)) missing.push(test);
+    }
+    for (const test of tests) {
+      if (missing.some(parent => parent === test || below(test, parent))) removed.push(`${file}:${testKey(test)}`);
     }
   }
   return removed;
@@ -167,7 +212,6 @@ export async function runWitness(options: WitnessOptions): Promise<Witness & { s
   if (divergent.length) throw new Verdict({ reason: 'Candidate and final differ outside the change test files', files: divergent });
   const checked = await checkTests({ hub, base, after: final, change, baseline });
   if (checked.problems.length) throw new Verdict({ reason: 'Test edits are not allowed', problems: checked.problems });
-  const removed = await removedTests(options);
   const todaysTests = await hub.compose({ base: final, take: [{ from: base, paths: testFiles }],
     message: 'Ripcord witness A', author: { name: 'Ripcord', email: 'ripcord@localhost' } });
   const bSuite = await measure(final, options);
@@ -180,7 +224,9 @@ export async function runWitness(options: WitnessOptions): Promise<Witness & { s
   const aSuite = { files: [...(full ? [] : bSuite.files.filter(file => !different.includes(file.file))), ...partialA.files]
     .sort((a, b) => a.file.localeCompare(b.file)) };
   let a = compare(aSuite, baseline, [], 'a');
-  const bBaseline = recountedBaseline(bSuite, baseline, checked.recounted ?? []);
+  const bBaseline = await unwrappedBaseline({ ...options, suite: bSuite,
+    baseline: recountedBaseline(bSuite, baseline, checked.recounted ?? []) });
+  const removed = await removedTests({ ...options, baseline: bBaseline });
   let b = compare(bSuite, bBaseline, removed);
   if (b.differences.length) {
     const folder = await hub.folder(final, { root: options.root, label: 'confirm' });

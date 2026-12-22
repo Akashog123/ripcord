@@ -4,7 +4,7 @@ import type { RankInput } from '../crew/types.js';
 import { undoChange } from './change.js';
 import { initialSurvey } from './epochs.js';
 import { baselineLine, summary, surveyLine } from './log.js';
-import { outcomeLine } from './texts.js';
+import { closureEvent } from './closure-event.js';
 import { meteredTools } from './meter.js';
 import { contextFor, crashReason, evidenceName, factsFor, json, payload, reasonOf, throwIfBudgetExceeded, value } from './state.js';
 import type { Steps } from './steps.js';
@@ -64,8 +64,7 @@ export async function survey(tools: Tools, shift: Shift, epoch = 'survey', signa
           payload: json({ change, base, baseline }) });
         if (change.packages && added.closed === null) {
           const decision = { outcome: 'not_checked' as const, sentence: 'Not checked: this undo changes installed packages.', blockedBy: [] };
-          tools.durable.ledger.closeItem(added.key, decision.outcome, decision.sentence, { level: 'INFO',
-            data: { word: 'SKIPPED' }, message: outcomeLine(change, decision, shift.mode === 'drill') });
+          tools.durable.ledger.closeItem(added.key, decision.outcome, decision.sentence, closureEvent(change, decision, shift.mode === 'drill'));
         }
       }
       const result = json({ base, baseline, ...listed });
@@ -140,7 +139,9 @@ async function probeItem(tools: Tools, item: WorkItem, steps: Steps, signal?: Ab
     const message = tools.redact(error instanceof Error ? error.message : String(error));
     const attempts = await tools.durable.journal.list({ taskId: item.key });
     if (!attempts.some(row => /^(?:write|prove)-\d+$/u.test(row.epochId))) {
-      tools.durable.ledger.closeItem(item.key, 'not_checked', `Not checked: ${message}.`);
+      const decision = { outcome: 'not_checked' as const, sentence: `Not checked: ${message}.`, blockedBy: [] };
+      tools.durable.ledger.closeItem(item.key, decision.outcome, decision.sentence,
+        closureEvent(payload(item).change, decision, tools.durable.ledger.requireShift(item.shift).mode === 'drill'));
     }
     return message;
   }

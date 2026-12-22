@@ -98,7 +98,6 @@ export async function doctor(cwd: string, env: NodeJS.ProcessEnv, terminal: Term
     const result = await services.probe(config);
     if (result.level === 'problem') throw new Error(result.message);
     if (result.level === 'note') { notes++; doctorLine(terminal, 'note', result.message); return false; }
-    else return result.message;
   });
   for (const model of [config.omegaModel, config.omegaInspectorModel]) {
     await check(`Model ${model.slice(model.indexOf(':') + 1)} (at most 16 output tokens)`, 'check OMEGA_MODEL, OMEGA_INSPECTOR_MODEL, OMEGA_BASE_URL and the model key.',

@@ -76,6 +76,14 @@ async function restoredRecounts(hub: Hub, change: Change, file: string, original
   return recountEdits(file, patch, owned).filter(line => expected.some(row => row.old === line.old && row.new === line.new));
 }
 
+function correctedOwners(remaining: BlameLine[], before: BlameLine[], corrected: BlameLine[]): BlameLine[] {
+  const owners = new Map(before.map((row, index) => [origin(row), corrected[index] ?? row]));
+  return remaining.map(row => {
+    const owner = owners.get(origin(row));
+    return owner ? { ...row, commit: owner.commit, original: owner.original } : row;
+  });
+}
+
 export async function checkTests({ hub, base, after, change }: PlanOptions & { after: string; baseline?: Baseline }): Promise<{
   problems: string[]; added: TraceLine[]; recounted?: Recounted[];
 }> {
@@ -114,7 +122,7 @@ export async function checkTests({ hub, base, after, change }: PlanOptions & { a
     const candidate = normalized.join('\n');
     reviewed = true;
     if (!removableNewFile(parentVersion, changed, today, candidate, data)) {
-      const remaining = await blame(hub, after, file);
+      const remaining = correctedOwners(await blame(hub, after, file), lines, data.today);
       problems.push(...preservationProblems(file, parent, candidate, data), ...fileRuleProblems(file, ownPatch, candidate, { ...data, remaining }));
     }
     const restored = await restoredRecounts(hub, change, file, original, patch, lines, own);

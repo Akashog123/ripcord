@@ -11,11 +11,11 @@ import { refusalDescription, sameRefusal } from './refusals.js';
 import { decideOutcome, type OutcomeDecision } from './outcome.js';
 import * as defaults from './steps.js';
 import type { Steps } from './steps.js';
-import { applyAttemptStatus, contextFor, evidenceName, factsFor, json, payload, reasonOf, recordedAttempts, throwIfBudgetExceeded } from './state.js';
-import { changeLabel, outcomeLine, pullRequestTitle, stepLine } from './texts.js';
+import { applyAttemptStatus, contextFor, evidenceName, factsFor, json, payload, reasonOf, recordedAttempts, throwIfBudgetExceeded, value } from './state.js';
+import { changeLabel, pullRequestTitle, stepLine } from './texts.js';
 import { branchName, closingEpoch, keptName } from './names.js';
 import { waitingForCanary } from './canary-retry.js';
-import { outcomeWord } from './log.js';
+import { closureEvent } from './closure-event.js';
 import { closeFolders } from './step-support.js';
 import { suiteFailure } from './step-text.js';
 import type { ItemFacts, PipelineContext, Tools } from './tools.js';
@@ -113,14 +113,25 @@ async function rememberLesson(context: ItemContext, facts: ItemFacts): Promise<v
   await context.tools.lessons.remember({ key: context.item.key, files: (await currentFiles({ ...context, base: payload(context.item).base })).source,
     text: `Refused: ${reason}${stop} What worked: ${worked}` });
 }
+function recordedClosure(item: WorkItem, decision: OutcomeDecision): OutcomeDecision {
+  const outcome = item.outcome;
+  switch (outcome) {
+    case 'ready': case 'unwitnessed': case 'tangled': case 'brings_back': case 'gave_up': case 'not_checked':
+      return { ...decision, outcome, sentence: item.reason ?? decision.sentence };
+    default: throw new Error('Closed change has no recognized outcome');
+  }
+}
 export async function closeChange(context: ItemContext, facts: ItemFacts, decision = decideOutcome(facts), signal?: AbortSignal): Promise<ChangeResult> {
   const { tools, item } = context;
+  const recorded = tools.durable.ledger.requireItem(item.key);
+  if (recorded.closed !== null) return { status: 'closed', facts, decision: recordedClosure(recorded, decision) };
+  let final = decision;
   try {
-  if (decision.outcome === 'ready') await finishPull(context, decision, facts);
+  if (decision.outcome === 'ready') final = await finishPull(context, decision, facts);
   const saved = await tools.durable.runSteps({ item: item.key, epoch: closingEpoch(decision.outcome), ...(signal ? { signal } : {}), steps: [
     { id: 'pull', run: async () => {
-      if (decision.outcome !== 'ready') await closingPull(context, decision, facts);
-      return null;
+      if (decision.outcome !== 'ready') final = await closingPull(context, decision, facts);
+      return json(final);
     } }, { id: 'facts', run: async () => {
     try { await rememberLesson(context, facts); }
     catch (error) { tools.durable.ledger.appendEvent({ shift: item.shift, item: item.key, kind: 'lesson-save-failed', level: 'WARN',
@@ -130,11 +141,12 @@ export async function closeChange(context: ItemContext, facts: ItemFacts, decisi
   throwIfBudgetExceeded(saved);
   if (saved.status === 'unavailable') throw new Unavailable(saved.evidence, saved.retryAfterMs);
   if (saved.status !== 'succeeded') throw new Error(`Could not save the change's final evidence: ${saved.status}: ${reasonOf(saved.evidence)}`);
-  return recordClosure(context, facts, decision);
+  if (saved.results.pull) final = value<OutcomeDecision>(saved.results.pull);
+  return recordClosure(context, facts, final);
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof Unavailable && !isPullChangedReason(error.message)) return postpone(context, error.message, error.retryAfterMs);
-    return fallbackClosure(context, facts, decision, error instanceof Unavailable ? new PullChanged(error.message) : error);
+    return fallbackClosure(context, facts, final, error instanceof Unavailable ? new PullChanged(error.message) : error);
   }
 }
 export async function fallbackClosure(context: ItemContext, facts: ItemFacts, decision: OutcomeDecision, error: unknown): Promise<ChangeResult> {
@@ -154,10 +166,8 @@ export async function fallbackClosure(context: ItemContext, facts: ItemFacts, de
 }
 export function recordClosure(context: ItemContext, facts: ItemFacts, decision: OutcomeDecision): ChangeResult {
   const { tools, item } = context;
-  tools.durable.ledger.closeItem(item.key, decision.outcome, decision.sentence, { level: 'INFO',
-    data: { word: outcomeWord(decision.outcome) },
-    message: outcomeLine(context.change, decision, context.shift.mode === 'drill')
-      + (decision.outcome === 'ready' && facts.pull ? ' ' + facts.pull.url : '') });
+  tools.durable.ledger.closeItem(item.key, decision.outcome, decision.sentence,
+    closureEvent(context.change, decision, context.shift.mode === 'drill', facts.pull?.url));
   return { status: 'closed', facts, decision };
 }
 
@@ -183,28 +193,39 @@ async function confirmReadyPull(context: ItemContext, facts: ItemFacts): Promise
     throw new Unavailable(tools.redact(error instanceof Error ? error.message : String(error)));
   }
 }
-async function closingPull(context: ItemContext, decision: OutcomeDecision, facts: ItemFacts): Promise<void> {
-  try { await finishPull(context, decision, facts); }
+async function closingPull(context: ItemContext, decision: OutcomeDecision, facts: ItemFacts): Promise<OutcomeDecision> {
+  try { return await finishPull(context, decision, facts); }
   catch (error) {
     if (error instanceof PullChanged) throw new Unavailable(error.message);
     throw error;
   }
 }
-async function checkClosedPull(tools: Tools, number: number): Promise<void> {
+async function checkClosedPull(tools: Tools, number: number, keepDraft = true): Promise<boolean> {
   const pull = await tools.github.pullRequest?.(number);
+  if (!keepDraft) return pull?.state === 'MERGED';
   if (pull?.state === 'MERGED') throw new PullChanged(`Not checked: a person merged pull request #${String(number)} during the night.`);
   if (pull?.state === 'CLOSED') throw new PullChanged(`Not checked: a person closed pull request #${String(number)} during the night.`);
+  return false;
 }
 async function closingRequest(context: ItemContext, keepDraft: boolean, facts?: ItemFacts) {
   const { tools, change } = context;
   const pulls = await tools.github.openPullRequests();
   const stored = facts?.pull;
-  if (keepDraft && stored && !pulls.some(pull => pull.number === stored.number)) await checkClosedPull(tools, stored.number);
-  return pulls.find(pull => pull.headRefName === branchName(change.commit)
+  const merged = stored && !pulls.some(pull => pull.number === stored.number)
+    && await checkClosedPull(tools, stored.number, keepDraft) ? stored.number : null;
+  const pull = pulls.find(pull => pull.headRefName === branchName(change.commit)
     && pull.baseRefName === tools.target.baseBranch && !pull.isCrossRepository);
+  return { pull, merged };
 }
-export async function finishPull(context: ItemContext, decision: OutcomeDecision, facts?: ItemFacts): Promise<void> {
-  if (decision.outcome === 'ready') return confirmReadyPull(context, facts ?? await factsFor(context, 'unknown'));
+function personMerged(decision: OutcomeDecision, number: number): OutcomeDecision {
+  const note = `A person merged pull request #${String(number)} during the night.`;
+  return { ...decision, sentence: decision.sentence.endsWith(note) ? decision.sentence : `${decision.sentence} ${note}` };
+}
+export async function finishPull(context: ItemContext, decision: OutcomeDecision, facts?: ItemFacts): Promise<OutcomeDecision> {
+  if (decision.outcome === 'ready') {
+    await confirmReadyPull(context, facts ?? await factsFor(context, 'unknown'));
+    return decision;
+  }
   const { tools, change } = context;
   const finals: string[] = facts?.final ? [facts.final] : [];
   const attempts = [...recordedAttempts(await tools.durable.journal.list({ taskId: context.item.key })),
@@ -214,9 +235,10 @@ export async function finishPull(context: ItemContext, decision: OutcomeDecision
     if (commit) finals.push(commit);
   }
   const keepDraft = ['unwitnessed', 'brings_back'].includes(decision.outcome);
-  if (!finals.length && (!keepDraft || !facts?.pull)) return;
-  const pull = await closingRequest(context, keepDraft, facts);
-  if (!pull || !finals.includes(pull.headRefOid)) return;
+  if (!finals.length && !facts?.pull) return decision;
+  const { pull, merged } = await closingRequest(context, keepDraft, facts);
+  if (merged !== null) return personMerged(decision, merged);
+  if (!pull || !finals.includes(pull.headRefOid)) return decision;
   if (keepDraft) {
     if (!pull.isDraft) await tools.github.ensurePullRequest({ branch: pull.headRefName, base: pull.baseRefName,
       head: pull.headRefOid, draft: true, title: pullRequestTitle(change), body: `${decision.sentence}\n\n${pull.body ?? ''}`,
@@ -224,9 +246,10 @@ export async function finishPull(context: ItemContext, decision: OutcomeDecision
         await checkClosedPull(tools, pull.number);
         throw new PullChanged(`Not checked: a person closed pull request #${String(pull.number)} during the night.`);
       } });
-    return;
+    return decision;
   }
-  await tools.github.closePullRequest(pull.number, `Ripcord closed this: ${decision.sentence}`);
+  const state = await tools.github.closePullRequest(pull.number, `Ripcord closed this: ${decision.sentence}`);
+  return state === 'MERGED' ? personMerged(decision, pull.number) : decision;
 }
 async function execute(context: PipelineContext, options: UndoChangeOptions): Promise<ChangeResult> {
   const { tools, item } = context;

@@ -68,7 +68,8 @@ function localGitHub(root: string, hub: Hub): Tools['github'] {
       if (head === input.commit) return;
       await hub.git.run(['push', `--force-with-lease=refs/heads/${input.branch}:${input.expected}`, 'origin', `${input.commit}:refs/heads/${input.branch}`]);
     },
-    ensurePullRequest: input => call('ensure', input), openPullRequests: () => call('open'), closePullRequest: number => call('close', { number }),
+    ensurePullRequest: input => call('ensure', input), openPullRequests: () => call('open'),
+    closePullRequest: async number => { await call('close', { number }); return 'CLOSED'; },
     reopenPullRequest: reopen, reanalyse: reopen,
     mergePullRequest: () => Promise.reject(new Error('DRILL never merges pull requests')),
   };

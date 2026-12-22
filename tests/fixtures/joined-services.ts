@@ -39,7 +39,7 @@ export function joinedServices(tick: (milliseconds: number) => void = () => unde
     },
     reanalyse: (number, head) => github.reopenPullRequest(number, head),
     openPullRequests: () => Promise.resolve([...pulls.values()].filter(pull => !closed.has(pull.number))),
-    closePullRequest: number => { closed.add(number); return Promise.resolve(); },
+    closePullRequest: number => { closed.add(number); return Promise.resolve('CLOSED'); },
     mergePullRequest: () => Promise.reject(new Error('Never merge overnight')),
   };
   const crew: Tools['crew'] = {
