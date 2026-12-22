@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Config } from '../config.js';
 import { priceTableFor } from '../model-prices.js';
@@ -66,7 +66,7 @@ export interface ItemFacts {
 export interface Tools {
   config: Config; target: Target; workspace: Pick<Workspace, 'hub' | 'prepare' | 'sweep'>; hub: Hub;
   durable: Durable; tirion: typeof runTirion;
-  github: Pick<GitHub, 'branchHead' | 'pushBranch' | 'ensurePullRequest' | 'openPullRequests' | 'closePullRequest' | 'mergePullRequest' | 'reopenPullRequest' | 'reanalyse'> & Partial<Pick<GitHub, 'pullRequest' | 'commitMessage'>>;
+  github: Pick<GitHub, 'branchHead' | 'pushBranch' | 'ensurePullRequest' | 'openPullRequests' | 'closePullRequest' | 'mergePullRequest' | 'reopenPullRequest' | 'reanalyse'> & Partial<Pick<GitHub, 'pullRequest' | 'pullRequests' | 'commitMessage' | 'commitCommitter'>>;
   sonar: Pick<SonarClient, 'assertProject' | 'waitForPullRequest' | 'gate' | 'issues'>;
   crew: Crew; lessons: Pick<Lessons, 'recall' | 'remember' | 'close'>; clock: Clock;
   log: Pick<ShiftLog, 'append' | 'appendLine' | 'resume'>; evidence: Evidence; redact: Redactor;
@@ -128,7 +128,9 @@ export function createEvidence(root: string, redact: Redactor = createRedactor([
       await refuseEvidenceLink(destination);
       const temporary = `${destination}.${randomUUID()}.tmp`;
       try {
-        await writeFile(temporary, text, { flag: 'wx', mode: 0o600 });
+        const file = await open(temporary, 'wx', 0o600);
+        try { await file.writeFile(text); await file.sync(); }
+        finally { await file.close(); }
         await rename(temporary, destination);
       } finally { await rm(temporary, { force: true }); }
       return parts.join('/');

@@ -176,7 +176,7 @@ async function acceptedTaskCommands(): Promise<void> {
     const item = await world.addItem();
     const context = await contextFor(item, world.tools);
     context.tools.target = { ...context.tools.target, checks: [{ name: 'lint', args: ['{deps}/node_modules/eslint/bin/eslint.js', '.'] }] };
-    const list = commands(context);
+    const list = await commands(context);
     const text = rewriteTask({ change: context.change, brief: { mustGo: ['change'], mustStay: ['later work'], trap: 'none' },
       files: context.change.files.source, conflict: null, feedback: null, commands: list, markerId: 'regression-command' });
     const section = text.split('Commands that work:')[1]?.split('\n').find(line => line.startsWith('['));

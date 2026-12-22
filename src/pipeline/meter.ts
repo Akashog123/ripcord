@@ -3,7 +3,8 @@ import { OmegaSpendBudgetExceededError } from '@future-agi/omega-core';
 import { BudgetExceeded, CrewCallBudgetRefused, Verdict } from '../durable/index.js';
 import type { Tools } from './tools.js';
 
-export const CREW_CAP_MICROS = 250_000;
+// Omega reserves one input token per request byte, including both diffs and accumulated tool answers, not just the few cents billed.
+export const CREW_CAP_MICROS = 1_000_000;
 export const TIRION_CAP_MICROS = 1_500_000;
 
 const queues = new WeakMap<Crew, Promise<unknown>>();

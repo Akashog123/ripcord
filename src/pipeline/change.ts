@@ -1,3 +1,6 @@
+import { currentFiles } from './paths.js';
+import { PullChanged } from './sonar-analysis.js';
+export { PullChanged } from './sonar-analysis.js';
 import { UnfinishedTirion, unfinishedTirion } from './unfinished-runs.js';
 import { BudgetExceeded, Unavailable, Verdict, type Step, type WorkItem } from '../durable/index.js';
 import type { Hub, Folder } from '../git/hub.js';
@@ -43,6 +46,7 @@ function timedSteps(context: PipelineContext, steps: readonly Step[], attempt: n
       return result;
     } catch (error) {
       emitStep(context, step.id, attempt, started, null, error);
+      if (error instanceof PullChanged) throw new Unavailable(error.message);
       if (error instanceof SnapshotRefused) throw new Verdict({ reason: error.message, step: step.id });
       throw error;
     }
@@ -104,7 +108,7 @@ async function rememberLesson(context: ItemContext, facts: ItemFacts): Promise<v
   worked ||= shorten(sentences[0]?.trim() ?? words + ' ...', 240);
   const reason = shorten(refusal.replace(/\s+/gu, ' ').trim().replace(/[.!?]$/u, ''), 400 - worked.length - 'Refused: . What worked: '.length);
   const stop = /[.!?]$/u.test(reason) ? '' : '.';
-  await context.tools.lessons.remember({ key: context.item.key, files: context.change.files.source,
+  await context.tools.lessons.remember({ key: context.item.key, files: (await currentFiles({ ...context, base: payload(context.item).base })).source,
     text: `Refused: ${reason}${stop} What worked: ${worked}` });
 }
 export async function closeChange(context: ItemContext, facts: ItemFacts, decision = decideOutcome(facts), signal?: AbortSignal): Promise<ChangeResult> {
@@ -151,7 +155,6 @@ export function recordClosure(context: ItemContext, facts: ItemFacts, decision: 
       + (decision.outcome === 'ready' && facts.pull ? ' ' + facts.pull.url : '') });
   return { status: 'closed', facts, decision };
 }
-export class PullChanged extends Error {}
 
 async function confirmReadyPull(context: ItemContext, facts: ItemFacts): Promise<void> {
   const { tools } = context;
@@ -216,7 +219,11 @@ async function execute(context: PipelineContext, options: UndoChangeOptions): Pr
   if (result.status === 'unavailable') {
     const unfinished = unfinishedTirion(tools, item.key, reasonOf(result.evidence));
     if (unfinished) throw unfinished;
-    return postpone(context, reasonOf(result.evidence), result.retryAfterMs);
+    const reason = reasonOf(result.evidence);
+    if (/^Not checked: a person (?:merged|closed|changed the branch of) pull request #\d+ (?:during the night|earlier, so this change is already rolled back)\.$/u.test(reason)) {
+      return recordClosure(context, await factsFor(context, canary), { outcome: 'not_checked', sentence: reason, blockedBy: [] });
+    }
+    return postpone(context, reason, result.retryAfterMs);
   }
   facts = await factsFor(context, canary);
   applyAttemptStatus(facts, result);

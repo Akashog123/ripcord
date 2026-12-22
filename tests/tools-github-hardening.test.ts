@@ -33,6 +33,20 @@ it.each(['HTTP 500', 'HTTP 503', 'status 502', 'status: 504', 'answered 500', 'r
 });
 
 describe('GitHub publication boundaries', () => {
+  it('reads every request state in one call, newest first and only on our fork branch', async () => {
+    const closedAt = '2026-12-22T22:00:00Z';
+    const older = { ...pr, state: 'CLOSED', closedAt, comments: [{ body: 'Ripcord closed this: Not checked.', createdAt: closedAt }] };
+    const newest = { ...pr, number: 9, state: 'MERGED', closedAt, comments: [] };
+    const runner = vi.fn<NonNullable<GitHubOptions['runner']>>(() => Promise.resolve(output([
+      older, { ...newest, number: 11, isCrossRepository: true }, { ...newest, number: 10, headRefName: 'ripcord/other' }, newest,
+    ])));
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner });
+    expect(await github.pullRequests(request.branch)).toEqual([newest, older]);
+    expect(runner).toHaveBeenCalledOnce();
+    expect(runner.mock.calls[0]?.[0].args).toEqual(['pr', 'list', '--state', 'all', '--head', request.branch,
+      '--limit', '300', '--json', 'number,state,headRefOid,headRefName,url,isDraft,baseRefName,isCrossRepository,body,mergeCommit,closedAt,comments', '--repo', 'example/fork']);
+  });
+
   it.each(['list', 'find', 'view', 'mergeCommit'] as const)('treats incomplete %s answers as unavailable and accepts the next answer', async operation => {
     for (const stdout of ['{', 'null', '{}', JSON.stringify({ ...pr, number: 0, url: '' }),
       JSON.stringify({ ...pr, isDraft: undefined }), JSON.stringify({ ...pr, state: undefined })]) {

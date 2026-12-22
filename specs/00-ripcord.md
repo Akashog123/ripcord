@@ -100,7 +100,9 @@ in the hub, kept under `refs/ripcord/...`; a step result holds its id. Each chec
 2. `suite`: runs A and B, which give checks 3 and 4.
 3. `inspect`: check 5.
 4. `publish`: push `final-<n>` and open or update the one pull request on the fork. Replace an existing branch only
-   when its head has the exact `Ripcord-Change: <change commit>` trailer; never overwrite a person's commit.
+   when its head has the exact `Ripcord-Change: <change commit>` trailer and Ripcord's own committer; never overwrite a person's commit.
+   Before pushing, check this branch's newest request in every state. A merge, or a person's closure during this night,
+   stops the change as `not_checked`, without pushing or opening another request.
 5. `sonar`: check 6. Store the gate, its conditions, the number of new lines it judged, and the new issues.
 
 A failed check is a verdict: its evidence goes to the next attempt. A service that is down is not a verdict: the
@@ -130,7 +132,7 @@ the trace id.
 
 ## Lessons
 
-When an attempt fails and a later one succeeds, save one lesson: the files, what failed and what helped. The Planner
+When an attempt fails and a later one succeeds, save one lesson: the files under today's names, what failed and what helped. The Planner
 gets the lessons that share a file with its change. The card names the lessons that were used.
 
 ## The card

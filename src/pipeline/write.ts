@@ -91,7 +91,7 @@ async function rewrite(context: AttemptContext, planned: Planned, signal?: Abort
     const conflict = saved !== null && typeof saved === 'object' && !Array.isArray(saved) ? saved.conflict : null;
     const task = rewriteTask({ change, brief: { mustGo: planned.mustGo, mustStay: planned.mustStay, trap: planned.trap },
       files: planned.allowed, documents: undo.documents, conflict: typeof conflict === 'string' ? conflict : null,
-      feedback: context.feedback, commands: commands(context), markerId: tools.randomId(),
+      feedback: context.feedback, commands: await commands(context), markerId: tools.randomId(),
       ...(planned.remaining ? { remaining: planned.remaining } : {}) });
     const edited = await editWithTirion(context, folder, task, planned.allowed, 'rewrite', prepared.commit, signal);
     const paths = [...new Set([...planned.allowed, ...undo.documents])];
@@ -133,7 +133,7 @@ async function undoTestEdits(context: AttemptContext, candidate: RewriteResult, 
     tirion = stored === undefined ? await inFolder(context, combined.commit, 'tests', async folder => {
       await putMarkers(context, folder, undone.markers);
       const edited = await editWithTirion(context, folder, testsTask({ change, files: undone.conflicts, conflicts: undone.markers, permissions,
-        feedback: context.feedback, commands: commands(context), markerId: tools.randomId() }), undone.conflicts, 'tests', combined.commit, signal);
+        feedback: context.feedback, commands: await commands(context), markerId: tools.randomId() }), undone.conflicts, 'tests', combined.commit, signal);
       await saveReceipt(context, 'test-edit', edited.commit, edited, signal);
       return edited;
     }) : rewriteSchema.parse(stored) as RewriteResult;

@@ -22,7 +22,7 @@ export function createCrew(deps: CrewDeps): Crew {
       error => ({ ...rankingFallback(changes), reason: error.message })),
     planUndo: (input, control = {}) => bounded(5, control, () => planUndo(deps, input, options)),
     inspectUndo: (input, control = {}) => bounded(5, control, () => inspectUndo(deps, input, callOptions(options, providers, 8_000))),
-    writeHeadline: (facts, control = {}) => bounded(2, control, () => writeHeadline(facts, deps.config, options),
+    writeHeadline: (facts, control = {}) => bounded(2, control, () => writeHeadline(facts, deps.config, callOptions(options, providers, 8_000)),
       error => ({ ...templateHeadline(facts), reason: error.message })),
   };
 }

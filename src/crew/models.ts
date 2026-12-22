@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { chatCompletionsModel, createProviderFromModel, FileTraceSink, type ModelProvider, type OmegaAppOptions } from '@future-agi/omega-core';
+import { chatCompletionsModel, createProviderFromModel, FileTraceSink, OMEGA_MODEL_PROVIDER_PHYSICAL_MAP, type ModelProvider, type OmegaAppOptions } from '@future-agi/omega-core';
 import { errorSummary, isModelDown, modelUnavailable, requestWasRejected } from './errors.js';
 import { trackSpend } from './spend.js';
 import { runOptions, throwIfStopped } from './run.js';
@@ -28,8 +28,9 @@ function checkResponse(raw: unknown): void {
   throw Object.assign(new Error(message, { cause: failure }), { status: bodyStatus(details), headers: 'headers' in raw ? raw.headers : undefined });
 }
 
-function guarded(provider: ModelProvider, spending: ReturnType<typeof trackSpend>, apiKey?: string): ModelProvider {
-  // Sanitize before Omega records provider failures in its trace, not just at the public boundary.
+function measured(provider: ModelProvider, spending: ReturnType<typeof trackSpend>): ModelProvider {
+  const map = provider[OMEGA_MODEL_PROVIDER_PHYSICAL_MAP];
+  if (map) return map(inner => measured(inner, spending));
   const generate: ModelProvider['generate'] = async request => {
     throwIfStopped();
     const call = spending.begin(provider, request);
@@ -46,16 +47,33 @@ function guarded(provider: ModelProvider, spending: ReturnType<typeof trackSpend
     catch (error) {
       throwIfStopped();
       if (!hasUsage && requestWasRejected(error)) call.cancel();
+      throw error;
+    }
+  };
+  return callLayer(provider, generate);
+}
+
+function callLayer(provider: ModelProvider, generate: ModelProvider['generate']): ModelProvider {
+  // Own call properties keep Omega from rebuilding away this layer, including on frozen providers.
+  const layer = Object.create(provider) as ModelProvider;
+  Object.defineProperties(layer, { generate: { value: generate }, stream: { value: undefined } });
+  return new Proxy(layer, { get(target, key) {
+    if (key === 'generate' || key === 'stream') return Reflect.get(target, key) as unknown;
+    return Reflect.get(provider, key, provider) as unknown;
+  } });
+}
+
+function guarded(provider: ModelProvider, spending: ReturnType<typeof trackSpend>, apiKey?: string): ModelProvider {
+  const metered = measured(provider, spending);
+  return callLayer(metered, async request => {
+    try {
+      return await metered.generate(request);
+    } catch (error) {
+      throwIfStopped();
       if (error instanceof SyntaxError || isModelDown(error)) throw modelUnavailable(error, 'Model service unavailable', apiKey);
       throw new Error(`Model request failed: ${errorSummary(error, apiKey)}`);
     }
-  };
-  // Built-in providers expose their identity and budget capabilities through prototype getters.
-  return new Proxy(provider, { get(target, key) {
-    if (key === 'generate') return generate;
-    if (key === 'stream') return undefined;
-    return Reflect.get(target, key, target) as unknown;
-  } });
+  });
 }
 
 function modelDiagnostics(trace: FileTraceSink, apiKey?: string): NonNullable<OmegaAppOptions['middleware']>[number] {

@@ -3,7 +3,7 @@ import { basename, resolve } from 'node:path';
 import { endLine, logLine, logMessage, logWord, shiftName, startLine } from './log.js';
 import { budgetReason, releaseUnusedAttemptReservations } from './meter.js';
 import type { Shift } from '../durable/index.js';
-import { BudgetExceeded, Unavailable } from '../durable/index.js';
+import { BudgetExceeded } from '../durable/index.js';
 import { checkCanary, finishCanary, storedGate } from './canary.js';
 import { decideOutcome } from './outcome.js';
 import { closeAtEnd, closingFacts, closingWindow, guardClosure } from './finalize.js';
@@ -19,6 +19,9 @@ import type { Tools } from './tools.js';
 export type { RunShiftOptions, ShiftResult } from './shift-state.js';
 
 export class WorkspaceBusy extends Error {}
+export class FirstFetchDeadline extends Error {
+  constructor() { super('The night ended before the first origin fetch succeeded'); }
+}
 
 async function cleanStart(tools: Tools, signal: AbortSignal): Promise<string[]> {
   tools.durable.lock.assertHeld();
@@ -53,7 +56,7 @@ async function start(tools: Tools, options: RunShiftOptions, signal: AbortSignal
   const plannedEnd = options.plannedEnd ?? new Date(tools.clock.now().getTime() + options.config.shiftDurationHours * 3_600_000).toISOString();
   const fetched = await retrySurvey(tools, plannedEnd, signal, async () => { await tools.workspace.hub.fetch(); return true; },
     message => { logLine(tools, '', 'WARN', tools.redact(message)); });
-  if (!fetched) throw new Unavailable('The night ended before the first origin fetch succeeded');
+  if (!fetched) throw new FirstFetchDeadline();
   const baseCommit = (await tools.hub.git.run(['rev-parse', '--verify', `refs/remotes/origin/${tools.target.baseBranch}^{commit}`])).trim();
   const shift = ledger.startShift({ id: options.shiftId && options.shiftId !== previous?.id ? options.shiftId : shiftName(tools),
     mode: options.mode ?? 'live', baseCommit, plannedEnd, settings: { repo: tools.target.repo,
@@ -78,7 +81,10 @@ async function finishItems(night: Night, expiredReason?: string): Promise<void> 
     const context = { item, tools, shift: night.shift, change: payload(item).change };
     const facts = await closingFacts(context, night.canary);
     facts.ended = true; facts.budgetExceeded = night.stopped === 'budget' && facts.status !== 'verified';
-    if (facts.status !== 'verified' && item.notBefore) { facts.status = 'unavailable'; facts.unavailable = item.reason; }
+    if (facts.status !== 'verified' && item.notBefore) {
+      facts.status = 'unavailable';
+      facts.unavailable = facts.budgetExceeded ? 'the money left for this night does not pay for another attempt' : item.reason;
+    }
     const decision = expiredReason && facts.status !== 'verified'
       ? { outcome: 'not_checked' as const, sentence: expiredReason, blockedBy: [] } : decideOutcome(facts);
     closures.push(window => guardClosure(tools, item, () => closeAtEnd(context, facts, decision, window)));
@@ -109,6 +115,7 @@ async function finish(night: Night): Promise<ShiftResult> {
     logLine(night.tools, night.shift.id, 'END', 'Stopped by hand. The same command goes on with this shift.');
     return resultOf(night);
   }
+  night.canary = await storedGate(night.tools, `${night.shift.id}/canary`);
   await finishItems(night);
   night.tools.durable.ledger.endShift(night.shift.id);
   await report(night);

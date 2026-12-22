@@ -34,8 +34,8 @@ The output stays within 25 lines of 100 characters.
 Only the supervisor repairs the last ended night without a report, with `--shift`; a failed repair prints one
 line and does not prevent a new night. The crew does not search earlier nights for missing reports.
 
-Before a new night, preflight compares the meter's crew-call reservation with the price of 40,000 input and
-2,000 output tokens on the dearer of the two configured models. Refuse a limit that cannot pay that question,
+Before a new night, preflight compares the meter's crew-call reservation with the price of 150,000 input and
+8,000 output tokens on the dearer of the two configured models. Refuse a limit that cannot pay that question,
 show both computed amounts and the least total limit rounded up to whole dollars, or suggest fewer workers.
 If the price exceeds the fixed per-question cap, suggest cheaper models instead of an ineffective larger limit.
 GitHub, preflight and doctor share temporary-failure classification, including rate-limit 403 responses and EOF.

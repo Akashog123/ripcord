@@ -5,7 +5,7 @@ import type { PipelineContext } from './tools.js';
 
 const resolved = new WeakMap<Hub, Map<string, Promise<FileRoles>>>();
 
-export function currentFiles({ tools, change, base }: PipelineContext): Promise<FileRoles> {
+export function currentFiles({ tools, change, base }: Pick<PipelineContext, 'tools' | 'change' | 'base'>): Promise<FileRoles> {
   let entries = resolved.get(tools.hub);
   if (!entries) { entries = new Map(); resolved.set(tools.hub, entries); }
   const key = `${change.commit}:${base}`;

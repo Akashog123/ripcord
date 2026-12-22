@@ -35,9 +35,9 @@ it.each([new Error('API rate limit exceeded (HTTP 403)'), new Error('EOF'), new 
   });
 });
 it.each([
-  { env: { MAX_USD_BUDGET: '1' }, allowed: false, amount: '$3' },
-  { env: { MAX_USD_BUDGET: '1', WORKERS: '1' }, allowed: false, amount: '$2' },
-  { env: { MAX_USD_BUDGET: '3' }, allowed: true, amount: '' },
+  { env: { MAX_USD_BUDGET: '1' }, allowed: false, amount: '$10' },
+  { env: { MAX_USD_BUDGET: '1', WORKERS: '1' }, allowed: false, amount: '$5' },
+  { env: { MAX_USD_BUDGET: '10' }, allowed: true, amount: '' },
   { env: {}, allowed: true, amount: '' },
 ])('checks the cost of an inspector question before contacting services: $env', async ({ env, allowed, amount }) => {
   await withDirectory(async cwd => {
@@ -46,7 +46,7 @@ it.each([
     expect(await preflight(cwd, env, io.output, standIns)).toBe(allowed);
     if (!allowed) {
       expect(standIns.run).not.toHaveBeenCalled();
-      expect(io.lines.join(' ')).toContain('can cost $0.10. Use at least ' + amount + ', or fewer workers.');
+      expect(io.lines.join(' ')).toContain('can cost $0.38. Use at least ' + amount + ', or fewer workers.');
       if (env.WORKERS !== '1') expect(io.lines.join(' ')).toContain('The limit of $1.00 is too small: each question to the crew gets $0.04');
     }
   });

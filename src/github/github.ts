@@ -25,6 +25,9 @@ export interface PullRequestOptions { branch: string; base: string; head: string
 const viewedRequest = z.object({ number: z.number().int().positive(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), headRefOid: z.string(), headRefName: z.string(), url: z.url(), isDraft: z.boolean(), baseRefName: z.string(), isCrossRepository: z.boolean(), body: z.string().optional(), mergeCommit: z.object({ oid: z.string() }).nullable().optional() });
 const pullRequest = viewedRequest.extend({ state: z.literal('OPEN') });
 export type PullRequest = z.infer<typeof pullRequest>;
+const historicalRequest = viewedRequest.extend({ closedAt: z.iso.datetime().nullable(),
+  comments: z.array(z.object({ body: z.string(), createdAt: z.iso.datetime() })) });
+export type HistoricalPullRequest = z.infer<typeof historicalRequest>;
 const fields = 'number,state,headRefOid,headRefName,url,isDraft,baseRefName,isCrossRepository,body,mergeCommit';
 const unconfirmedMerge = 'GitHub could not confirm the merge. Repeat the undo checks and ask for approval again.';
 
@@ -98,6 +101,19 @@ export class GitHub {
   async commitMessage(commit: string): Promise<string> {
     requireCommit(commit);
     return this.gh(['api', `repos/${this.options.fork}/commits/${commit}`, '--jq', '.commit.message']);
+  }
+
+  async commitCommitter(commit: string): Promise<{ name: string; email: string }> {
+    requireCommit(commit);
+    return requestAnswer(z.object({ name: z.string(), email: z.string() }),
+      await this.gh(['api', `repos/${this.options.fork}/commits/${commit}`, '--jq', '.commit.committer']));
+  }
+
+  async pullRequests(branch: string): Promise<HistoricalPullRequest[]> {
+    branchName(branch);
+    const values = requestAnswer(z.array(historicalRequest), await this.gh(['pr', 'list', '--state', 'all', '--head', branch,
+      '--limit', '300', '--json', `${fields},closedAt,comments`]));
+    return values.filter(value => !value.isCrossRepository && value.headRefName === branch).sort((a, b) => b.number - a.number);
   }
 
   async branchHead(branch: string): Promise<string> {

@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { Unavailable, Verdict, type Results, type Step } from '../durable/index.js';
 import type { PullRequest } from '../github/github.js';
 import type { AttemptContext, GateResult, ProbeResult, RewriteResult, TestsResult, WitnessResult } from './tools.js';
-import { branchName, keptName } from './names.js';
+import { branchName, commitAuthor, keptName } from './names.js';
 import { changeLabel, pullRequestBody, pullRequestTitle } from './texts.js';
-import { waitForAnalysis } from './sonar-analysis.js';
+import { checkPublishingPull, reopenChecked, waitForAnalysis } from './sonar-analysis.js';
 import { evidence, json, prior, witness } from './step-support.js';
 
 async function trace(context: AttemptContext, final: string, undo?: ProbeResult) {
@@ -45,12 +45,19 @@ async function checkBranch(context: AttemptContext, branch: string, head: string
   if (!head) return;
   const { tools, change } = context;
   let message: string;
-  try { message = await tools.hub.git.run(['show', '-s', '--format=%B', head, '--']); }
-  catch (error) {
-    if (!tools.github.commitMessage) throw error;
-    message = await tools.github.commitMessage(head);
+  let committer: { name: string; email: string };
+  try {
+    const output = await tools.hub.git.run(['show', '-s', '--format=%cn%n%ce%n%B', head, '--']);
+    const [name = '', email = '', ...body] = output.split(/\r?\n/u);
+    message = body.join('\n'); committer = { name, email };
   }
-  if (!message.split(/\r?\n/u).includes(`Ripcord-Change: ${change.commit}`)) {
+  catch (error) {
+    if (!tools.github.commitMessage || !tools.github.commitCommitter) throw error;
+    message = await tools.github.commitMessage(head);
+    committer = await tools.github.commitCommitter(head);
+  }
+  if (committer.name !== commitAuthor.name || committer.email !== commitAuthor.email
+    || !message.split(/\r?\n/u).includes(`Ripcord-Change: ${change.commit}`)) {
     throw new Verdict({ reason: `Not checked: a person pushed to ${branch}.`, personPushed: branch });
   }
 }
@@ -58,6 +65,7 @@ async function checkBranch(context: AttemptContext, branch: string, head: string
 async function publish(context: AttemptContext, final: string, rewritten: RewriteResult, results: Results): Promise<PullRequest> {
   const { tools, change, base } = context;
   const branch = branchName(change.commit);
+  await checkPublishingPull(context, branch);
   const expected = await tools.github.branchHead(branch);
   await checkBranch(context, branch, expected);
   await tools.github.pushBranch({ hub: tools.hub, commit: final, branch, expected });
@@ -81,7 +89,7 @@ async function sonar(context: AttemptContext, final: string, pull: PullRequest, 
   const current = await tools.sonar.gate(options);
   if (JSON.stringify(current) !== JSON.stringify(gate)) throw new Unavailable('SonarQube analysis changed while reading issues');
   const path = await evidence(context, `sonar-${String(context.attempt)}`, { commit: final, gate, issues });
-  const open = await tools.github.reopenPullRequest(pull.number, final);
+  const open = await reopenChecked(tools, pull.number, final);
   const result = { commit: final, gate, issues, evidence: path, pull: open, reanalyses };
   if (gate.status === 'NONE') throw new Unavailable('SonarQube has no computed quality gate for this commit');
   if (gate.status !== 'OK') throw new Verdict(json(context, { reason: `SonarQube gate is ${gate.status}`, gate: result, evidence: path }));

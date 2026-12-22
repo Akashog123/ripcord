@@ -50,6 +50,43 @@ it('never checks or refuses a resumed night, pins its arguments and recovers fro
     expect(state.io.lines[0]).toMatch(/^Working until \d{2}:\d{2}\. Ctrl\+C/u);
   });
 });
+it.each(['fetch', 'busy', 'crash', 'retry wait'] as const)('does not restart an opening crew when %s reaches the planned end', async deadline => {
+  await withDirectory(async root => {
+    const state = world(root, [], false);
+    let time = Date.parse('2026-12-22T21:00:00Z');
+    state.options.now = () => time;
+    const spawn = vi.fn((): ChildProcess => {
+      const events = new EventEmitter();
+      const child = Object.assign(events, { connected: true, kill: () => true }) as unknown as ChildProcess;
+      queueMicrotask(() => {
+        time += deadline === 'retry wait' ? 3_599_999 : 3_600_000;
+        if (deadline === 'fetch') {
+          state.io.output.write('The night ended before GitHub could be reached. No change was checked; run npx ripcord start again.');
+          events.emit('message', { type: 'ended', code: 1 });
+        } else if (deadline === 'busy') events.emit('message', { type: 'ended', code: 3 });
+        else nightLog(state.context.paths, state.context.env, state.io.output).append({ sequence: 0,
+          time: new Date(time).toISOString(), shift: '-', kind: 'crew-error', level: 'ERROR', message: 'Crew fixture crashed.', data: null });
+        events.emit('exit', deadline === 'busy' ? 3 : 1, null);
+        events.emit('disconnect');
+      });
+      return child;
+    });
+    state.options.spawn = spawn;
+    state.options.sleep = ms => { state.waits.push(ms); time += ms; return Promise.resolve(); };
+    expect(await startSupervisor(state.context, state.options)).toBe(deadline === 'busy' ? 3 : 1);
+    expect(spawn).toHaveBeenCalledOnce();
+    expect(state.waits).toEqual(deadline === 'retry wait' ? [5000] : []);
+    const fetchMessage = 'The night ended before GitHub could be reached. No change was checked; run npx ripcord start again.';
+    expect(state.io.lines.filter(line => line === fetchMessage)).toHaveLength(deadline === 'fetch' ? 1 : 0);
+    if (deadline === 'fetch') expect(state.io.lines.at(-1)).toBe(fetchMessage);
+    else if (deadline === 'busy') expect(state.io.lines.at(-1)).toBe('Another process still holds this night; see npx ripcord status.');
+    else {
+      expect(state.io.lines.at(-1)).toContain('The planned end has passed. The crew could not finish;');
+      expect(state.io.lines.at(-1)).toContain('Last error: Crew fixture crashed.');
+    }
+  });
+});
+
 it('waits fifteen minutes and resets the crash allowance instead of abandoning an open night', async () => {
   await withDirectory(async root => {
     const state = world(root, ['crash', 'crash', 'crash', 'crash', 'crash', 'crash', 'crash', 0]);

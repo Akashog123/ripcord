@@ -9,6 +9,19 @@ const usage = { inputTokens: 100, outputTokens: 20, reasoningTokens: 5 };
 const facts = { counts: { ready: 1 }, names: [], hours: 8, restarts: 0 };
 
 describe('Crew spend', () => {
+  it('shares the scribe reservation with its corrected headline', async () => {
+    let calls = 0;
+    const provider = functionModel({ id: 'test', billing: 'paid', honorsMaxOutputTokens: true,
+      hardBudget: { estimateInputTokens: () => 100 }, respond: () => {
+        calls++;
+        return { content: JSON.stringify({ headline: '99 tested rollbacks', sentence: '99 were tested.' }),
+          usage: { inputTokens: 100, outputTokens: 100 } };
+      } });
+    const crew = createCrew({ config: { ...config, maxRunUsd: 0.00025 }, providers: [provider],
+      hub: { git: fakeGit }, traceFile: join(await temporary(), 'trace.json') });
+    expect((await crew.writeHeadline(facts)).source).toBe('template');
+    expect(calls).toBe(1);
+  });
   it.each(['schema', 'location'] as const)('shares the inspector reservation across %s retries and resets it for a separate call', async kind => {
     let calls = 0;
     const objection = JSON.stringify({ verdict: 'objection', file: 'missing.txt', line: 1, failingCase: 'A later guard is lost' });

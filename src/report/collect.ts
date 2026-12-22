@@ -2,7 +2,7 @@ import { createRedactor, type Redactor } from '../redact.js';
 import type { DurableEvent, Ledger, Shift, WorkItem } from '../durable/ledger.js';
 import { GitError, type Git } from '../git/git.js';
 import type { Baseline, Evidence } from '../pipeline/tools.js';
-import { payload } from '../pipeline/state.js';
+import { emptyFacts, payload } from '../pipeline/state.js';
 import type { Card, ReportFacts } from './types.js';
 import { collectedCard } from './collect-card.js';
 import { gateErrorCount, itemEvidence, object, storedValue, type Journal } from './collect-journal.js';
@@ -67,6 +67,21 @@ async function keptFiles(git: Git, item: WorkItem, card: Card): Promise<string[]
   const changed = new Set(diff.split('\0').filter(Boolean));
   return payload(item).change.files.other.filter(file => !changed.has(file));
 }
+async function evidenceCard(item: WorkItem, records: Awaited<ReturnType<Journal['list']>>, evidence: Pick<Evidence, 'read'>): Promise<Card> {
+  try { return collectedCard(item, await itemEvidence(item, records, evidence)); }
+  catch {
+    const card = collectedCard(item, emptyFacts(payload(item).change, 'unknown'));
+    card.sentence += ' Its evidence could not be read.';
+    return card;
+  }
+}
+
+async function baselineEvidence(evidence: Pick<Evidence, 'read'>, path: unknown): Promise<ReportFacts['baseline']> {
+  if (typeof path !== 'string') return null;
+  try { return baselineFacts(storedValue<Baseline>(await evidence.read(path))); }
+  catch { return null; }
+}
+
 export async function collectFacts(options: CollectOptions): Promise<ReportFacts> {
   const { ledger, journal, evidence, git } = options;
   const shift = typeof options.shift === 'string' ? ledger.requireShift(options.shift) : options.shift;
@@ -77,7 +92,7 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
   for (const item of changes) {
     const records = await journal.list({ taskId: item.key });
     gateErrors += gateErrorCount(records);
-    const card = collectedCard(item, await itemEvidence(item, records, evidence));
+    const card = await evidenceCard(item, records, evidence);
     card.sonarReanalyses = Math.max(card.sonarReanalyses ?? 0, ledger.events(0, { item: item.key, kind: 'sonar-reanalysis-start' }).length);
     card.kept = await keptFiles(git, item, card);
     (item.closed === null ? pendingCards : cards).push(card);
@@ -89,7 +104,7 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
   const context = nightContext(events, options.repo), { repo } = context;
   const left = excludedCounts(items);
   const baselinePath = changes[0] ? payload(changes[0]).baseline : object(items.find(item => item.name === 'survey')?.payload).baseline;
-  const baseline = typeof baselinePath === 'string' ? baselineFacts(storedValue<Baseline>(await evidence.read(baselinePath))) : null;
+  const baseline = await baselineEvidence(evidence, baselinePath);
   const idleMinutes = recordedMinutes(events, 'idle-time', 'milliseconds', 60_000);
   const restarts = restartFacts(events);
   const traces = events.filter(event => event.kind === 'trace-file').map(event => object(event.data))

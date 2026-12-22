@@ -2,10 +2,13 @@ import type { Config } from '../config.js';
 import { priceTableFor } from '../model-prices.js';
 import { CREW_CAP_MICROS, crewReservation } from '../pipeline/meter.js';
 
+const INSPECTION_INPUT_TOKENS = 150_000;
+const INSPECTION_OUTPUT_TOKENS = 8_000;
+
 export function budgetProblem(config: Config): string | undefined {
   const prices = priceTableFor([config.omegaModel, config.omegaInspectorModel], config.priceTable);
   const cost = Math.ceil(Math.max(...Object.values(prices).map(price =>
-    40_000 * price.inputPerMillionUsd + 2_000 * price.outputPerMillionUsd)));
+    INSPECTION_INPUT_TOKENS * price.inputPerMillionUsd + INSPECTION_OUTPUT_TOKENS * price.outputPerMillionUsd)));
   const reserved = crewReservation({ config });
   if (reserved >= cost) return undefined;
   const money = (micros: number): string => `$${(micros / 1_000_000).toFixed(2)}`;

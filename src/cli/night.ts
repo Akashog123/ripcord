@@ -5,7 +5,7 @@ import { loadConfig } from '../config.js';
 import { acquireInstanceLock, AlreadyRunningError, openDurable, type Shift } from '../durable/index.js';
 import { priceTableFor } from '../model-prices.js';
 import { createTools, type Tools } from '../pipeline/tools.js';
-import { runShift, WorkspaceBusy } from '../pipeline/shift.js';
+import { FirstFetchDeadline, runShift, WorkspaceBusy } from '../pipeline/shift.js';
 import { findProgram } from '../process/programs.js';
 import { createRedactor } from '../redact.js';
 import { loadTarget } from '../target/target.js';
@@ -107,6 +107,7 @@ async function work(context: StartContext, signal: AbortSignal): Promise<number>
 }
 export function knownFailure(error: unknown): CommandError | undefined {
   if (error instanceof CommandError) return error;
+  if (error instanceof FirstFetchDeadline) return new CommandError('The night ended before GitHub could be reached. No change was checked; run npx ripcord start again.', 1);
   if (error instanceof AlreadyRunningError) return new CommandError('Another night holds the lock; wait for it to finish, then run npx ripcord start again.', 3);
   if (error instanceof WorkspaceBusy) return new CommandError('A process is still using the workspace; stop it and run npx ripcord start again.', 3);
   return undefined;

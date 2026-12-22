@@ -120,6 +120,10 @@ function retryWait(state: SupervisorState, ended: ChildEnd, open: OpenShift | nu
   state.restarts.length = 0;
   return 900_000;
 }
+function plannedEndFailure(state: SupervisorState): { code: number } {
+  note(state, 'The planned end has passed. The crew could not finish; run npx ripcord report to read the stored results.' + failureReason(state.context.paths, state.firstCrewAt ?? state.startedAt));
+  return { code: 1 };
+}
 function nextTry(state: SupervisorState, ended: ChildEnd): { code: number } | { wait: number } {
   const active = state.readShift(), open = active?.id === state.shift ? active : null;
   if (ended.clean === 3 && state.plannedEnd !== undefined && state.plannedEnd <= state.now()) {
@@ -128,13 +132,12 @@ function nextTry(state: SupervisorState, ended: ChildEnd): { code: number } | { 
   }
   if (ended.clean !== null && (!open || ended.clean === 0 || ended.clean === 130)) return { code: ended.clean };
   if (state.plannedEnd !== undefined && state.plannedEnd <= state.now()) {
-    if (ended.clean === null && state.startedAt < state.plannedEnd && !state.closingRetry) {
+    if (state.shift && ended.clean === null && state.startedAt < state.plannedEnd && !state.closingRetry) {
       state.closingRetry = true;
       note(state, 'The crew ended while closing this night. Starting it once more in 5 seconds to finish its report.');
       return { wait: 5000 };
     }
-    note(state, 'The planned end has passed. The crew could not finish; run npx ripcord report to read the stored results.' + failureReason(state.context.paths, state.firstCrewAt ?? state.startedAt));
-    return { code: 1 };
+    return plannedEndFailure(state);
   }
   const wait = retryWait(state, ended, open);
   if (wait === null) {
@@ -158,6 +161,7 @@ async function supervise(state: SupervisorState, args: string[]): Promise<number
   for (const signal of signals) process.on(signal, stop);
   try {
     while (!isStopped()) {
+      if (!state.shift && state.plannedEnd !== undefined && state.plannedEnd <= state.now()) return plannedEndFailure(state).code;
       const ended = await runCrew(state, args);
       if (isStopped()) return stoppedResult(state, ended);
       const action = nextTry(state, ended);
@@ -228,8 +232,9 @@ export async function startSupervisor(context: StartContext, options: Supervisor
     await repairReport(context, options);
     if (!await (options.preflight?.() ?? preflight(context.paths.cwd, context.env, context.terminal))) return 1;
   }
-  const end = stored?.end ?? new Date(now() + Number(context.hours ?? loadConfig(context.env, context.paths.cwd).shiftDurationHours) * 3_600_000).toISOString();
+  const end = stored?.end ?? context.until ?? new Date(now() + Number(context.hours ?? loadConfig(context.env, context.paths.cwd).shiftDurationHours) * 3_600_000).toISOString();
   context.terminal.write(`Working until ${localTime(end)}. Ctrl+C stops it, the same command goes on. Report: runs/MORNING_REPORT.md`);
   if (stored) context.terminal.write(`Going on with this night; its stored end ${localTime(stored.end)} counts, not --hours or --limit.`);
-  return supervise(state, stored ? args : [...args, '--until', end]);
+  state.plannedEnd = Date.parse(end);
+  return supervise(state, stored ? args : [...args.filter((value, index) => value !== '--until' && args[index - 1] !== '--until'), '--until', end]);
 }

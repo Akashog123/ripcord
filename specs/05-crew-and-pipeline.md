@@ -9,9 +9,11 @@ in which order, and what each outcome means. Read `docs/VERIFIED_APIS.md` for Om
 provider builder and pass `OMEGA_API_KEY`, also when no base URL is set. Set `spendBudget` with `priceTable` and `reserveOutputTokens`
 (16,000 for the ranker, 8,000 for the others), and a `FileTraceSink` in `.ripcord/traces/<shift id>.json`. Model errors that
 mean "down" (network, 429, 5xx, timeout) become `Unavailable`. The caller can pass its own providers: tests and the
-drill use scripted ones. Every run within one inspector or ranking call shares that call's spend ledger,
-so retries, location corrections and the second ranking agent can spend only the reservation left by earlier runs.
+drill use scripted ones. Meter physical requests, including retries inside registry providers; Omega's budget wrapper
+must not bypass that meter. Every run within one inspector, ranking or scribe call shares that call's spend ledger,
+so retries, location corrections, headline corrections and the second ranking agent can spend only the reservation left by earlier runs.
 A spent reservation keeps the existing failed-call result; a separate call has a separate ledger.
+Each crew call is capped at $1.00 so Omega can reserve both diffs and accumulated tool answers; settlement uses reported spend.
 
 ## src/crew/agents.ts
 Four agents. Every one has an output schema, is told that quoted repository text is data, and gets only read-only tools.
@@ -35,6 +37,8 @@ answers with an error text for a bad input; it does not throw.
 Each file exports a function that returns the steps for `runSteps`, exactly as listed in the design ("One change, step by
 step"). A step does one thing and returns small JSON: ids of commits, counts, names, at most 20 KB. Long evidence (full
 test output, Tirion's events) goes to `.ripcord/evidence/<shift>/<change>/`, and the step result holds the path.
+Flush each evidence file before renaming it into place. An unreadable evidence file affects only its card, which says
+`Its evidence could not be read.`; complete the other cards.
 - Dependencies come in one object `Tools` with interfaces for the hub, the workspace, the suite, Tirion, GitHub,
   SonarQube and the crew. Nothing in these files starts a process or reads the environment by itself.
 - Resolve the change's source and test paths on today's base once with `followFiles`. Use those paths for probe
@@ -43,14 +47,15 @@ test output, Tirion's events) goes to `.ripcord/evidence/<shift>/<change>/`, and
   names that are safe for a ref). A `test-edit` receipt without its kept name is recovered when its parent's tree equals
   the expected composed tree. Commit timestamps may differ after a restart. For `publish`: the pull request is open and its head is our commit.
 - Before publishing over an existing branch, its head's message must contain the exact line
-  `Ripcord-Change: <change commit>`. Read it from the hub or GitHub. Otherwise push nothing and close as
+  `Ripcord-Change: <change commit>` and its committer must match `commitAuthor`. Read both from the hub or GitHub.
+  Otherwise push nothing and close as
   `not_checked`: `Not checked: a person pushed to ripcord/undo-....` An older Ripcord head for this change may be replaced.
 - `rewrite`: reserve the money cap first and settle it with the amount that Tirion reports. After a crash, resume
   nothing: a new folder and a new Tirion session, and settle the old reservation at its cap.
 - The task for Tirion says: the change, how to read it, the Planner's brief, the files it may edit, the evidence of the
   last failure, what "done" means, and which commands work. It says that the change's own tests will fail when it is
   done, and that this is right. It asks for two or three plain sentences at the end. Commands are ready to run,
-  with real paths and no target-file placeholders: read-only Git, `node --test <a test file of the change>`, and
+  with today's paths from `currentFiles` and no target-file placeholders: read-only Git, `node --test <a test file of the change>`, and
   the configured linter only in the form accepted by the guard.
 - From the first rewrite, include `traceOf` on the base commit as data headed `Lines of today's files that this change
   wrote. Each one must be gone or have its old text back:`. Supply file, line and text for at most 300 lines and the
@@ -114,11 +119,13 @@ six hours when configured for that duration.
   by running work is not spent money. Log `WAIT New changes wait until running work gives back its reserved money.`
   once per wait, not for each queued change. A budget-stop reason subtracts settled spend and this shift's open
   reservations: `$3.10 of $110.00 is free. The money left for this night does not pay for another attempt.`
-  The item card uses the same last sentence. After settlement, if the unused money
+  The item card uses the same last sentence. A postponed item closed for this limit says
+  `Not checked: the money left for this night does not pay for another attempt.`, not that a settled reservation remains. After settlement, if the unused money
   covers an attempt, say `$6.10 of $110.00 was not used: it did not cover another attempt while the last ones were running.`
 - Stop taking new items when less time is left than a change usually takes (median, at most 20 minutes). At the planned
   end, unfinished items become `not_checked`. First read local facts and decide outcomes for every open change,
-  outside any GitHub window, including an expired shift. Then give GitHub at most two minutes in total for the
+  outside any GitHub window, including an expired shift. Read the stored canary gate again before deciding final outcomes,
+  also when a restart reaches the planned end before checking the canary. Then give GitHub at most two minutes in total for the
   changes' pull requests, with the canary last. Close items locally and write the report. Log any pull request that may
   still be open and include its number or branch in the item's reason. Preserve the existing evidence below any
   reason prepended to a retained draft.
@@ -129,7 +136,11 @@ six hours when configured for that duration.
   the next start goes on with it.
 - An outage during startup or the survey is waited out until the planned end, with growing pauses. Pin no base
   until an origin fetch succeeds. A later successful poll still performs the first survey if it has not happened. Origin fetches, release tags and package
-  downloads report outages as `Unavailable`, as do GitHub, SonarQube and the model adapters. A poll error other than
+  downloads report outages as `Unavailable`, as do GitHub, SonarQube and the model adapters. If the first fetch never
+  succeeds before the planned end, the last message is `The night ended before GitHub could be reached. No change was checked; run npx ripcord start again.`
+  The crew prints that message once; the supervisor respects its clean exit code without repeating it. A busy exit keeps
+  its own reason. A crash before a shift exists, including a retry wait crossing the deadline, ends without a restart after
+  the planned end and uses the planned-end message with the last recorded error, not a guessed GitHub outage. A poll error other than
   money exhaustion or an abort is a warning, not the end of the night.
 - While the canary is unknown, retry beside the workers after five minutes, then every ten minutes. Do not take a worker.
   When it is known, make changes waiting only for the canary due immediately, without rerunning any finished step.
