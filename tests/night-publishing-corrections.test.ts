@@ -4,7 +4,7 @@ import { prove } from '../src/pipeline/prove.js';
 import { undoChange } from '../src/pipeline/change.js';
 import { branchName } from '../src/pipeline/names.js';
 import { waitForAnalysis } from '../src/pipeline/sonar-analysis.js';
-import { json } from '../src/pipeline/state.js';
+import { evidenceName, json } from '../src/pipeline/state.js';
 import { publishingItem, publishingSteps, testedCommit } from './fixtures/publishing-corrections.js';
 import type { ChangeResult } from '../src/pipeline/change.js';
 import type { World } from './fixtures/pipeline-world.js';
@@ -36,6 +36,7 @@ it.each(['MERGED', 'CLOSED'] as const)('does not push or create another request 
       steps: publishingSteps(input, (context, attempt, saved) => [step(prove({ ...context, attempt, feedback: undefined }, saved), 'publish')]),
     });
     expectStoppedAttempt(world, result, testedCommit(input));
+    expect(await world.tools.evidence.read(evidenceName(item.shift, item.name, 'facts'))).toMatchObject({ final: testedCommit(input) });
     expect(result.decision?.sentence).toBe(`Not checked: a person ${state === 'MERGED' ? 'merged' : 'closed'} pull request #42 during the night.`);
     expect(world.tools.github.pushBranch).not.toHaveBeenCalled();
     expect(world.tools.github.ensurePullRequest).not.toHaveBeenCalled();

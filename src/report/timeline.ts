@@ -32,8 +32,13 @@ function restartTiming(f: ReportFacts, event: ReportFacts['restarts'][number]): 
     + ' (' + (event.downMinutes === null ? 'after an unknown time' : duration(event.downMinutes) + ' later') + ')';
 }
 export function restartText(f: ReportFacts, event: ReportFacts['restarts'][number]): string {
-  return restartTiming(f, event) + ', ' + plural(event.kept, 'finished step') + ' kept, '
-    + String(event.interrupted.length) + ' started again';
+  const restarted = event.interrupted.filter(entry => typeof entry.step === 'string' && f.starts?.some(start => start.item === entry.item
+    && typeof start.step === 'string' && start.step === entry.step && Date.parse(start.at) > Date.parse(event.at))).length;
+  const interrupted = event.interrupted.length - restarted;
+  const counts = [restarted > 0 ? String(restarted) + ' started again' : '',
+    interrupted > 0 ? String(interrupted) + ' interrupted' : ''].filter(Boolean);
+  return restartTiming(f, event) + ', ' + plural(event.kept, 'finished step') + ' kept'
+    + (counts.length ? ', ' + counts.join(', ') : '');
 }
 function outageTime(f: ReportFacts, at: string): string {
   return reportTime(at, f.utcOffsetMinutes).slice(0, 10) === reportTime(f.started, f.utcOffsetMinutes).slice(0, 10)

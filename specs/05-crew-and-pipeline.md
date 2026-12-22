@@ -17,6 +17,7 @@ Each crew call is capped at $1.00 so Omega can reserve both diffs and accumulate
 A refusal by that cap says `One question to the crew would have cost more than its cap of $1.00`,
 using the actual cap of the refused call. Use it in the log, card and confessions, including older stored wording.
 This refusal teaches nothing about writing a rollback: do not save it as a lesson or show it under What the crew learned.
+Write a `crew-call-refused` end event for its started step without spending a start or an attempt. The shared history scan closes the step on that event.
 
 ## src/crew/agents.ts
 Four agents. Every one has an output schema, is told that quoted repository text is data, and gets only read-only tools.
@@ -93,7 +94,9 @@ If GitHub permanently refuses to reopen a closed pull request, close as `not_che
 `The pull request was closed and GitHub did not open it again.` This also applies during the SonarQube wait,
 without retrying the step as a crash. A service outage still postpones it; a successfully reopened request continues unchanged.
 When a person merged, closed or changed the branch of a pull request, say only that action, without claiming a tested
-rollback or suggesting that the request may still be open. These reasons share one recognizer with report
+rollback or suggesting that the request may still be open. Save the facts file before these closures too, including final closing.
+When retaining an existing request as a draft, forbid creation if a person closed it in between; close locally with that action instead.
+These reasons share one recognizer with report
 outage collection and never count as service outages. The two-request reanalysis limit counts
 `sonar-reanalysis-start` intentions; all person-facing counts use completed `sonar-reanalysis` events.
 
@@ -114,6 +117,7 @@ six hours when configured for that duration.
   this mode, or start a new one. Finish items that are done but not closed. Record one restart per start that
   recovers a night, including an expired night or an ended night interrupted during its final report. Settle its
   interrupted reservations before writing that report, including a final headline's reservation.
+  Store `resumed` before the new `program-start` on every recovery path, so downtime and a recorded stop by hand remain visible.
 - Survey and baseline are steps of an epoch of their own (item `<shift id>/survey`), so that a restart does not repeat
   them. So are the canary (`canary`), the probes and the ranking (`rank`). Close completed internal items. On resume,
   supply the step list for unfinished internal items; a queued change with only its probe finished needs no line.
@@ -129,11 +133,13 @@ six hours when configured for that duration.
   `Not checked: the money left for this night does not pay for another attempt.`, not that a settled reservation remains. After settlement, if the unused money
   covers an attempt, say `$6.10 of $110.00 was not used: it did not cover another attempt while the last ones were running.`
 - Stop taking new items when less time is left than a change usually takes (median, at most 20 minutes). At the planned
-  end, unfinished items become `not_checked`. A change with no step or attempt of its own, apart from the initial Git
-  undo comparison, says `Not checked: the night ended before its turn.` A started change says
-  `Not checked: the night ended before all checks finished.` The same distinction applies after an expired restart.
+  end, unfinished items become `not_checked`. A change with no step or attempt of its own, apart from `probe/revert` and closing steps, says `Not checked: the night ended before its turn.` A started change says
+  `Not checked: the night ended before all checks finished.` A started `probe/witness` counts, whether or not it finished.
+  The same distinction applies after an expired restart.
   Keep one stored outcome event per change. The log and live view group the untouched changes in one line:
   `SKIPPED  110 changes: the night ended before their turn. The report lists them.` Started changes keep their own lines.
+  Store that line as one `untouched-summary` event after the closing loop, counting all untouched outcomes in the shift, including those closed before a kill.
+  An expired restart or final-report recovery writes it if missing. The normal event logger and status show it once.
   First read local facts and decide outcomes for every open change,
   outside any GitHub window, including an expired shift. Read the stored canary gate again before deciding final outcomes,
   also when a restart reaches the planned end before checking the canary. Then give GitHub at most two minutes in total for the

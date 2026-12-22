@@ -127,6 +127,16 @@ it('does not blame an earlier night when killed crews leave no ERROR line', asyn
     expect(state.io.lines.at(-1)).not.toContain('Last error:');
   });
 });
+it('uses --limit instead of an invalid environment limit when computing the new end', async () => {
+  await withDirectory(async root => {
+    const state = world(root, [0], false);
+    const context = { paths: state.context.paths, terminal: state.context.terminal, limit: state.context.limit,
+      env: { MAX_USD_BUDGET: 'invalid', SHIFT_DURATION_HOURS: '2' } };
+    expect(await startSupervisor(context, state.options)).toBe(0);
+    expect(state.preflight).toHaveBeenCalledOnce();
+    expect(state.spawn.mock.calls[0]?.[0]).toContain('2026-12-22T23:00:00.000Z');
+  });
+});
 it('refuses a new night before spawning when preflight gives a definite no', async () => {
   await withDirectory(async root => {
     const state = world(root, [], false);

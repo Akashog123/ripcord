@@ -21,7 +21,7 @@ function eventWord(event: DurableEvent): string | undefined {
 }
 export function logWord(event: DurableEvent, fallback?: string): string | undefined {
   if (untouchedOutcome(event)) return undefined;
-  if (['started', 'finished', 'skipped', 'adopted', 'verdict', 'unavailable', 'crashed', 'poisoned'].includes(event.kind)) return undefined;
+  if (['started', 'finished', 'skipped', 'adopted', 'verdict', 'unavailable', 'crashed', 'poisoned', 'crew-call-refused'].includes(event.kind)) return undefined;
   if (event.level !== 'INFO') return event.level;
   return eventWord(event) ?? words[event.kind] ?? fallback;
 }

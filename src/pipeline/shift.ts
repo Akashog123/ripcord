@@ -90,13 +90,17 @@ async function finishItems(night: Night): Promise<void> {
     closures.push(window => guardClosure(tools, item, () => closeAtEnd(context, facts, decision, window)));
   });
   const window = closingWindow(tools);
-  const before = tools.durable.ledger.events(0, { shift: night.shift.id, kind: 'outcome' }).length;
   for (const close of closures) await close(window);
-  const untouched = tools.durable.ledger.events(0, { shift: night.shift.id, kind: 'outcome' }).slice(before).filter(untouchedOutcome);
-  const last = untouched.at(-1);
-  if (last) tools.log.append(untouchedSummary(last, untouched.length), 'SKIPPED');
+  recordUntouched(tools, night.shift);
   try { await window.attempt(() => finishCanary(tools, night.shift)); }
   catch (error) { emit(night, 'canary-close-failed', `Canary pull request could not be closed: ${error instanceof Error ? error.message : String(error)}`, 'WARN'); }
+}
+function recordUntouched(tools: Tools, shift: Shift): void {
+  const ledger = tools.durable.ledger;
+  if (ledger.events(0, { shift: shift.id, kind: 'untouched-summary' }).length) return;
+  const untouched = ledger.events(0, { shift: shift.id, kind: 'outcome' }).filter(untouchedOutcome);
+  const last = untouched.at(-1);
+  if (last) ledger.appendEvent(untouchedSummary(last, untouched.length));
 }
 async function run(night: Night): Promise<void> {
   const { tools, shift, signal, options } = night;
@@ -137,20 +141,23 @@ async function resume(night: Night): Promise<void> {
   settleResumed(tools, shift);
   await resumeLog(tools, shift);
 }
-async function retire(tools: Tools, options: RunShiftOptions, shift: Shift, signal: AbortSignal): Promise<void> {
-  recordResume(tools, shift);
+function closingEvents(tools: Tools, options: RunShiftOptions, shift: Shift): () => void {
+  return tools.durable.ledger.onEvent(event => {
+    if (event.shift !== shift.id) return;
+    const word = logWord(event);
+    if (word) tools.log.append({ ...event, message: logMessage(tools, event) }, word);
+    options.onEvent?.(event);
+  });
+}
+async function retire(tools: Tools, options: RunShiftOptions, shift: Shift, signal: AbortSignal, resumed = false): Promise<void> {
+  if (!resumed) recordResume(tools, shift);
   const night = nightState(tools, options, shift, signal);
   night.canary = await storedGate(tools, `${shift.id}/canary`);
   const reason = 'the night ended while Ripcord was not running';
   logLine(tools, shift.id, 'END', `Closing expired shift ${shift.id}: ${reason}.`);
   settleResumed(tools, shift);
   signal.throwIfAborted();
-  const unsubscribe = tools.durable.ledger.onEvent(event => {
-    if (event.shift !== shift.id) return;
-    const word = logWord(event);
-    if (word) tools.log.append({ ...event, message: logMessage(tools, event) }, word);
-    options.onEvent?.(event);
-  });
+  const unsubscribe = closingEvents(tools, options, shift);
   try { await finishItems(night); }
   finally { unsubscribe(); }
   for (const item of tools.durable.ledger.openItems(shift.id)) tools.durable.ledger.closeItem(item.key, 'not_checked', reason);
@@ -185,12 +192,15 @@ async function finishPinned(tools: Tools, options: RunShiftOptions, signal: Abor
   if (!options.resumeShiftId) return null;
   const shift = tools.durable.ledger.requireShift(options.resumeShiftId);
   if (shift.ended === null && Date.parse(shift.plannedEnd) > tools.clock.now().getTime()) return null;
+  recordResume(tools, shift);
   await options.onShift?.(shift, false);
   if (shift.ended === null) {
     await cleanStart(tools, signal);
-    await retire(tools, options, shift, signal);
+    await retire(tools, options, shift, signal, true);
   } else {
-    recordResume(tools, shift);
+    const unsubscribe = closingEvents(tools, options, shift);
+    try { recordUntouched(tools, shift); }
+    finally { unsubscribe(); }
     settleResumed(tools, shift);
     await report(nightState(tools, options, shift, signal));
   }

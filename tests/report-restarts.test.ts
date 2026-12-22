@@ -22,12 +22,23 @@ function timeSpent(facts: ReportFacts): string {
 }
 it('names both interrupted workers in confessions and counts kept and restarted steps in the timelines', () => {
   const facts = restartedNight();
-  const sentence = '2 min down across 1 restart at 2026-12-22 16:45, in the middle of #7388 (writing the rollback) and #7367 (taking back the test edits) (times may overlap).';
+  const sentence = '2 min down across 1 restart at 2026-12-22 16:45, in the middle of #7367 (taking back the test edits) and #7388 (writing the rollback) (times may overlap).';
   expect(timeSpent(facts)).toBe(sentence);
   for (const output of [renderHtml(facts), renderMarkdown(facts)]) {
     expect(output).toContain(sentence);
-    expect(output).toContain('last sign of life 16:43, back at 16:45 (2 min later), 157 finished steps kept, 2 started again');
+    expect(output).toContain('last sign of life 16:43, back at 16:45 (2 min later), 157 finished steps kept, 2 interrupted');
     expect(output).not.toContain('change not known');
+  }
+});
+it.each([0, 1, 2])('counts only matching later step starts as started again: %s', count => {
+  const facts = restartedNight();
+  facts.starts = [
+    { item: 'night/' + (facts.cards[0]?.name ?? ''), step: 'suite', at: '2026-12-22T16:46:00Z' },
+    ...(facts.restarts[0]?.interrupted.slice(0, count).map(entry => ({ item: entry.item ?? '', step: entry.step ?? '', at: '2026-12-22T16:46:00Z' })) ?? []),
+  ];
+  for (const output of [renderMarkdown(facts), renderHtml(facts)]) {
+    expect(output).toContain(['2 interrupted', '1 started again, 1 interrupted', '2 started again'][count]);
+    if (count === 0) expect(output).not.toContain('started again');
   }
 });
 it('names one interrupted worker or says between two steps', () => {
@@ -56,8 +67,8 @@ it('limits each phrase to three steps and separates restart phrases', () => {
   if (!first) throw new Error('Missing restart fixture');
   facts.restarts.push({ ...first, at: '2026-12-22T16:55:00Z', interrupted: [] });
   const text = timeSpent(facts);
-  expect(text).toContain('#7367 (taking back the test edits), checking the original suite and 2 more; 2026-12-22 16:55, between two steps');
-  expect(text).not.toContain('publishing the pull request');
+  expect(text).toContain('checking the SonarQube gate, publishing the pull request, checking the original suite and 2 more; 2026-12-22 16:55, between two steps');
+  expect(text).not.toContain('#7367 (taking back the test edits)');
 });
 it('uses the same descriptions and kept counts in technical details beyond five restarts, including a stop by hand', () => {
   const facts = restartedNight();
@@ -69,8 +80,8 @@ it('uses the same descriptions and kept counts in technical details beyond five 
   expect(timeSpent(facts)).not.toContain('16:50');
   for (const output of [renderHtml(facts), renderMarkdown(facts)]) {
     const details = output.split('<summary>Technical details</summary>')[1] ?? '';
-    expect(details).toContain('2026-12-22 16:50, stopped by hand, in the middle of #7388 (writing the rollback) and #7367 (taking back the test edits)');
-    expect(details).toContain('stopped by hand, last sign of life 16:48, back at 16:50 (2 min later), 162 finished steps kept, 2 started again');
+    expect(details).toContain('2026-12-22 16:50, stopped by hand, in the middle of #7367 (taking back the test edits) and #7388 (writing the rollback)');
+    expect(details).toContain('stopped by hand, last sign of life 16:48, back at 16:50 (2 min later), 162 finished steps kept, 2 interrupted');
     expect(details).not.toContain('step not recorded');
   }
   expect(plainText(restartContext(facts, { ...first, stoppedByHand: true }))).toContain('stopped by hand, in the middle of');

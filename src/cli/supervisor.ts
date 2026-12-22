@@ -237,7 +237,7 @@ export async function startSupervisor(context: StartContext, options: Supervisor
     await repairReport(context, options);
     if (!await (options.preflight?.() ?? preflight(context.paths.cwd, commandEnvironment(context), context.terminal))) return 1;
   }
-  const end = stored?.end ?? context.until ?? new Date(now() + Number(context.hours ?? loadConfig(context.env, context.paths.cwd).shiftDurationHours) * 3_600_000).toISOString();
+  const end = stored?.end ?? context.until ?? new Date(now() + Number(context.hours ?? loadConfig(commandEnvironment(context), context.paths.cwd).shiftDurationHours) * 3_600_000).toISOString();
   context.terminal.write(`Working until ${localTime(end)}. Ctrl+C stops it, the same command goes on. Report: runs/MORNING_REPORT.md`);
   if (stored) context.terminal.write(`Going on with this night; its stored end ${localTime(stored.end)} counts, not --hours or --limit.`);
   state.plannedEnd = Date.parse(end);

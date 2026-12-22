@@ -54,7 +54,7 @@ export async function factsFor(context: Pick<PipelineContext, 'tools' | 'item' |
   facts.base = payload(item).base;
   facts.sonarReanalyses = completedReanalysisCount(tools, item.key);
   const records = await tools.durable.journal.list({ taskId: item.key });
-  facts.started = records.some(row => row.epochId !== 'probe' && !row.epochId.startsWith('close'));
+  facts.started = records.some(row => !(row.epochId === 'probe' && row.stepId === 'revert') && !row.epochId.startsWith('close'));
   applyResults(facts, Object.fromEntries(records.filter(row => row.epochId === 'probe' && row.status === 'succeeded')
     .map(row => [row.stepId, row.result ?? null])), true);
   for (const attempt of recordedAttempts(records)) {

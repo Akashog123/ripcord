@@ -29,6 +29,18 @@ it('groups technical unchecked rows by counted reason and uses the same short gr
   expect(short?.lines.map(value => plainText(value)).join('\n')).toContain('and 105 more, listed under "Not checked" in the technical details.');
 });
 
+it('preserves all six scope exclusions beside eight unchecked cards in both reports', () => {
+  const cards = Array.from({ length: 8 }, (_, index) => makeCard(index + 1, 'not_checked', { sentence: untouchedReason }));
+  const facts = { ...emptyNight(), cards, scope: { taken: 8,
+    left: { old: 1, 'branch-merge': 2, 'too-large': 3, 'no-source': 4, 'no-tests': 5, title: 6 } } };
+  const reasons = ['is older than the window', 'are merge commits', 'are too large to read',
+    'touch no source file', 'change no test', 'are releases, chores or earlier reverts'];
+  for (const render of [renderMarkdown, renderHtml]) {
+    const text = render(facts);
+    for (const reason of reasons) expect(text).toContain(reason);
+  }
+});
+
 it.each([false, true])('groups every overload of the night, with retry evidence and minute precision: %s', differentMinute => {
   const cards = [makeCard(1, 'not_checked'), makeCard(2, 'not_checked')];
   const confessions = Array.from({ length: 5 }, (_, index) => ({ kind: 'unavailable',

@@ -119,7 +119,8 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
     baseTitle: (options.redact ?? createRedactor([]))((await optionalGit(git, ['show', '-s', '--format=%s', shift.baseCommit]) ?? '').trimEnd()),
     writtenAt: (options.now ?? new Date()).toISOString(), started: shift.started, ended: shift.ended, plannedEnd: shift.plannedEnd,
     workedMinutes: workingMinutes(events), traces,
-    starts: events.filter(event => event.kind === 'started' && event.item !== undefined).map(event => ({ at: event.time, item: event.item ?? '' })),
+    starts: events.filter(event => event.kind === 'started' && event.item !== undefined).map(event => ({ at: event.time, item: event.item ?? '',
+      ...(typeof object(event.data).step === 'string' ? { step: String(object(event.data).step) } : {}) })),
     idleMinutes, restarts, scope: { taken: changes.length, left }, baseline,
     canary: { result: gate.result === 'rejected' || gate.result === 'not_rejected' ? gate.result : 'unknown',
       pull: typeof published.url === 'string' ? published.url : null,
@@ -129,7 +130,9 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
     headline: 'The stored night', sentence: 'Only recorded checks appear below.', collectedHeadline: true, cards, pendingCards,
     changes: changes.map(item => ({ ...payload(item).change, name: item.name })),
     lessons: lessonFacts(options.lessonsFile, shift.id, [...cards, ...pendingCards], repo),
-    confessions: events.filter(event => event.level !== 'INFO')
+    confessions: events.filter(event => /model.*overload/iu.test(event.message)
+      ? !['step-result', 'postponed', 'item-error', 'repeated-error'].includes(event.kind)
+      : event.level !== 'INFO')
       .map(event => ({ at: event.time, text: event.message, kind: event.kind, item: event.item ?? null })),
     outages: outageFacts(events, shift.ended),
   };

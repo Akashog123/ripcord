@@ -54,7 +54,7 @@ export async function closeAtEnd(context: { tools: Tools; item: WorkItem; shift:
   let final = decision;
   try { await finishPull({ ...context, tools: { ...tools, github } }, decision, facts); }
   catch (error) {
-    if (error instanceof PullChanged) { fallbackClosure(context, facts, decision, error); return; }
+    if (error instanceof PullChanged) { await fallbackClosure(context, facts, decision, error); return; }
     const pull = facts.pull;
     const reference = pull ? `Pull request #${String(pull.number)} (${pull.url})` : `The pull request for branch ${branchName(context.change.commit)}`;
     const warning = tools.redact(`${reference} may still be open: ${error instanceof Error ? error.message : String(error)}.`);
@@ -63,7 +63,7 @@ export async function closeAtEnd(context: { tools: Tools; item: WorkItem; shift:
   }
   try { await tools.evidence.write(evidenceName(item.shift, item.name, 'facts'), json(facts)); }
   catch (error) {
-    fallbackClosure(context, facts, final, error);
+    await fallbackClosure(context, facts, final, error);
     return;
   }
   recordClosure(context, facts, final);

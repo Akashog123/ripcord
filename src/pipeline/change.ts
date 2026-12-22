@@ -119,7 +119,7 @@ export async function closeChange(context: ItemContext, facts: ItemFacts, decisi
   if (decision.outcome === 'ready') await finishPull(context, decision, facts);
   const saved = await tools.durable.runSteps({ item: item.key, epoch: closingEpoch(decision.outcome), ...(signal ? { signal } : {}), steps: [
     { id: 'pull', run: async () => {
-      if (decision.outcome !== 'ready') await finishPull(context, decision, facts);
+      if (decision.outcome !== 'ready') await closingPull(context, decision, facts);
       return null;
     } }, { id: 'facts', run: async () => {
     try { await rememberLesson(context, facts); }
@@ -133,13 +133,17 @@ export async function closeChange(context: ItemContext, facts: ItemFacts, decisi
   return recordClosure(context, facts, decision);
   } catch (error) {
     signal?.throwIfAborted();
-    if (error instanceof Unavailable) return postpone(context, error.message, error.retryAfterMs);
-    return fallbackClosure(context, facts, decision, error);
+    if (error instanceof Unavailable && !isPullChangedReason(error.message)) return postpone(context, error.message, error.retryAfterMs);
+    return fallbackClosure(context, facts, decision, error instanceof Unavailable ? new PullChanged(error.message) : error);
   }
 }
-export function fallbackClosure(context: ItemContext, facts: ItemFacts, decision: OutcomeDecision, error: unknown): ChangeResult {
-  if (error instanceof PullChanged) return recordClosure(context, facts,
-    { outcome: 'not_checked', sentence: error.message, blockedBy: [] });
+export async function fallbackClosure(context: ItemContext, facts: ItemFacts, decision: OutcomeDecision, error: unknown): Promise<ChangeResult> {
+  if (error instanceof PullChanged) {
+    const final: OutcomeDecision = { outcome: 'not_checked', sentence: error.message, blockedBy: [] };
+    try { await context.tools.evidence.write(evidenceName(context.item.shift, context.item.name, 'facts'), json(facts)); }
+    catch (failure) { return fallbackClosure(context, facts, final, failure); }
+    return recordClosure(context, facts, final);
+  }
   const pull = facts.pull;
   const reference = pull ? `Pull request #${String(pull.number)} (${pull.url})` : `The pull request for branch ${branchName(context.change.commit)}`;
   const warning = context.tools.redact(`${reference} may still be open. Final evidence or pull request update failed: ${error instanceof Error ? error.message : String(error)}.`);
@@ -180,6 +184,13 @@ async function confirmReadyPull(context: ItemContext, facts: ItemFacts): Promise
     throw new Unavailable(tools.redact(error instanceof Error ? error.message : String(error)));
   }
 }
+async function closingPull(context: ItemContext, decision: OutcomeDecision, facts: ItemFacts): Promise<void> {
+  try { await finishPull(context, decision, facts); }
+  catch (error) {
+    if (error instanceof PullChanged) throw new Unavailable(error.message);
+    throw error;
+  }
+}
 export async function finishPull(context: ItemContext, decision: OutcomeDecision, facts?: ItemFacts): Promise<void> {
   if (decision.outcome === 'ready') return confirmReadyPull(context, facts ?? await factsFor(context, 'unknown'));
   const { tools, change } = context;
@@ -196,7 +207,8 @@ export async function finishPull(context: ItemContext, decision: OutcomeDecision
   if (!pull || !finals.includes(pull.headRefOid)) return;
   if (['unwitnessed', 'brings_back'].includes(decision.outcome)) {
     if (!pull.isDraft) await tools.github.ensurePullRequest({ branch: pull.headRefName, base: pull.baseRefName,
-      head: pull.headRefOid, draft: true, title: pullRequestTitle(change), body: `${decision.sentence}\n\n${pull.body ?? ''}` });
+      head: pull.headRefOid, draft: true, title: pullRequestTitle(change), body: `${decision.sentence}\n\n${pull.body ?? ''}`,
+      beforeCreate: () => { throw new PullChanged(`Not checked: a person closed pull request #${String(pull.number)} during the night.`); } });
     return;
   }
   await tools.github.closePullRequest(pull.number, `Ripcord closed this: ${decision.sentence}`);
@@ -223,7 +235,7 @@ async function execute(context: PipelineContext, options: UndoChangeOptions): Pr
     if (unfinished) throw unfinished;
     const reason = reasonOf(result.evidence);
     if (isPullChangedReason(reason)) {
-      return recordClosure(context, await factsFor(context, canary), { outcome: 'not_checked', sentence: reason, blockedBy: [] });
+      return fallbackClosure(context, await factsFor(context, canary), { outcome: 'not_checked', sentence: reason, blockedBy: [] }, new PullChanged(reason));
     }
     return postpone(context, reason, result.retryAfterMs);
   }

@@ -8,11 +8,12 @@ export function untouchedOutcome(event: DurableEvent): boolean {
 }
 export function untouchedSummary(event: DurableEvent, count: number): DurableEvent {
   return { sequence: event.sequence, time: event.time, shift: event.shift, level: event.level,
-    kind: 'untouched-summary', data: { word: 'SKIPPED' },
+    kind: 'untouched-summary', data: { word: 'SKIPPED', count },
     message: `${event.message.startsWith('DRILL ') ? 'DRILL ' : ''}${String(count)} ${count === 1 ? 'change' : 'changes'}: the night ended before their turn. The report lists them.` };
 }
 export function groupedOutcomes(events: DurableEvent[]): DurableEvent[] {
-  const untouched = events.filter(untouchedOutcome);
+  const summaries = new Set(events.filter(event => event.kind === 'untouched-summary').map(event => event.shift));
+  const untouched = events.filter(event => untouchedOutcome(event) && !summaries.has(event.shift));
   const last = untouched.at(-1);
   return events.flatMap(event => {
     if (!untouchedOutcome(event)) return [event];

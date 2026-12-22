@@ -110,7 +110,7 @@ describe('two-minute report design', () => {
     const facts = { ...fullNight(), cards: [], lessons: [], baseline: null, scope: { taken: 0, left: {} }, outages: [], idleMinutes: 0,
       confessions: Array.from({ length: 14 }, (_, index) => ({ kind: 'unavailable', item: null, at: new Date(Date.UTC(2026, 11, 22, 15, index)).toISOString(), text: 'The model server was overloaded.' })) };
     const grouped = renderMarkdown(facts).split('## 3:40 AM confessions')[1]?.split('## The numbers')[0] ?? '';
-    expect(grouped).toContain('The model server was overloaded 14 times between 15:00 and 15:13. Those changes waited and were not tried again before the end.');
+    expect(grouped).toContain('The model server was overloaded 14 times between 15:00 and 15:13.');
     const distinct = { ...facts, confessions: facts.confessions.map((entry, index) => ({ ...entry, text: 'Distinct warning ' + String(index) + '.' })) };
     const text = renderMarkdown(distinct).split('## 3:40 AM confessions')[1]?.split('## The numbers')[0] ?? '';
     expect(text.match(/^- /gmu)).toHaveLength(6);

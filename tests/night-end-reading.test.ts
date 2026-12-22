@@ -23,7 +23,7 @@ it.each([false, true])('groups only untouched changes, including an expired rest
       }
       const first = items[0];
       if (!first) throw new Error('Missing started change');
-      await world.durable.runSteps({ item: first.key, epoch: 'write-1', steps: [{ id: 'plan', run: () => null }] });
+      await world.durable.runSteps({ item: first.key, epoch: 'probe', steps: [{ id: 'witness', run: () => null }] });
       if (expired) world.advance(3_600_001);
       await runShift({ ...world.tools, tools: world.tools, steps: world.steps, resumeShiftId: 'night', releaseLock: false,
         onShift: () => { if (!expired) world.advance(3_600_001); } });
@@ -33,6 +33,9 @@ it.each([false, true])('groups only untouched changes, including an expired rest
       expect(log).not.toContain('#101: ' + untouchedReason);
       const outcomes = world.durable.ledger.events(0, { shift: 'night', kind: 'outcome' });
       expect(outcomes).toHaveLength(4);
+      expect(world.durable.ledger.events(0, { shift: 'night', kind: 'untouched-summary' })).toMatchObject([
+        { data: { count: 3, word: 'SKIPPED' } },
+      ]);
       expect(outcomes.filter(event => event.message.includes(untouchedReason))).toHaveLength(3);
       expect(outcomes.filter(event => event.message.includes(unfinishedReason))).toHaveLength(1);
       expect(new Set(outcomes.map(event => event.item))).toEqual(new Set(items.map(item => item.key)));

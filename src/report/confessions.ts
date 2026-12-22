@@ -2,7 +2,7 @@ import { attemptReason, humanReason } from './attempt-reason.js';
 import { restartContext } from './restarts.js';
 import type { Card, ReportFacts } from './types.js';
 import type { Summary } from './summarize.js';
-import { knownChanges, namedText, narrative, reference } from './names.js';
+import { isChangeItem, knownChanges, namedText, narrative, reference } from './names.js';
 import { inlineCode, joinText, line, plainText, type Text } from './presentation.js';
 import { duration, plural } from './text.js';
 
@@ -71,7 +71,9 @@ function eventLines(events: ReportFacts['confessions'], f: ReportFacts): Text[] 
   });
 }
 function overloadRetries(entries: ReportFacts['confessions'], f: ReportFacts): string {
-  const changes = entries.filter(entry => entry.item !== null);
+  const changes = [...new Map(entries.filter(entry => isChangeItem(entry.item))
+    .toSorted((a, b) => a.at.localeCompare(b.at)).map(entry => [entry.item, entry])).values()];
+  if (changes.length === 0) return '';
   const retried = changes.filter(entry => f.starts?.some(start => start.item === entry.item && start.at > entry.at)).length;
   if (retried > 0 && retried === changes.length) return 'Those changes waited and were tried again.';
   if (retried === 0) return 'Those changes waited and were not tried again before the end.';
@@ -113,9 +115,13 @@ export function uncheckedGroups(f: ReportFacts): { heading: Text; cards: Card[] 
     return { heading: line`${namedText(reason, f.cards)} (${plural(cards.length, 'change')})`, cards };
   });
 }
-function unchecked(f: ReportFacts): Text[] {
+export function uncheckedCards(f: ReportFacts): Text[] {
   const lines = uncheckedGroups(f).map(({ heading, cards }) =>
     line`${heading}: ${joinText(cards.slice(0, 5).map(reference), ', ')}${cards.length > 5 ? ', and ' + String(cards.length - 5) + ' more, listed under "Not checked" in the technical details' : ''}.`);
+  return lines;
+}
+function unchecked(f: ReportFacts): Text[] {
+  const lines = uncheckedCards(f);
   const pending = Math.max(0, f.scope.taken - f.cards.length);
   if (f.ended === null && f.scope.taken === 0) lines.push(line`The list of changes was not complete when this report was written.`);
   if (pending > 0) lines.push(line`${plural(pending, 'change')} ${pending === 1 ? 'was' : 'were'} taken but ${pending === 1 ? 'has' : 'have'} no result yet.`);

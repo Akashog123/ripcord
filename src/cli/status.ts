@@ -19,7 +19,7 @@ function openStep(events: DurableEvent[]): DurableEvent | undefined {
   for (const event of events) {
     const data = fields(event.data), key = `${String(data.epoch)}/${String(data.step)}`;
     if (event.kind === 'started') { active.delete(key); active.set(key, event); }
-    if (['finished', 'crashed', 'verdict', 'failed', 'unavailable', 'poisoned', 'adopted'].includes(event.kind)) active.delete(key);
+    if (['finished', 'crashed', 'verdict', 'failed', 'unavailable', 'poisoned', 'adopted', 'crew-call-refused'].includes(event.kind)) active.delete(key);
   }
   return [...active.values()].at(-1);
 }

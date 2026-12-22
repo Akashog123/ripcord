@@ -69,8 +69,8 @@ describe('the recorded night timeline', () => {
     expect(document).toContain('<g class="restart">');
     expect(document).toContain('last sign of life 00:14, back at 00:15 (9 s later)');
     expect(document).toContain('<rect class="outage"');
-    expect(md).toContain('last sign of life 00:14, back at 00:15 (9 s later), 157 finished steps kept, 1 started again; SonarQube was not reachable for 12 min');
-    expect(document).toContain('<title>last sign of life 00:14, back at 00:15 (9 s later), 157 finished steps kept, 1 started again</title>');
+    expect(md).toContain('last sign of life 00:14, back at 00:15 (9 s later), 157 finished steps kept, 1 interrupted; SonarQube was not reachable for 12 min');
+    expect(document).toContain('<title>last sign of life 00:14, back at 00:15 (9 s later), 157 finished steps kept, 1 interrupted</title>');
     expect(document).toContain('>last sign of life 00:14, back at 00:15 (9 s later)</text>');
     expect(md).toContain('| 2026-12-22 00:00 | 1 | 1 |');
     const blocked = renderHtml({ ...facts, canary: { ...facts.canary, result: 'unknown' as const } });

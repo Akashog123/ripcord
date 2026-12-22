@@ -35,7 +35,8 @@ Only the supervisor repairs the last ended night without a report, with `--shift
 line and does not prevent a new night. The crew does not search earlier nights for missing reports.
 
 Before a new night, preflight and the crew load the same environment with `--limit` and `--hours` applied
-by one shared function. Without either flag its environment value is unchanged.
+by one shared function. The supervisor uses that environment to compute the duration too, so a valid `--limit` overrides an invalid stored environment limit.
+Without either flag its environment value is unchanged.
 Preflight compares the meter's crew-call reservation with the price of 150,000 input and
 8,000 output tokens on the dearer of the two configured models. Refuse a limit that cannot pay that question,
 show both computed amounts and the least total limit rounded up to whole dollars, or suggest fewer workers.
@@ -83,6 +84,8 @@ Order of the report:
    sign of life as their hour and say `last sign of life 16:43, back at 16:45 (2 min later), 157 finished steps kept, 2 started again`,
    not the time of a kill. The SVG keeps the visible timing label short and puts the whole sentence in its title.
    Finished steps are counted only up to that restart, by change, epoch and step, without counting replays twice.
+   Count `started again` only for interrupted steps with a later recorded start for the same change and step.
+   Otherwise say `2 interrupted`, or both counts when only some started again.
    A recorded Ctrl+C stop says `stopped by hand`. Recovered nights count as restarts even after the planned end
    or during final reporting, so neither report claims no restarts or no crashes in those cases.
 3. **Pull these if you must:** Change (number and title, linked), Git alone, Tests that notice, Undo it. Below 640 px
@@ -95,12 +98,14 @@ Order of the report:
    Group repeated events with a count and first and last times, or `at 16:59` when both are the same minute.
    Group all model overloads of the night together, including events without a change, without a change-name prefix:
    `The model server was overloaded 5 times at 16:59. Those changes waited and were tried again.`
-   Keep the retry claim conditional on recorded later starts. At most 12 entries, then a count pointing to the log.
+   Count one failed operation once, not its duplicate step-result, postponement and error messages.
+   Ranking and headline overloads count too but do not claim changes waited. Omit that sentence when no real change was affected;
+   say `the others waited` only when other affected changes exist. Keep the retry claim conditional on recorded later starts. At most 12 entries, then a count pointing to the log.
    Say which kinds of trouble were checked and absent, not which empty group headings exist.
    Where the time went names interrupted work: `2 min down across 1 restart at 2026-12-22 16:45, in the middle of #7388 (writing the rollback) and #7367 (taking back the test edits) (times may overlap).`
-   An interrupted step has a start but no finished, verdict, unavailable, crashed, poisoned or adopted event before
+   An interrupted step has a start but no finished, verdict, unavailable, crashed, poisoned, adopted or crew-call-refused event before
    the resume. Use this same event scan for measured working time, not the open items in the resume payload.
-   Use the live view's step words. Name only the step for survey, canary or final reporting work, and say
+   Use the live view's step words, including `testing Git's own rollback` for `witness`. Every pipeline step has words. Name only the step for survey, canary or final reporting work, and say
    `between two steps` when none was interrupted. List at most three interrupted steps, then `and N more`.
    Give each restart its own phrase, at most five; list further restarts in technical details with the same words,
    timing and kept-step counts.
@@ -119,7 +124,8 @@ Order of the report:
    `could not get a clear test result`, also replacing stored `Witness is unclear` shorthand.
    Group unchecked changes by reason with a count, for example `The night ended before their turn (110 changes)`.
    The short list names at most five per reason and the number of others. Technical details use the same headings,
-   then one row per change without repeating its reason. Cards keep the individual stored sentence:
+   then one row per change without repeating its reason. Replacing the short card lists must preserve every other line of What we did not check,
+   including all scope exclusions, in both formats. Cards keep the individual stored sentence:
    `Not checked: the night ended before its turn.` or, for started changes,
    `Not checked: the night ended before all checks finished.` Outcomes and counts use those same decisions.
    Crew call-cap refusals say `One question to the crew would have cost more than its cap of $1.00`,

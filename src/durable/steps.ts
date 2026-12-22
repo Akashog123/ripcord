@@ -80,6 +80,7 @@ async function executeStep(options: RunStepsOptions, step: Step, prior: Results)
     return result;
   } catch (error) {
     if (signal?.aborted || error instanceof Unavailable || error instanceof CrewCallBudgetRefused) ledger.discountStart(start);
+    if (error instanceof CrewCallBudgetRefused) emit(options, step.id, 'crew-call-refused', error.message);
     signal?.throwIfAborted();
     throw error;
   }

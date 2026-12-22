@@ -108,7 +108,7 @@ function workHistory(events: DurableEvent[]) {
 function trackStep(event: DurableEvent, pending: Map<string, DurableEvent>, finished: Set<string>, spans: { start: number; end: number }[]): void {
   const key = rowKey(event);
   if (event.kind === 'started') pending.set(key, event);
-  if (!['finished', 'verdict', 'unavailable', 'crashed', 'poisoned', 'adopted'].includes(event.kind)) return;
+  if (!['finished', 'verdict', 'unavailable', 'crashed', 'poisoned', 'adopted', 'crew-call-refused'].includes(event.kind)) return;
   const start = pending.get(key);
   if (start) addWorkSpan(spans, start.time, event.time);
   pending.delete(key);

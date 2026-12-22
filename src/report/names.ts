@@ -1,6 +1,9 @@
 import type { Card, CommitRef, ReportFacts } from './types.js';
 import { commit, line, prose, verbatim, type Text } from './presentation.js';
 
+export function isChangeItem(item: string | null | undefined): boolean {
+  return item?.split('/').at(-1)?.startsWith('c-') ?? false;
+}
 export function knownChanges(facts: ReportFacts): (CommitRef & { name: string })[] {
   return [...facts.cards, ...(facts.pendingCards ?? []), ...(facts.changes ?? [])];
 }
