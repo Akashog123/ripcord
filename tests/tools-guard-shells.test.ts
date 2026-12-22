@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { baseEnv, rawOutput, runProcess } from '../src/process/run-process.js';
@@ -50,10 +50,12 @@ const commands: [string, boolean, boolean][] = [
 
 async function check(shell: 'cmd' | 'posix', input: object, root?: string, tool_name = 'shell', programs: string[] = []): Promise<{ text: string; log: string }> {
   const folder = await temporary();
+  const localGuard = join(folder, 'guard.mjs');
+  await copyFile(guard, localGuard);
   const policy = join(folder, 'policy.json');
   const log = join(folder, 'log.jsonl');
   await writeFile(policy, JSON.stringify({ shell, root: root ?? folder, edit: ['b.js'], log, programs }));
-  const result = await runProcess({ command: process.execPath, args: [guard, policy], cwd: folder,
+  const result = await runProcess({ command: process.execPath, args: [localGuard], cwd: folder,
     env: baseEnv(process.env), timeoutMs: 3000, redact: rawOutput,
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name, tool_input: input }) });
   expect(result.exitCode).toBe(0);

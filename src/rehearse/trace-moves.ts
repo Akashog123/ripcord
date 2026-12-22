@@ -20,7 +20,7 @@ async function missingAdditions(hub: Hub, base: string, change: Change, names: M
 }
 
 export async function movedSource(hub: Hub, base: string, change: Change, names: Map<string, string | null>): Promise<string[]> {
-  const extensions = [...new Set(change.files.source.map(extname).filter(Boolean))];
+  const extensions = [...new Set(change.files.source.map(file => extname(file)).filter(Boolean))];
   const found = new Set<string>();
   const values = await missingAdditions(hub, base, change, names);
   for (let index = 0; index < values.length; index += 16) {

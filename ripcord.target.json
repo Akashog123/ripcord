@@ -10,7 +10,8 @@
   "install": ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--before=2026-12-14T20:00:00Z"],
   "skipTitles": ["^chore", "^Bumped v", "^v?\\d+\\.\\d+\\.\\d+", "^build\\(deps", "^Revert "],
   "skipFiles": [],
-  "days": 180,
-  "limit": 100,
-  "sonarProject": "Akashog123_fastify"
+  "days": 365,
+  "limit": 150,
+  "sonarProject": "Akashog123_fastify",
+  "sonarHost": "https://sonarqube.us"
 }

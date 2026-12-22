@@ -43,7 +43,7 @@ describe('repository text boundaries', () => {
   it.each([
     'http:' + '//github.com/a/b', 'https://evil.invalid/a', '//github.com/a',
     'https://github.com.evil.invalid/a', 'https://github.com@evil.invalid/a',
-    'https://user:secret@github.com/a', 'https://sonarcloud.io.evil.invalid/', 'https://github.com:444/a',
+    'https://user:secret@github.com/a', 'https://sonarcloud.io.evil.invalid/', 'https://sonarqube.us.evil.invalid/', 'https://github.com:444/a',
     'javascript:alert(1)', 'data:text/html,test', 'https://github.com/\u202etest',
     'https://github.com/\npath', 'not a URL',
   ])('withholds a disallowed link: %s', (url) => {
@@ -52,7 +52,8 @@ describe('repository text boundaries', () => {
     expect(renderHtml({ ...emptyNight(), cards: [card] })).not.toContain('href="' + url + '"');
   });
 
-  it.each(['https://github.com/harbor/web/pull/1', 'https://sonarcloud.io/summary?id=web&pullRequest=1'])('keeps an allowed link: %s', (url) => {
+  it.each(['https://github.com/harbor/web/pull/1', 'https://sonarcloud.io/summary?id=web&pullRequest=1',
+    'https://sonarqube.us/summary?id=web&pullRequest=1', 'https://sonarqube.au/summary?id=web&pullRequest=1'])('keeps an allowed link: %s', (url) => {
     expect(allowedUrl(url)).toBe(url);
     const card = makeCard(1, 'ready', { pull: { number: 1, url, draft: false } });
     expect(renderHtml({ ...emptyNight(), cards: [card] })).toContain(url.replace(/&/gu, '&amp;'));

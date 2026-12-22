@@ -284,7 +284,7 @@ function auditInput(input) {
 let reason = 'The guard policy could not be read or the audit log could not be written. No action is allowed.';
 try {
   /** @type {unknown} */
-  const policy = JSON.parse(readFileSync(process.argv[2] ?? '', 'utf8'));
+  const policy = JSON.parse(readFileSync(new URL('./policy.json', import.meta.url), 'utf8'));
   if (!validPolicy(policy)) throw new Error('Invalid policy');
   /** @type {unknown} */
   let call;

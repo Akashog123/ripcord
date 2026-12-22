@@ -1,3 +1,5 @@
+import { sonarCloudHosts } from '../sonar/host.js';
+
 export function visibleControls(value: string, terminal: boolean | 'markdown' = false): string {
   let pattern = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
   if (terminal === true) pattern = /[\p{Cc}\p{Cf}]/gu;
@@ -54,7 +56,7 @@ export function markdown(value: string, table = false): string {
 export function allowedUrl(value: string): string | null {
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || !['github.com', 'sonarcloud.io'].includes(url.hostname)) return null;
+    if (url.protocol !== 'https:' || !(url.hostname === 'github.com' || sonarCloudHosts.some(host => host === url.origin))) return null;
     if (url.username || url.password || url.port || /[\p{Cc}\p{Cf}]/u.test(value)) return null;
     return url.href;
   } catch {
@@ -79,7 +81,8 @@ export function utc(value: string | null): string {
   return Number.isNaN(date.valueOf()) ? 'unknown' : `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 export interface Pricing { unknownCalls: number; estimated: boolean }
-export function money(micros: number, pricing: Pricing = { unknownCalls: 0, estimated: false }): string {
+const defaultPricing = Object.freeze({ unknownCalls: 0, estimated: false });
+export function money(micros: number, pricing: Pricing = defaultPricing): string {
   const amount = `$${(micros / 1_000_000).toFixed(2)}`;
   const estimate = pricing.estimated ? 'estimated ' : '';
   if (pricing.unknownCalls === 0) return estimate + amount;

@@ -4,8 +4,8 @@
 # Nothing is written to your shell profile.
 
 _nw_repo="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
-if [ -z "${NIGHTSHIFT_SANDBOX:-}" ]; then
-  if [ -d "$_nw_repo/../.nightshift-tools" ]; then
+if [[ -z "${NIGHTSHIFT_SANDBOX:-}" ]]; then
+  if [[ -d "$_nw_repo/../.nightshift-tools" ]]; then
     NIGHTSHIFT_SANDBOX="$(cd "$_nw_repo/../.nightshift-tools" && pwd)"
   else
     NIGHTSHIFT_SANDBOX="$HOME/.nightshift-tools"
@@ -27,13 +27,16 @@ export PATH="$NIGHTSHIFT_SANDBOX/bin:$NIGHTSHIFT_SANDBOX/npm-global/bin:$NIGHTSH
 
 # Keys live in the sandbox, outside the repository. Lines are read as data, never executed,
 # and a value already set in the environment wins.
-if [ -f "$NIGHTSHIFT_SANDBOX/secrets.env" ]; then
-  while IFS='=' read -r _nw_name _nw_value || [ -n "$_nw_name" ]; do
+if [[ -f "$NIGHTSHIFT_SANDBOX/secrets.env" ]]; then
+  while IFS='=' read -r _nw_name _nw_value || [[ -n "$_nw_name" ]]; do
     _nw_value="${_nw_value%$'\r'}"
     case "$_nw_name" in ''|\#*|*[!A-Z0-9_]*) continue ;; esac
-    if [ -n "$_nw_value" ] && [ -z "${!_nw_name:-}" ]; then export "$_nw_name=$_nw_value"; fi
+    if [[ -n "$_nw_value" ]]; then
+      if [[ -n "${ZSH_VERSION:-}" ]]; then _nw_current="${(P)_nw_name}"; else _nw_current="${!_nw_name:-}"; fi
+      if [[ -z "$_nw_current" ]]; then export "$_nw_name=$_nw_value"; fi
+    fi
   done < "$NIGHTSHIFT_SANDBOX/secrets.env"
-  unset _nw_name _nw_value
+  unset _nw_name _nw_value _nw_current
 fi
 unset -f _nw_native
 unset _nw_repo

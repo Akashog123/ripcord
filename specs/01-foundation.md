@@ -25,7 +25,7 @@ repository is in the target file (spec 03), so no fact has two homes.
 | `OMEGA_API_KEY` | none | secret |
 | `SONAR_TOKEN` | none | secret; optional, because public projects can be read without one |
 | `SONAR_ORG` | none | non-empty when present |
-| `SONAR_HOST_URL` | `https://sonarcloud.io` | https, or http on localhost |
+| `SONAR_HOST_URL` | none | self-hosted override; https, or http on localhost; otherwise target `sonarHost`, then `https://sonarcloud.io` |
 | `TARGET_FILE` | `./ripcord.target.json` | resolved against `cwd` |
 | `TARGET_REPO_PATH` | `./target-workspace` | resolved against `cwd`; holds the hub and all disposable folders |
 | `SHIFT_DURATION_HOURS` | `6.2` | above 0, at most 24 |

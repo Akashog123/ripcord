@@ -209,6 +209,9 @@ describe('Tirion runner', () => {
     expect(hooks).toContain('PermissionRequest');
     expect(hooks).toContain('"shell":"bash"');
     expect(hooks).toContain('"onFailure":"block"');
+    expect(hooks).toContain(join(dir, 'guard.mjs').replaceAll('\\', '/'));
+    expect(hooks).not.toContain('policy.json');
+    expect(await readFile(join(dir, 'guard.mjs'), 'utf8')).toBe(await readFile(resolve('src/tirion/guard.mjs'), 'utf8'));
     expect(await readFile(join(dir, 'prompt.md'), 'utf8')).toBe(config.task);
     const policy = await readFile(join(dir, 'policy.json'), 'utf8');
     expect(policy).toContain(programs[0]?.replaceAll('\\', '/'));

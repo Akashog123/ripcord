@@ -28,7 +28,7 @@ export function npmCommand(
     join(bin, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
     join(bin, '..', 'share', 'nodejs', 'npm', 'bin', 'npm-cli.js'),
   ];
-  const cli = candidates.find(deps.isFile ?? isFile);
+  const cli = candidates.find(path => (deps.isFile ?? isFile)(path));
   if (!cli) throw new Error('Cannot find npm-cli.js next to Node. Install npm alongside Node.');
   return { command, args: [cli, ...args] };
 }

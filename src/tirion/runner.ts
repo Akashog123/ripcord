@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Unavailable } from '../durable/errors.js';
@@ -86,7 +86,9 @@ async function files(options: TirionOptions): Promise<{ prompt: string; hooks: s
   const log = join(root, `guard-${crypto.randomUUID()}.jsonl`);
   await writeFile(prompt, options.task, { mode: 0o600 });
   await writeFile(policy, JSON.stringify({ shell: process.platform === 'win32' ? 'cmd' : 'posix', root: folder.replaceAll('\\', '/'), edit: options.edit.map(path => path.replaceAll('\\', '/')), programs: (options.programs ?? []).map(path => path.replaceAll('\\', '/')), log: log.replaceAll('\\', '/') }), { mode: 0o600 });
-  const command = [process.execPath, fileURLToPath(new URL('./guard.mjs', import.meta.url)), policy].map(quote).join(' ');
+  const guard = join(root, 'guard.mjs');
+  await copyFile(new URL('./guard.mjs', import.meta.url), guard);
+  const command = [process.execPath, guard].map(quote).join(' ');
   const hook = [{ hooks: [{ id: 'ripcord-guard', shell: 'bash', command, onFailure: 'block' }] }];
   await writeFile(hooks, JSON.stringify({ hooks: { PreToolUse: hook, PermissionRequest: hook } }), { mode: 0o600 });
   return { prompt, hooks, result, log };
