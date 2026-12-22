@@ -1,0 +1,298 @@
+import { readFile } from 'node:fs/promises';
+import { isAbsolute, relative } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { GitHub, type GitHubOptions } from '../src/github/github.js';
+import { GitError } from '../src/git/git.js';
+import { Unavailable } from '../src/durable/errors.js';
+import type { ProcessResult } from '../src/process/run-process.js';
+import { createRedactor } from '../src/redact.js';
+import { temporary } from './helpers.js';
+
+const head = 'a'.repeat(40);
+const mergeCommit = 'c'.repeat(40);
+const redact = createRedactor([]);
+const request = { branch: 'ripcord/undo-abc', base: 'main', head, title: 'Undo', body: 'Evidence', draft: false };
+const pr = { number: 7, state: 'OPEN', headRefName: request.branch, headRefOid: head, baseRefName: 'main',
+  isDraft: false, isCrossRepository: false, url: 'https://github.com/example/fork/pull/7' };
+function output(data: unknown, fields: Partial<ProcessResult> = {}): ProcessResult {
+  return { exitCode: 0, signal: null, stdout: JSON.stringify(data), stderr: '', timedOut: false,
+    aborted: false, truncated: false, lingering: false, durationMs: 1, ...fields };
+}
+
+describe('GitHub publication boundaries', () => {
+  it.each(['Ripcord/x', 'RIPCORD/x', 'ripcord//x', 'ripcord/x//y', 'ripcord/x.lock', 'ripcord/x.lock/y',
+    'ripcord/x.', 'ripcord/.x', 'ripcord/x/..', 'ripcord/x\u007f', 'ripcord/x\u0001', 'ripcord/x@{1}'])('rejects invalid branch %j before a command', async branch => {
+    const run = vi.fn(() => Promise.resolve(''));
+    const github = new GitHub({ fork: 'example/fork', redact, hub: { git: { run, resolveCommit: () => Promise.resolve(head) } } });
+    await expect(github.branchHead(branch)).rejects.toThrow('ripcord/');
+    await expect(github.pushBranch({ hub: { git: { run, resolveCommit: () => Promise.resolve(head) } }, branch, commit: head, expected: '' })).rejects.toThrow('ripcord/');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('excludes cross-repository requests and nonmatching branches', async () => {
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath,
+      runner: () => Promise.resolve(output([pr, { ...pr, number: 8, isCrossRepository: true }, { ...pr, number: 9, headRefName: 'Ripcord/x' }])) });
+    expect(await github.openPullRequests()).toEqual([pr]);
+  });
+
+  it.each(['cross', 'wrong-branch', 'wrong-head'])('does not mutate an unverified request (%s)', async mode => {
+    const changes: string[] = [];
+    const value = { ...pr, isCrossRepository: mode === 'cross', headRefName: mode === 'wrong-branch' ? 'other' : pr.headRefName,
+      headRefOid: mode === 'wrong-head' ? 'b'.repeat(40) : head };
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner: execution => {
+      if (execution.args.some(arg => ['edit', 'ready', 'merge', 'close'].includes(arg))) changes.push(execution.args.join(' '));
+      return Promise.resolve(output(execution.args.includes('list') ? [value] : value));
+    } });
+    await expect(github.ensurePullRequest(request)).rejects.toThrow();
+    await expect(github.mergePullRequest({ number: 7, head, base: 'main' })).rejects.toThrow();
+    if (mode !== 'wrong-head') await expect(github.closePullRequest(7)).rejects.toThrow();
+    expect(changes).toEqual([]);
+  });
+
+  it('checks the head again before changing draft status', async () => {
+    let views = 0;
+    const changes: string[] = [];
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner: execution => {
+      if (execution.args.includes('ready')) changes.push('ready');
+      const value = { ...pr, isDraft: true, headRefOid: execution.args.includes('view') && ++views > 1 ? 'b'.repeat(40) : head };
+      return Promise.resolve(output(execution.args.includes('list') ? [value] : value));
+    } });
+    await expect(github.ensurePullRequest(request)).rejects.toThrow('head does not match');
+    expect(changes).toEqual([]);
+  });
+
+  it.each(['baseRefName', 'isDraft'] as const)('checks %s in the final read', async field => {
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner: execution => {
+      const value = { ...pr, [field]: field === 'baseRefName' ? 'other' : true };
+      return Promise.resolve(output(execution.args.includes('list') ? [value] : value));
+    } });
+    await expect(github.ensurePullRequest(request)).rejects.toThrow('base or draft');
+  });
+
+  it.each([false, true])('uses a temporary body file and removes it, including on failure (%s)', async fail => {
+    const cwd = await temporary();
+    const body = 'x'.repeat(33000);
+    let bodyFile = '';
+    const github = new GitHub({ fork: 'example/fork', redact, cwd, command: process.execPath, runner: async execution => {
+      if (execution.args.includes('edit')) {
+        expect(execution.args).not.toContain('--body');
+        expect(execution.args).not.toContain(body);
+        bodyFile = execution.args[execution.args.indexOf('--body-file') + 1] ?? '';
+        const rel = relative(cwd, bodyFile);
+        expect(isAbsolute(rel) || rel.startsWith('..')).toBe(true);
+        expect(await readFile(bodyFile, 'utf8')).toBe(body);
+        if (fail) return output({}, { exitCode: 1, stderr: 'publication rejected' });
+      }
+      return output(execution.args.includes('list') ? [pr] : pr);
+    } });
+    if (fail) await expect(github.ensurePullRequest({ ...request, body })).rejects.toThrow('publication rejected');
+    else expect(await github.ensurePullRequest({ ...request, body })).toEqual(pr);
+    expect(bodyFile).not.toBe('');
+    await expect(readFile(bodyFile)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it.each(['Failed to connect', 'Could not connect to server', 'the remote end hung up unexpectedly', 'early EOF',
+    'unexpected EOF', 'i/o timeout', 'was submitted too quickly', 'Connection timed out', 'Connection was reset'])('retries Git and gh transient failures: %s', async message => {
+    const run = () => Promise.reject(new Error(message));
+    const github = new GitHub({ fork: 'example/fork', redact, retryMs: 0, command: process.execPath,
+      runner: () => Promise.resolve(output({}, { exitCode: 1, stderr: message })) });
+    await expect(github.pushBranch({ hub: { git: { run, resolveCommit: () => Promise.resolve(head) } }, branch: request.branch, commit: head, expected: '' })).rejects.toBeInstanceOf(Unavailable);
+    await expect(github.closePullRequest(7)).rejects.toBeInstanceOf(Unavailable);
+  });
+
+  it.each(['EOF', 'context deadline exceeded', 'Client.Timeout exceeded', 'stream error',
+    'Something went wrong while executing your query', 'network', 'HTTP 503'])('retries transient gh text only on failure: %s', async message => {
+    const failed = new GitHub({ fork: 'example/fork', redact, retryMs: 0, command: process.execPath,
+      runner: () => Promise.resolve(output({}, { exitCode: 1, stderr: message })) });
+    await expect(failed.closePullRequest(7)).rejects.toBeInstanceOf(Unavailable);
+    const runner = vi.fn<NonNullable<GitHubOptions['runner']>>(execution => Promise.resolve(output(execution.args.includes('view') ? pr : {}, { stderr: message })));
+    const succeeded = new GitHub({ fork: 'example/fork', redact, retryMs: 0, command: process.execPath, runner });
+    await expect(succeeded.closePullRequest(7)).resolves.toBeUndefined();
+    expect(runner).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['base', { ...pr, baseRefName: 'other' }],
+    ['head', { ...pr, headRefOid: 'b'.repeat(40) }],
+    ['closed', { ...pr, state: 'CLOSED' }],
+  ] as const)('does not retry a merge after the %s changed', async (_name, changed) => {
+    const calls: string[] = [];
+    let mergeCalls = 0;
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath,
+      now: () => 0, random: () => 0, retryMs: 5000, sleep: () => Promise.resolve(), runner: execution => {
+        if (execution.args.includes('view')) {
+          calls.push('view');
+          return Promise.resolve(output(mergeCalls === 0 ? pr : changed));
+        }
+        calls.push('merge');
+        mergeCalls++;
+        return Promise.resolve(mergeCalls === 1 ? output({}, { exitCode: 1, stderr: 'HTTP 503' }) : output({}));
+      } });
+    await expect(github.mergePullRequest({ number: 7, head, base: 'main' })).rejects.toBeInstanceOf(Unavailable);
+    expect(calls).toEqual(['view', 'merge', 'view']);
+    expect(mergeCalls).toBe(1);
+  });
+
+  it('returns the confirmed merge commit after a lost response without waiting or merging again', async () => {
+    let state = 'OPEN';
+    let mergeCalls = 0;
+    const calls: string[] = [];
+    const sleep = vi.fn(() => Promise.resolve());
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath,
+      now: () => 0, random: () => 0, retryMs: 300000, sleep, runner: execution => {
+        if (execution.args.includes('view')) { calls.push('view'); return Promise.resolve(output({ ...pr, state, mergeCommit: state === 'MERGED' ? { oid: mergeCommit } : null })); }
+        calls.push('merge');
+        mergeCalls++;
+        state = 'MERGED';
+        return Promise.resolve(mergeCalls === 1 ? output({}, { exitCode: 1, stderr: 'EOF' }) : output({}));
+      } });
+    await expect(github.mergePullRequest({ number: 7, head, base: 'main' })).resolves.toBe(mergeCommit);
+    expect(mergeCalls).toBe(1);
+    expect(calls).toEqual(['view', 'merge', 'view']);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it('requires new checks and approval after a transient failure leaves the request open', async () => {
+    const calls: string[] = [];
+    let merges = 0;
+    const sleep = vi.fn(() => Promise.resolve());
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath,
+      now: () => 0, random: () => 0, retryMs: 300000, sleep, runner: execution => {
+        if (execution.args.includes('view')) { calls.push('view'); return Promise.resolve(output(pr)); }
+        calls.push('merge');
+        return Promise.resolve(++merges === 1 ? output({}, { exitCode: 1, stderr: 'HTTP 503' }) : output({}));
+      } });
+    const result = github.mergePullRequest({ number: 7, head, base: 'main' });
+    await expect(result).rejects.toBeInstanceOf(Unavailable);
+    await expect(result).rejects.toThrow('Repeat the undo checks and ask for approval again.');
+    expect(calls).toEqual(['view', 'merge', 'view']);
+    expect(merges).toBe(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['wrong head', { ...pr, state: 'MERGED', headRefOid: 'b'.repeat(40), mergeCommit: { oid: mergeCommit } }],
+    ['missing commit', { ...pr, state: 'MERGED', mergeCommit: null }],
+    ['invalid commit', { ...pr, state: 'MERGED', mergeCommit: { oid: 'invalid' } }],
+  ])('does not confirm a lost merge response with %s', async (_name, value) => {
+    const calls: string[] = [];
+    let attempted = false;
+    const sleep = vi.fn(() => Promise.resolve());
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, sleep, runner: execution => {
+      if (execution.args.includes('view')) { calls.push('view'); return Promise.resolve(output(attempted ? value : pr)); }
+      attempted = true;
+      calls.push('merge');
+      return Promise.resolve(output({}, { exitCode: 1, stderr: 'EOF' }));
+    } });
+    await expect(github.mergePullRequest({ number: 7, head, base: 'main' })).rejects.toBeInstanceOf(Unavailable);
+    expect(calls).toEqual(['view', 'merge', 'view']);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it.each(['HTTP 503', 'Permission denied'])('does not retry a failed reconciliation read: %s', async stderr => {
+    const calls: string[] = [];
+    let attempted = false;
+    const sleep = vi.fn(() => Promise.resolve());
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, sleep, runner: execution => {
+      if (execution.args.includes('view')) {
+        calls.push('view');
+        return Promise.resolve(attempted ? output({}, { exitCode: 1, stderr }) : output(pr));
+      }
+      attempted = true;
+      calls.push('merge');
+      return Promise.resolve(output({}, { exitCode: 1, stderr: 'EOF' }));
+    } });
+    await expect(github.mergePullRequest({ number: 7, head, base: 'main' })).rejects.toBeInstanceOf(Unavailable);
+    expect(calls).toEqual(['view', 'merge', 'view']);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it('returns an already merged request without another merge command', async () => {
+    const runner = vi.fn(() => Promise.resolve(output({ ...pr, state: 'MERGED', mergeCommit: { oid: mergeCommit } })));
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner });
+    await expect(github.mergePullRequest({ number: 7, head, base: 'main' })).resolves.toBe(mergeCommit);
+    expect(runner).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps retries for non-merge mutations', async () => {
+    const calls: string[] = [];
+    let closes = 0;
+    const sleep = vi.fn(() => Promise.resolve());
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, sleep,
+      now: () => 0, random: () => 0, runner: execution => {
+        if (execution.args.includes('view')) { calls.push('view'); return Promise.resolve(output(pr)); }
+        calls.push('close');
+        return Promise.resolve(++closes === 1 ? output({}, { exitCode: 1, stderr: 'HTTP 503' }) : output({}));
+      } });
+    await expect(github.closePullRequest(7)).resolves.toBeUndefined();
+    expect(calls).toEqual(['view', 'close', 'close']);
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['CLOSED', 'MERGED'])('closing a %s request is already complete', async state => {
+    const runner = vi.fn(() => Promise.resolve(output({ ...pr, state, mergeCommit: state === 'MERGED' ? { oid: mergeCommit } : null })));
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner });
+    await expect(github.closePullRequest(7)).resolves.toBeUndefined();
+    expect(runner).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['close', 'merge'] as const)('reconciles %s after losing the successful response', async operation => {
+    let state = 'OPEN';
+    let changes = 0;
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner: execution => {
+      if (execution.args.includes(operation)) {
+        changes++;
+        state = operation === 'close' ? 'CLOSED' : 'MERGED';
+        return Promise.resolve(output({}, { exitCode: 1, stderr: 'response lost after mutation' }));
+      }
+      return Promise.resolve(output({ ...pr, state, mergeCommit: state === 'MERGED' ? { oid: mergeCommit } : null }));
+    } });
+    const act = () => operation === 'close' ? github.closePullRequest(7) : github.mergePullRequest({ number: 7, head, base: 'main' });
+    await expect(act()).rejects.toThrow('response lost');
+    await expect(act()).resolves.toBe(operation === 'close' ? undefined : mergeCommit);
+    expect(changes).toBe(1);
+  });
+
+  it.each([
+    ['OPEN', head, 'other', 'base does not match'], ['MERGED', head, 'other', 'base does not match'],
+    ['MERGED', 'b'.repeat(40), 'main', 'head does not match'], ['CLOSED', head, 'main', 'closed and cannot be merged'],
+  ])('does not merge an invalid request: %s, %s, %s', async (state, headRefOid, baseRefName, error) => {
+    const runner = vi.fn(() => Promise.resolve(output({ ...pr, state, headRefOid, baseRefName })));
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner });
+    await expect(github.mergePullRequest({ number: 7, head, base: 'main' })).rejects.toThrow(error);
+    expect(runner).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['CLOSED', 'MERGED'])('still requires OPEN in find, verified and openPullRequests (%s)', async state => {
+    for (const closedList of [false, true]) {
+      const changes: string[] = [];
+      const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner: execution => {
+        if (execution.args.some(arg => ['edit', 'ready', 'create'].includes(arg))) changes.push(execution.args.join(' '));
+        const value = { ...pr, state };
+        return Promise.resolve(output(execution.args.includes('list') ? [closedList ? value : pr] : value));
+      } });
+      await expect(github.ensurePullRequest(request)).rejects.toThrow();
+      if (closedList) await expect(github.openPullRequests()).rejects.toThrow();
+      expect(changes).toEqual([]);
+    }
+  });
+
+  it('recognizes a Git time limit even when Git supplies a non-null exit code', async () => {
+    let clock = 0;
+    const run = (_args: readonly string[], options?: { timeoutMs?: number }): Promise<string> => {
+      expect(options?.timeoutMs).toBe(30_000);
+      clock = 30_000;
+      return Promise.reject(new GitError('git push', 'Git did not complete successfully', 1));
+    };
+    const github = new GitHub({ fork: 'example/fork', redact, retryMs: 0, now: () => clock });
+    await expect(github.pushBranch({ hub: { git: { run, resolveCommit: () => Promise.resolve(head) } }, branch: request.branch, commit: head, expected: '' })).rejects.toBeInstanceOf(Unavailable);
+  });
+
+  it('retries command time limits from both process interfaces', async () => {
+    const github = new GitHub({ fork: 'example/fork', redact, retryMs: 0, command: process.execPath,
+      runner: () => Promise.resolve(output({}, { exitCode: null, timedOut: true })) });
+    const run = () => Promise.reject(new GitError('git push', 'Git did not complete successfully', null));
+    await expect(github.pushBranch({ hub: { git: { run, resolveCommit: () => Promise.resolve(head) } }, branch: request.branch, commit: head, expected: '' })).rejects.toBeInstanceOf(Unavailable);
+    await expect(github.closePullRequest(7)).rejects.toBeInstanceOf(Unavailable);
+  });
+});

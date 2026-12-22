@@ -1,0 +1,65 @@
+{
+ "schema_version": 1,
+ "session_id": "sess_af67d0bbec0b2df0",
+ "outcome": {
+  "status": "completed"
+ },
+ "exit_code": 0,
+ "exit_classification": "success",
+ "turn_ids": [
+  "turn-1"
+ ],
+ "final_text": "`src/a.js` contains `const a = 1;`, and the latest commit is `ef365b12c8666bf01afda751ebfbc37586619d5c probe`.",
+ "stop_reason": "end_turn",
+ "tools": {
+  "calls": 2,
+  "successes": 2,
+  "errors": 0,
+  "denials": 0
+ },
+ "permissions": {
+  "mode": "fail-on-ask",
+  "auto_approved": 0,
+  "denied": 0
+ },
+ "usage": {
+  "turn": {
+   "input_tokens": 28532,
+   "output_tokens": 150,
+   "reasoning_output_tokens": 0,
+   "cached_input_tokens": 27104,
+   "cache_write_input_tokens": 0,
+   "estimated_usd_micros": 7065,
+   "usd_origin": "local_estimate",
+   "priced_provider_calls": 3,
+   "provider_request_attempts": 3,
+   "provider_tool_items_raw": 4,
+   "provider_tool_calls_effective": 2,
+   "provider_tool_aliases_reconciled": 2
+  },
+  "session": {
+   "input_tokens": 28532,
+   "output_tokens": 150,
+   "reasoning_output_tokens": 0,
+   "cached_input_tokens": 27104,
+   "cache_write_input_tokens": 0,
+   "estimated_usd_micros": 7065,
+   "usd_origin": "local_estimate",
+   "priced_provider_calls": 3,
+   "provider_request_attempts": 3,
+   "provider_tool_items_raw": 4,
+   "provider_tool_calls_effective": 2,
+   "provider_tool_aliases_reconciled": 2
+  }
+ },
+ "provider": "openai_compatible",
+ "configured_model": "gpt-6.1-sol",
+ "effective_model": "gpt-6.1-sol",
+ "memory_extraction_route": {
+  "provider": "openai_compatible",
+  "model": "gpt-6.1-terra"
+ },
+ "model_steps": 3,
+ "sandbox_degraded": false,
+ "approval_bypass": false
+}

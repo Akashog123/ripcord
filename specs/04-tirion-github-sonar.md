@@ -55,10 +55,14 @@ Uses the `gh` program with argument arrays, so that no token passes through our 
 - `ensurePullRequest({ branch, base, head, title, body, draft })`: look for the open pull request of this branch first. Update
   its text when it is there, else create it. Then read it back: it must be open, and its head must be `head`, else throw.
   This makes a repeat after a crash harmless.
-- `mergePullRequest({ number, head })` with `--match-head-commit`, used only by `ripcord undo`. `closePullRequest(number)`,
-  used only for the canary.
+- `mergePullRequest({ number, head, base }): Promise<string>`, used only by `ripcord undo`, checks the head and base and
+  merges once with `--match-head-commit`. It returns the confirmed merge commit. After a temporary merge failure, read
+  the pull request once without retrying: return its merge commit only when it is `MERGED` with the expected head.
+  Otherwise throw `Unavailable` so that undo repeats its checks and asks for approval again. Never wait and merge again.
+  `closePullRequest(number)` is used only for the canary.
 - Every call names the fork explicitly (`--repo owner/name`), so that nothing can ever be opened on the original project.
-- Rate limits and network errors: wait and try again for at most 5 minutes, then `Unavailable`.
+- Except for the merge and its confirmation read above, rate limits and network errors wait and retry for at most
+  5 minutes, then throw `Unavailable`.
 
 ## src/sonar/client.ts
 Plain `fetch` to the SonarQube Cloud REST API. A token is optional and is sent only to `SONAR_HOST_URL`.
@@ -71,9 +75,7 @@ Plain `fetch` to the SonarQube Cloud REST API. A token is optional and is sent o
   severity. More than 10,000 is an error, not a cut list.
 - 429 and 5xx: wait with jitter, honour `Retry-After`, at most 5 minutes, then `Unavailable`. 401 and 403: stop at once
   with a message that names the missing permission. Answers are checked with zod; an unknown shape is an error.
-- `src/sonar/scanner.ts`: for people who analyse from CI. It starts `SONAR_SCANNER_BIN` when set, else the `@sonar/scan`
-  package, as a child process with the token in the environment. It always passes the pull request parameters, because
-  without them the code is analysed as the main branch. Nothing in the night shift needs it.
+SonarQube Cloud analyses pull requests through Automatic Analysis. No scanner is needed.
 
 ## Tests
 - The guard, as a table of calls: allowed and forbidden edits, `..`, other letter case, an absolute path, a patch with two

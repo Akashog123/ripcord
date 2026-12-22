@@ -1,0 +1,1 @@
+export const overloadedError = 'error: provider stream failed: OpenAI-compatible (custom) stream error (server_is_overloaded): Our servers are currently overloaded. Please try again later.; retry after 359000ms; try again\n  next: retry it in the session with `tirion --resume sess_...`';
