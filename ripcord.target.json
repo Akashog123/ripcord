@@ -1,0 +1,16 @@
+{
+  "repo": "Akashog123/fastify",
+  "baseBranch": "main",
+  "releasesFrom": "https://github.com/fastify/fastify.git",
+  "source": ["fastify.js", "lib/**", "build/**", "types/**", "fastify.d.ts"],
+  "tests": ["test/**"],
+  "testFiles": ["test/**/*.test.js", "test/**/*.test.mjs"],
+  "runTest": ["--max-old-space-size=512", "--test-reporter={reporter}", "--test-timeout=8000", "{file}"],
+  "checks": [{ "name": "lint", "args": ["{deps}/node_modules/eslint/bin/eslint.js"] }],
+  "install": ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--before=2026-12-14T20:00:00Z"],
+  "skipTitles": ["^chore", "^Bumped v", "^v?\\d+\\.\\d+\\.\\d+", "^build\\(deps", "^Revert "],
+  "skipFiles": [],
+  "days": 180,
+  "limit": 100,
+  "sonarProject": "Akashog123_fastify"
+}
