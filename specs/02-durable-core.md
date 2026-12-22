@@ -38,10 +38,15 @@ from an injected clock and are stored as ISO-8601 UTC.
   `closeItem` writes the outcome and its event in one transaction. `postpone(key, until, reason)`.
 - `step_start`: one row each time a step handler starts (item, epoch, step, time).
 - `spend`: id, item, source (`omega` or `tirion`), reserved and settled amounts in whole micro-dollars. A
-  reservation belongs to one run and has a unique id. Reserve the cap before a run and settle the real amount after
-  it. `spentMicros(shift)` counts an unsettled reservation in full, because money spent before a crash must not
-  vanish. On a resume the caller may settle an open reservation with the amount that the tool itself recorded.
-  Settling twice is an error. `reserve` refuses, in the same transaction, when the budget would be exceeded.
+  reservation belongs to one run and has a unique id. Reserve a positive cap before a run and settle the real
+  amount after it; a zero cap is a `RangeError`. `spentMicros(shift)` counts an unsettled reservation in full,
+  because money spent before a crash must not vanish. `reserve` checks atomically: settled amounts plus the cap
+  above the budget throw `BudgetExceeded`; when only open reservations block the cap, it throws
+  `Unavailable('Other work has reserved the rest of the budget', 60000)` instead.
+  On a resume the caller may settle an open reservation with the amount that the tool itself recorded, or call
+  `settleOpen(shift): { count, micros }` to settle all open reservations of that shift at their reserved amounts
+  in one transaction. It returns their count and total reserved micro-dollars; repeating it returns zeros.
+  Settling an individual reservation twice is an error.
 - `event`: sequence, time, shift, level, kind, item, message, JSON data. Append-only: triggers refuse `UPDATE`
   and `DELETE`.
 
@@ -49,12 +54,15 @@ from an injected clock and are stored as ISO-8601 UTC.
 `runSteps({ item, epoch, steps, signal })` runs one epoch. A step is `{ id, run(prior, signal), reconcile? }`; both
 return plain JSON (checked: a `Date` or an `Error` would come back from the journal as `{}`).
 
-There are three ways out of a step, and they must never be confused:
+These outcomes of a step must never be confused:
 - `throw new Verdict(evidence)`: the work was looked at and is not good. This is final. `evidence` is JSON.
 - `throw new Unavailable(message, retryAfterMs?)`: a service was down. The step stays `started`, the start does not
   count, and `runSteps` returns `{ status: 'unavailable' }`.
-- Any other throw is a crash. The step stays `started` and is tried again, at most `maxStarts` times (default 5).
-  After that the result is `{ status: 'poisoned', step }`.
+- `BudgetExceeded` ends the step as `poisoned` without a retry or pause.
+- Any other throw is a crash. It counts toward `maxStarts` (default 5), including a failed journal save or its
+  event. Retry pauses are 1, 5, 15 and 30 seconds. After a crash reaches the limit, the `runSteps` loop allows
+  exactly one more pass for that step id to reconcile and persist finished work. Another crash of that step ends
+  as `{ status: 'poisoned', step, evidence }`, with the last error text. Rescue passes are tracked per step id.
 An abort is passed on as an abort. The step stays `started`, and the start does not count.
 
 How it is done. This was tested with a `SIGKILL` at all 114 points of an item with three attempts:
@@ -66,7 +74,8 @@ How it is done. This was tested with a `SIGKILL` at all 114 points of an item wi
    whose `save` refuses a `failed` record unless the handler threw a `Verdict`.
 4. Before a handler runs again after an earlier start, call `reconcile(prior)`. It returns the finished result when
    the work was already done (for example the commit is kept in the hub). Do this before looking at `maxStarts`, so
-   that finished work is adopted and never called poisoned. Then record the start, then call `run`.
+   that finished work can be adopted on the final rescue pass. If storing the adopted result crashes again,
+   give up with its last reason rather than looping without a limit. Then record the start, then call `run`.
 5. Results and evidence go through the redactor before Omega stores them.
 6. Emit an event for each step: `started`, `finished`, `skipped` (replayed), `adopted` (reconciled), `verdict`,
    `unavailable`, `crashed`, with the start number (`start 2 of 5`) when it is not the first.
@@ -90,7 +99,9 @@ Text goes through the redactor, and control characters and line breaks are escap
 line. After a crash the last line may be half-written: end it with a line break before appending, and never
 rewrite the file. On a resume write one banner line for each item that was open and had started:
 `RESUMING INTERRUPTED SHIFT <id>: <item> continues at step <n> of <total> (<step>) of <epoch>, <k> finished steps will not run again`.
-The numbers come from the journal.
+The numbers come from the journal. `resume` requires the caller's `maxAttempts`; `maxStarts` defaults to 5.
+When the attempt or start limit has been reached, the banner says `no attempts left after <epoch>` or
+`no starts left for <step>` instead of promising another try.
 
 ## src/durable/lessons.ts
 `SqliteMemoryStore` in `.ripcord/lessons.sqlite`. `remember({ key, files, text })` looks for the same key first, so a
