@@ -63,8 +63,8 @@ describe('plain morning reading regressions', () => {
 
   it.each([
     { state: 'conflict' as const, same: true, label: 'could not' },
-    { state: 'clean' as const, same: true, label: 'could, and we got the same' },
-    { state: 'clean' as const, same: false, label: 'could, and we differ' },
+    { state: 'clean' as const, same: true, label: 'same result' },
+    { state: 'clean' as const, same: false, label: 'different result' },
     { state: 'clean' as const, same: null, label: 'could; comparison unknown' },
     { state: 'gone' as const, same: true, label: 'unknown' },
   ])('keeps Git state separate from the comparison: $state, $same', ({ state, same, label }) => {

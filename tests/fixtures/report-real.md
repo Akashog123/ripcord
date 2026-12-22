@@ -21,8 +21,8 @@ Tirion matched Git's exact undo in 2 of 2 cases where Git could do it alone.
 | Change | Git alone | Tests that notice | Undo it |
 | --- | --- | --- | --- |
 | #6845 fix: clear trailer state when removing all trailers | could not | test/reply-trailers.test.js: remove all trailers should behave like no trailers were registered and 1 more | npx ripcord undo 6845 |
-| #7381 fix(404): route unknown HTTP/2 methods to the not-found handler | could, and we got the same | test/http2/unknown-http-method.test.js: encapsulated not-found handler and 2 more | npx ripcord undo 7381 |
-| #7380 perf: do not read req.headers in the route handler | could, and we got the same | test/request-headers-lazy.test.js: does not read the request headers for a route that does not use them | npx ripcord undo 7380 |
+| #7381 fix(404): route unknown HTTP/2 methods to the not-found handler | same result | test/http2/unknown-http-method.test.js: encapsulated not-found handler and 2 more | npx ripcord undo 7381 |
+| #7380 perf: do not read req.headers in the route handler | same result | test/request-headers-lazy.test.js: does not read the request headers for a route that does not use them | npx ripcord undo 7380 |
 
 ## 3:40 AM confessions
 

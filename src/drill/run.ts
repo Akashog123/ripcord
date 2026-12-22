@@ -1,4 +1,5 @@
 import { join, dirname } from 'node:path';
+import { countText } from '../durable/count.js';
 import { writeFile } from 'node:fs/promises';
 import { acquireInstanceLock, AlreadyRunningError, openDurable } from '../durable/index.js';
 import { recordResume, recordShiftStart, resumeLog } from '../pipeline/resume.js';
@@ -50,7 +51,7 @@ async function resume(tools: Tools, shift: string): Promise<number> {
   const last = ledger.events().at(-1);
   const seconds = last ? Math.max(0, Math.floor((Date.now() - Date.parse(last.time)) / 1000)) : 0;
   tools.log.append({ sequence: 0, time: new Date().toISOString(), shift, kind: 'resume', level: 'INFO', data: null,
-    message: `Found ${String(changeItems(tools, shift, true).length)} open changes. Down for ${String(seconds)} seconds.` }, 'RESUME');
+    message: `Found ${countText(changeItems(tools, shift, true).length, 'open change')}. Down for ${countText(seconds, 'second')}.` }, 'RESUME');
   recordResume(tools, ledger.resumeShift(shift));
   releaseUnusedAttemptReservations(tools, shift);
   ledger.settleOpen(shift);
@@ -107,7 +108,7 @@ async function execute(root: string, fixture: Fixture, durable: Durable, options
     durable.ledger.endShift(shift.id);
     await report(tools, root, shift.id);
     const exit = table(tools, fixture, shift.id, options.terminal);
-    options.terminal.write(`DRILL ${String(skipped)} finished steps were not run again.`);
+    options.terminal.write(`DRILL ${countText(skipped, 'finished step was not run again', 'finished steps were not run again')}.`);
     options.terminal.write(`DRILL HTML report: ${join(root, 'morning-report.html')}`);
     options.terminal.write('DRILL Run npx ripcord doctor to prepare a real night.');
     await writeFile(join(root, '.finished'), 'DRILL complete\n');

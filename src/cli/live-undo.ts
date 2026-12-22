@@ -2,10 +2,9 @@ import { join } from 'node:path';
 import { loadConfig } from '../config.js';
 import { acquireInstanceLock, AlreadyRunningError } from '../durable/instance-lock.js';
 import { createGitHub } from '../github/github.js';
-import { createEvidence, type Baseline } from '../pipeline/tools.js';
 import { payload } from '../pipeline/state.js';
 import { createRedactor } from '../redact.js';
-import { compare, recountedBaseline } from '../rehearse/baseline.js';
+import { compare, measureBaseline, recountedBaseline } from '../rehearse/baseline.js';
 import { compareChecks, runChecks } from '../rehearse/checks.js';
 import { runSuite } from '../rehearse/suite.js';
 import { removedTests } from '../rehearse/witness.js';
@@ -14,13 +13,11 @@ import { resolveSonarHost } from '../sonar/host.js';
 import { loadTarget } from '../target/target.js';
 import { Workspace } from '../target/workspace.js';
 import { renderCard, type Card } from '../report/index.js';
-import { storedValue } from '../report/collect-journal.js';
 import { requireCommit } from '../git/git.js';
 import { storedCard } from './read.js';
 import { openLedger, type Locations } from './stored.js';
 import { CommandError, terminalText, type Terminal } from './terminal.js';
 import { MergeDifference, undoCard, type UndoServices } from './undo.js';
-import { refreshMergeBaseline } from './merge-baseline.js';
 
 async function servicesFor(paths: Locations, env: NodeJS.ProcessEnv, shift: string, card: Card, terminal: Terminal, warnings: string[]): Promise<{ branch: string; services: UndoServices }> {
   const config = loadConfig(env, paths.cwd);
@@ -42,18 +39,32 @@ async function servicesFor(paths: Locations, env: NodeJS.ProcessEnv, shift: stri
       const parent = (await hub.git.run(['rev-parse', `${commit}^1`])).trim();
       requireCommit(parent); return parent;
     },
+    testedMain: commit => {
+      using ledger = openLedger(paths);
+      const events = ledger.events(0, { item: `${shift}/${card.name}`, kind: 'undo-merged' });
+      for (const event of events.reverse()) {
+        const data = event.data;
+        if (data && typeof data === 'object' && !Array.isArray(data) && data.commit === commit && data.final === card.final && typeof data.main === 'string') return Promise.resolve(data.main);
+      }
+      return Promise.resolve(null);
+    },
+    recordMerge: (commit, main) => {
+      using ledger = openLedger(paths);
+      ledger.appendEvent({ shift, item: `${shift}/${card.name}`, kind: 'undo-merged', level: 'INFO',
+        message: 'Undo merge and tested main recorded.', data: { commit, main, final: card.final } });
+      return Promise.resolve();
+    },
     checkMerge: async (_card, main) => {
       using ledger = openLedger(paths);
       const item = ledger.items(shift).find(item => item.name === card.name);
       if (!item || !card.final) throw new Error('Stored merge inputs missing');
       const data = payload(item);
-      const storedBaseline = storedValue<Baseline>(await createEvidence(join(paths.state, 'evidence')).read(data.baseline));
       await hub.git.run(['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
         'fetch', '--no-tags', '--refmap=', '--', `https://github.com/${target.repo}.git`, main]);
       const prepared = await workspace.prepare(main);
+      const baseline = await measureBaseline({ hub, base: main, root: prepared.root, target, nodeModules: prepared.nodeModules });
       const folder = await hub.folder(main, { root: prepared.root, label: 'undo-merge' });
       try {
-        const baseline = await refreshMergeBaseline(storedBaseline, { folder, target, nodeModules: prepared.nodeModules });
         await folder.git.run(['-c', 'user.name=Ripcord', '-c', 'user.email=ripcord@localhost', 'merge', '--no-commit', '--no-ff', card.final]);
         const packageChanges = await folder.git.run(['diff', '--cached', '--name-only', main, '--', 'package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc']);
         if (packageChanges.trim()) throw new Error('The rollback changes installed packages');

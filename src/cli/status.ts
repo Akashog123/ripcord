@@ -1,3 +1,4 @@
+import { countText } from '../durable/count.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { acquireInstanceLock, AlreadyRunningError } from '../durable/instance-lock.js';
@@ -5,7 +6,7 @@ import type { DurableEvent, Ledger, Shift, WorkItem } from '../durable/ledger.js
 import type { Locations } from './paths.js';
 import { terminalText, type Terminal } from './terminal.js';
 import { liveShifts, openLedger } from './stored.js';
-import { duration, localDate, localTime, outcomeNames, stepNames, wrap } from './presentation.js';
+import { duration, localDate, localTime, outcomeCount, stepNames, wrap } from './presentation.js';
 import { logWord } from '../pipeline/log.js';
 import { presentLog } from './night-log.js';
 
@@ -44,7 +45,7 @@ function stateOf(shift: Shift, events: DurableEvent[], open: number, now: Date, 
   if (shift.ended !== null) return `ended at ${localTime(shift.ended)}`;
   if (running === undefined) return 'open; crew state not known';
   if (running) return `running since ${localTime(shift.started)}, ${duration(Date.parse(shift.plannedEnd) - now.getTime())} left`;
-  return `stopped without an end at ${localTime(events.at(-1)?.time ?? shift.started)}, ${String(open)} change${open === 1 ? ' was' : 's were'} open.`;
+  return `stopped without an end at ${localTime(events.at(-1)?.time ?? shift.started)}, ${countText(open, 'change was', 'changes were')} open.`;
 }
 function spend(ledger: Ledger, shift: Shift, events: DurableEvent[]): string {
   const totals = ledger.database.prepare('SELECT COALESCE(SUM(COALESCE(s.settled,0)),0) AS spent, COALESCE(SUM(CASE WHEN s.settled IS NULL THEN s.reserved ELSE 0 END),0) AS reserved FROM spend s JOIN work_item w ON w.key=s.item WHERE w.shift=?').get(shift.id);
@@ -58,10 +59,7 @@ function counts(items: WorkItem[]): string {
   const totals = new Map<string, number>();
   for (const item of items) if (item.outcome) totals.set(item.outcome, (totals.get(item.outcome) ?? 0) + 1);
   const done = items.filter(item => item.closed !== null).length;
-  const breakdown = totals.size ? ': ' + [...totals].map(([name, count]) => {
-    const words = outcomeNames[name];
-    return String(count) + ' ' + ((count === 1 ? words?.singular : words?.plural) ?? 'not checked');
-  }).join(', ') : '';
+  const breakdown = totals.size ? ': ' + [...totals].map(([name, count]) => outcomeCount(name, count)).join(', ') : '';
   return `${String(done)} done${breakdown}. ${String(items.length - done)} waiting.`;
 }
 export function statusLines(ledger: Ledger, shift: Shift, now = new Date(), running?: boolean): string[] {

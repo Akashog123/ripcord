@@ -106,7 +106,7 @@ describe('answer-first cards', () => {
     expect(notes).toContain('The first router attempt forgot that later code still has a job.');
     const mistake = notes.split('\n').find((line) => line.includes('The first router attempt')) ?? '';
     expect(mistake.match(/#7381 Keep named params on nested routers/gu)).toHaveLength(1);
-    expect(notes).toContain('#7381 Keep named params on nested routers. Keep the newer prefix. It helped with #7382.');
+    expect(notes).toContain('#7381 Keep named params on nested routers. Keep the newer prefix. The planner read it before #7382.');
     expect(notes).not.toContain('c-aaaaaaaaa1');
   });
 });

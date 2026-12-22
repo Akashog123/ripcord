@@ -94,7 +94,7 @@ export async function checkResumeBanner(kind: typeof resumeCases[number]): Promi
       verdict: 'continues with the next attempt after prove-1',
       missing: 'continues in write-1, step list unavailable',
       interrupted: 'continues at step 3 of 3 (tests) of write-1, 2 finished steps will not run again',
-      'next-epoch': 'continues at step 2 of 2 (suite) of prove-1, 1 finished steps will not run again',
+      'next-epoch': 'continues at step 2 of 2 (suite) of prove-1, 1 finished step will not run again',
     }[kind];
     const lines = (await readFile(log.file, 'utf8')).trimEnd().split('\n');
     assert.equal(lines.length, 2);

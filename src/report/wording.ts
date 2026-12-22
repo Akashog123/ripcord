@@ -57,7 +57,7 @@ export function lessonLine(lesson: ReportFacts['lessons'][number], f: ReportFact
     const change = known.find(item => item.name === name);
     return change === undefined ? namedText(name, known) : changeName(change);
   });
-  const helped = used.length === 0 ? line`` : line` It helped with ${joinText(used, ', ')}.`;
+  const helped = used.length === 0 ? line`` : line` The planner read it before ${joinText(used, ', ')}.`;
   return line`${source}${sourceStop} ${text}${punctuation}${helped}`;
 }
 export function specialSentence(s: Summary, f: ReportFacts): Text {

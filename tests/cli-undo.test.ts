@@ -9,6 +9,8 @@ function setup() {
   const services = { pull: vi.fn<UndoServices['pull']>(() => Promise.resolve({ state: 'OPEN', headRefOid: final, baseRefName: 'main' })),
     gate: vi.fn<UndoServices['gate']>(() => Promise.resolve('OK')), main: vi.fn<UndoServices['main']>(() => Promise.resolve(base)),
     firstParent: vi.fn<UndoServices['firstParent']>(() => Promise.resolve(base)),
+    testedMain: vi.fn<UndoServices['testedMain']>(() => Promise.resolve(base)),
+    recordMerge: vi.fn<UndoServices['recordMerge']>(),
     checkMerge: vi.fn<UndoServices['checkMerge']>(), ready: vi.fn<UndoServices['ready']>(),
     merge: vi.fn<UndoServices['merge']>(() => Promise.resolve(merged)), mergeCommit: vi.fn<UndoServices['mergeCommit']>(() => Promise.resolve(merged)) };
   return { card, services };
@@ -61,7 +63,7 @@ it('checks a moved main merge before merging', async () => {
   card.checkMinutes = 0.5;
   const io = terminal();
   services.checkMerge.mockImplementation(() => {
-    expect(io.lines.at(-1)).toMatch(/^\d{2}:\d{2} Main moved since that night\. Running the full suite on the merge, about 30 s\.$/u);
+    expect(io.lines.at(-1)).toMatch(/^\d{2}:\d{2} Main moved since that night\. Running the suite on today's main, then on the merge, about 30 s\.$/u);
     return Promise.resolve();
   });
   await undoCard(card, base, 'main', true, services, io.output);
@@ -119,6 +121,40 @@ it('checks the actual parent again on an already merged retry', async () => {
   services.firstParent.mockResolvedValue(final);
   await expect(undoCard(card, base, 'main', true, services, terminal().output)).rejects.toMatchObject({
     exitCode: 3, message: `Merged, but main had moved to ${final}. This combination was not tested: run the suite on main now.` });
+  expect(services.merge).not.toHaveBeenCalled();
+});
+it('remembers the tested moved main across a repeated undo', async () => {
+  const { card, services } = setup();
+  services.main.mockResolvedValue(final);
+  services.firstParent.mockResolvedValue(final);
+  services.recordMerge.mockImplementation((commit, main) => {
+    expect(commit).toBe(merged);
+    services.testedMain.mockResolvedValue(main);
+    return Promise.resolve();
+  });
+  await undoCard(card, base, 'main', true, services, terminal().output);
+  expect(services.recordMerge).toHaveBeenCalledWith(merged, final);
+  services.pull.mockResolvedValue({ state: 'MERGED', headRefOid: final, baseRefName: 'main' });
+  await expect(undoCard(card, base, 'main', true, services, terminal().output)).resolves.toBeUndefined();
+  expect(services.testedMain).toHaveBeenCalledWith(merged);
+  expect(services.checkMerge).toHaveBeenCalledOnce();
+  expect(services.merge).toHaveBeenCalledOnce();
+});
+it('reports an already merged combination without a local test record as unknown, not refused', async () => {
+  const { card, services } = setup(), io = terminal();
+  services.pull.mockResolvedValue({ state: 'MERGED', headRefOid: final, baseRefName: 'main' });
+  services.testedMain.mockResolvedValue(null);
+  await expect(undoCard(card, base, 'main', true, services, io.output)).resolves.toBeUndefined();
+  expect(io.lines.at(-1)).toBe(`Already merged: ${merged}. It is not known here whether this combination was tested.`);
+  expect(services.firstParent).not.toHaveBeenCalled();
+});
+it.each(['test/500s.test.js', 'connectionTimeout.test.js'])('treats damage in %s as a refusal, not an outage', async name => {
+  const { card, services } = setup();
+  services.main.mockResolvedValue(merged);
+  services.checkMerge.mockRejectedValue(new MergeDifference([name]));
+  const refused = undoCard(card, base, 'main', true, services, terminal().output);
+  await expect(refused).rejects.toMatchObject({ exitCode: 3 });
+  await expect(refused).rejects.toThrow(`The merge differs from the baseline: ${name}`);
   expect(services.merge).not.toHaveBeenCalled();
 });
 it.each([

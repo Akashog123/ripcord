@@ -10,7 +10,7 @@ that is ready to start. `bin` in `package.json` names `ripcord`.
 
 | Command | What it does |
 | --- | --- |
-| `doctor` | checks Node, Git, `gh` and its sign-in, Tirion with a run that costs nothing, the model with one short call, the SonarQube project, free disk and memory, the sleep setting (warns, never changes it) |
+| `doctor` | checks Node, Git, `gh` and its sign-in, Tirion with a run that costs nothing, the model with one short call, the SonarQube project, free disk and memory, sleep and hibernation settings (warns, never changes them) |
 | `start [--hours N] [--limit N]` | the night (spec 05). Starts the same shift again after a crash, without any flag |
 | `status` | open shift, time left, each worker, counts by outcome, last 5 events. Works while a shift is running |
 | `report [--shift id]` | writes the report again from the ledger |
@@ -40,6 +40,19 @@ show both computed amounts and the least total limit rounded up to whole dollars
 If the price exceeds the fixed per-question cap, suggest cheaper models instead of an ineffective larger limit.
 GitHub, preflight and doctor share temporary-failure classification, including rate-limit 403 responses and EOF.
 Preflight lets the night wait for those services; doctor describes the outage rather than advising another login.
+A 5xx number is temporary only when introduced as a status by `HTTP`, `status`, `answered`, `returned` or `error:`;
+pull request numbers and addresses alone are not outages.
+
+Change queries prefer an original PR number. Without `#`, an unmatched number of at least seven digits is also
+matched as a commit prefix, just like other hexadecimal commits, in show, undo and find's stored-card lookup.
+When main moved, undo says `Main moved since that night. Running the suite on today's main, then on the merge, about 2 min.`
+with the recorded duration estimate. Merge differences are refusals even when a test name resembles an outage.
+Store the tested main with the confirmed merge in the ledger. A repeated undo compares the merge's first parent
+with that stored main, not the night base. Without a matching record it exits 0 and says
+`Already merged: <commit>. It is not known here whether this combination was tested.`
+
+On Windows, doctor reads both `STANDBYIDLE` and `HIBERNATEIDLE`. Name each enabled timer with its time
+and the command that disables it; unreadable settings remain unknown, not disabled.
 
 ## src/report/
 `runs/MORNING_REPORT.md` for people on GitHub, and `runs/morning-report.html`, one file without scripts or outside
@@ -57,9 +70,13 @@ Order of the report:
    packs overlapping intervals into the fewest worker rows. Blue filled bars mean ready, grey outlines other outcomes;
    each links to its card and names the change and outcome in a title. Full local hours, restart lines and dated outage
    bands accompany an accessible text description. Scroll the chart, not the page, to keep bars at least 3 px wide.
-   Markdown has an hour-by-hour table of finishes, ready finishes and events instead.
+   Markdown has an hour-by-hour table of finishes, ready finishes and events instead. Restart rows use the last
+   sign of life as their hour and say `last sign of life 00:01, back at 02:01 (2 h later)`, not the time of a kill.
+   A recorded Ctrl+C stop says `stopped by hand`. Recovered nights count as restarts even after the planned end
+   or during final reporting, so neither report claims no restarts or no crashes in those cases.
 3. **Pull these if you must:** Change (number and title, linked), Git alone, Tests that notice, Undo it. Below 640 px
-   HTML rows stack without sideways scrolling. The command stays on one line and is selectable in one click.
+   HTML rows stack without sideways scrolling. At 640 px and above the command stays on one line and is
+   selectable in one click. In both formats the Git alone cells say `could not`, `same result` or `different result`.
 4. **Do not pull these:** `brings_back`, then `tangled` with dependencies, not orders. Omit the section when empty.
 5. **No test would notice:** `unwitnessed`, only when present.
 6. **3:40 AM confessions:** five conditional groups: What we got wrong, What we could not do, What we did not check,
@@ -81,8 +98,8 @@ Order of the report:
    `could not get a clear test result`, also replacing stored `Witness is unclear` shorthand.
 7. **What the crew learned:** lessons with the changes that used them, only when present. Lesson facts use plain
    `c-<10 hex>` change names, not shift keys or attempt labels. Name the source change and title first, then the stored
-   lesson, including older `Earlier attempt: ... Later attempt: ...` text. Add `It helped with #7217.` only when another
-   change used it. Never print `Used by none`. Shortened unchecked lists put `, and N more, listed under "Not checked"
+   lesson, including older `Earlier attempt: ... Later attempt: ...` text. Add `The planner read it before #7217.` only
+   when the lesson was supplied to the planner for another change; do not claim that it helped. Never print `Used by none`. Shortened unchecked lists put `, and N more, listed under "Not checked"
    in the technical details.` before the final full stop.
 8. **The numbers:** a short SonarQube paragraph, small outcome table and label/value vital signs. Include pending
    results; leave out unknown durations rather than displaying a finished night. Derive aggregates in `summarize`.

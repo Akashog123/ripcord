@@ -9,6 +9,6 @@ it.each(['Refused: Lines remained. What worked: Restored logging.', 'Earlier att
     const lesson = { text, from: 'c-aaaaaaaaa1', usedBy: [] };
     expect(plainText(lessonLine(lesson, facts))).toBe('#7381 Keep named params on nested routers. ' + text);
     expect(plainText(lessonLine({ ...lesson, usedBy: ['c-aaaaaaaaa2'] }, facts)))
-      .toBe('#7381 Keep named params on nested routers. ' + text + ' It helped with #7382.');
+      .toBe('#7381 Keep named params on nested routers. ' + text + ' The planner read it before #7382.');
   },
 );

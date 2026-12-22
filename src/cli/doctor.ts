@@ -1,3 +1,4 @@
+import { countText } from '../durable/count.js';
 import { statfs } from 'node:fs/promises';
 import { freemem, tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -114,8 +115,8 @@ export async function doctor(cwd: string, env: NodeJS.ProcessEnv, terminal: Term
   }
   await resources(config, services, check, terminal);
   terminal.write('');
-  const noun = problems === 1 ? 'problem' : 'problems', pronoun = problems === 1 ? 'it' : 'them';
-  const summary = `${String(problems)} ${noun}. Solve ${pronoun} before npx ripcord start.`;
+  const pronoun = problems === 1 ? 'it' : 'them';
+  const summary = `${countText(problems, 'problem')}. Solve ${pronoun} before npx ripcord start.`;
   const ready = notes ? 'Ready for npx ripcord start, apart from the notes above.' : 'Ready for npx ripcord start.';
   terminal.write(problems ? summary : ready);
   return problems ? 1 : 0;
@@ -128,12 +129,16 @@ export function mainsSleepSeconds(text: string): number | null {
 }
 async function sleepSetting(services: DoctorServices, terminal: Terminal): Promise<void> {
   if (services.platform !== 'win32') { doctorLine(terminal, 'note', 'Sleep setting not read. Check that the computer stays awake overnight.'); return; }
+  await powerSetting(services, terminal, 'STANDBYIDLE', 'sleep', 'sleeps', 'standby');
+  await powerSetting(services, terminal, 'HIBERNATEIDLE', 'hibernate', 'hibernates', 'hibernate');
+}
+async function powerSetting(services: DoctorServices, terminal: Terminal, setting: string, noun: string, verb: string, command: string): Promise<void> {
   try {
-    const seconds = mainsSleepSeconds(await services.run('powercfg', ['/query', 'SCHEME_CURRENT', 'SUB_SLEEP', 'STANDBYIDLE']));
-    if (seconds === null) throw new Error('Sleep time missing');
-    if (seconds === 0) doctorLine(terminal, 'ok', 'This computer does not sleep on mains power.');
-    else doctorLine(terminal, 'note', `This computer sleeps after ${duration(seconds * 1000)} on mains power.`, 'For the night: powercfg /change standby-timeout-ac 0');
-  } catch { doctorLine(terminal, 'note', 'The sleep time on mains power could not be read.', 'Check the sleep settings before the night; nothing was changed.'); }
+    const seconds = mainsSleepSeconds(await services.run('powercfg', ['/query', 'SCHEME_CURRENT', 'SUB_SLEEP', setting]));
+    if (seconds === null) throw new Error('Power setting time missing');
+    if (seconds === 0) doctorLine(terminal, 'ok', `This computer does not ${noun} on mains power.`);
+    else doctorLine(terminal, 'note', `This computer ${verb} after ${duration(seconds * 1000)} on mains power.`, `For the night: powercfg /change ${command}-timeout-ac 0`);
+  } catch { doctorLine(terminal, 'note', `The ${noun} time on mains power could not be read.`, 'Check the sleep settings before the night; nothing was changed.'); }
 }
 async function resource(name: string, needed: number, read: () => number | Promise<number>, next: string, check: Check): Promise<void> {
   let bytes: number;

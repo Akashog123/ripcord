@@ -122,13 +122,25 @@ function additions(file: string, patch: string): TraceLine[] {
   return added;
 }
 
-async function plannedRecounts(hub: Hub, base: string, after: string, file: string): Promise<Recounted[]> {
-  const patch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', base, after, '--', file]);
+function numericRecounts(file: string, patch: string): Recounted[] {
   const lines = editHunks(patch).flatMap(hunk => hunk.before.map((text, index) => ({
     file, line: hunk.old + index, text, inserted: [],
   })));
-  // The exact planned tree already validates these edits, including changes outside conflicts.
   return recountEdits(file, patch, lines);
+}
+
+async function plannedRecounts(hub: Hub, base: string, after: string, file: string): Promise<Recounted[]> {
+  const patch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', base, after, '--', file]);
+  // The exact planned tree already validates these edits, including changes outside conflicts.
+  return numericRecounts(file, patch);
+}
+
+async function restoredRecounts(hub: Hub, change: Change, file: string, original: string,
+  patch: string, lines: BlameLine[], own: ReadonlySet<string>): Promise<Recounted[]> {
+  const undo = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', change.commit, change.parent, '--', original]);
+  const expected = numericRecounts(file, undo);
+  const owned = lines.filter(line => own.has(origin(line))).map(line => ({ file, line: line.line, text: line.text, inserted: [] }));
+  return recountEdits(file, patch, owned).filter(line => expected.some(row => row.old === line.old && row.new === line.new));
 }
 
 export async function checkTests({ hub, base, after, change, baseline }: PlanOptions & { after: string; baseline?: Baseline }): Promise<{
@@ -167,7 +179,8 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
     const protectedOnly = new Set([parts.prefix, ...parts.blocks].filter(block => strict.has(block.key))
       .flatMap(block => partLines(block, today)));
     problems.push(...await foreignEdits(hub, base, after, file, lines, own, counted, protectedOnly));
-    recounted.push(...counted);
+    const restored = await restoredRecounts(hub, change, file, original, patch, lines, own);
+    recounted.push(...counted, ...restored.filter(line => !counted.some(row => row.line === line.line)));
     added.push(...additions(file, patch));
   }
   return { problems, added, ...(reviewed || recounted.length ? { recounted } : {}) };

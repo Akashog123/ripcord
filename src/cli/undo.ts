@@ -18,6 +18,8 @@ export interface UndoServices {
   merge(input: { number: number; head: string; base: string }): Promise<string>;
   mergeCommit(number: number): Promise<string | null>;
   firstParent(commit: string): Promise<string>;
+  testedMain(commit: string): Promise<string | null>;
+  recordMerge(commit: string, main: string): Promise<void>;
 }
 function check(terminal: Terminal, name: string, passed: boolean, next: string): void {
   terminal.write(`${name}: ${passed ? 'ok' : 'refused'}`);
@@ -38,11 +40,11 @@ async function confirmation(card: Card, yes: boolean, terminal: Terminal): Promi
 function errorText(error: unknown): string { return terminalText(error instanceof Error ? error.message : String(error)); }
 async function checkMovedMain(card: Card, main: string, services: UndoServices, terminal: Terminal): Promise<void> {
   const estimate = card.checkMinutes === null ? 'duration not recorded' : `about ${duration(card.checkMinutes * 60_000)}`;
-  terminal.write(`${localTime(new Date())} Main moved since that night. Running the full suite on the merge, ${estimate}.`);
+  terminal.write(`${localTime(new Date())} Main moved since that night. Running the suite on today's main, then on the merge, ${estimate}.`);
   try { await services.checkMerge(card, main); terminal.write('Merge suite and checks: ok'); }
   catch (error) {
     terminal.write('Merge suite and checks: refused');
-    if (temporaryFailure(error)) throw error;
+    if (!(error instanceof MergeDifference) && temporaryFailure(error)) throw error;
     const reason = error instanceof MergeDifference ? errorText(error) : `The merge could not be checked: ${errorText(error)}`;
     throw new CommandError(`${reason}; inspect the target before trying again.`, 3);
   }
@@ -69,6 +71,8 @@ async function approvedMerge(card: Card, number: number, final: string, branch: 
     throw new CommandError(`Nothing is known to be merged: ${reason}.${madeReady ? ' The pull request is no longer a draft.' : ''} Run the same command again to check GitHub.`);
   }
   terminal.write(`Merged: ${commit}`);
+  try { await services.recordMerge(commit, main); }
+  catch (error) { terminal.write(`The tested main could not be stored: ${errorText(error)}. A repeated undo will not know it.`); }
   await verifyParent(commit, main, services);
 }
 export async function undoCard(card: Card, base: string, branch: string, yes: boolean, services: UndoServices, terminal: Terminal, canary: ReportFacts['canary']['result'] = 'unknown'): Promise<void> {
@@ -86,8 +90,13 @@ export async function undoCard(card: Card, base: string, branch: string, yes: bo
   if (current.state === 'MERGED') {
     const commit = await services.mergeCommit(pull.number);
     if (!commit) throw new CommandError('The merge commit is unknown; run the same command again to check.');
+    const testedMain = await services.testedMain(commit);
+    if (!testedMain) {
+      terminal.write(`Already merged: ${commit}. It is not known here whether this combination was tested.`);
+      return;
+    }
     terminal.write(`Already merged: ${commit}`);
-    await verifyParent(commit, base, services);
+    await verifyParent(commit, testedMain, services);
     return;
   }
   check(terminal, 'Pull request open', current.state === 'OPEN', 'The pull request is not open; inspect it before trying again.');

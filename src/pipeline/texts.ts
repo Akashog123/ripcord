@@ -1,3 +1,4 @@
+import { countText } from '../durable/count.js';
 import { flawText } from '../changes/advisories.js';
 import { requireCommit } from '../git/git.js';
 import { duration, stepAction, stepResultText } from './step-text.js';
@@ -109,7 +110,7 @@ export function pullRequestBody(input: PullRequestBodyInput): string {
     ...(input.flaw === null ? [] : [`Known flaw that comes back: ${markdown(flawText(input.flaw))}. This pull request must remain a draft.`]),
     `## Tests that notice (${String(input.noticedCount)})`,
     noticed.length ? noticed.join('\n') : 'No test notices this undo.',
-    ...(omitted > 0 ? [`${String(omitted)} more tests are listed in the stored evidence.`] : []),
+    ...(omitted > 0 ? [`${countText(omitted, 'more test is', 'more tests are')} listed in the stored evidence.`] : []),
     ...(input.recounted ?? []).map(recountedLine),
     '## How it was made',
     `Written by Tirion, attempt ${String(input.attempt)}. Session: ${markdown(input.sessionId)}.`,
@@ -135,7 +136,7 @@ export function heartbeatLine(input: HeartbeatInput, drill = false): string {
   const hours = Math.floor(input.minutesLeft / 60);
   const hourText = hours > 0 ? String(hours) + ' h ' : '';
   const left = `${hourText}${String(Math.floor(input.minutesLeft % 60))} min`;
-  const unknown = input.unknownCalls ? ` (${String(input.unknownCalls)} calls without a price)` : '';
+  const unknown = input.unknownCalls ? ` (${countText(input.unknownCalls, 'call')} without a price)` : '';
   const reserved = input.reservedMicros ? `, up to $${(input.reservedMicros / 1_000_000).toFixed(2)} more reserved` : '';
   const workers = input.workers.length ? `${input.workers.join('. ')}. ` : '';
   return logLine(`${left} left. ${String(input.open)} open, ${String(input.closed)} closed. $${(input.micros / 1_000_000).toFixed(2)} spent${reserved}${unknown}. ${workers}${(input.freeMemoryMb / 1024).toFixed(1)} GB memory free.`, drill);

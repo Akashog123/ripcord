@@ -175,7 +175,7 @@ describe('report facts regressions', () => {
     expect(top.indexOf('Do not undo')).toBeLessThan(top.indexOf("Tirion matched Git's exact undo"));
     expect(top).not.toContain('Keep these on main');
     const lessons = report.split('## What the crew learned')[1]?.split('## The numbers')[0] ?? '';
-    expect(lessons.trim()).toBe('#7381 Keep named params on nested routers. Keep the newer prefix. It helped with #7382.');
+    expect(lessons.trim()).toBe('#7381 Keep named params on nested routers. Keep the newer prefix. The planner read it before #7382.');
     expect(report).not.toContain('Learned from the first attempt');
     expect(renderHtml(fullNight())).toContain('white-space:nowrap');
     expect(fullNight().shift).toMatch(/^\d{4}-\d{2}-\d{2}-\d{4}$/u);

@@ -36,12 +36,14 @@ it('counts exclusions from the newest completed survey, not the sum or an unfini
     const world = await nightWorld(root);
     try {
       const ledger = world.durable.ledger;
+      const shift = ledger.startShift({ id: 'night', mode: 'live', baseCommit: 'a'.repeat(40),
+        plannedEnd: new Date(world.clock.now().getTime() + 3_600_000) });
       for (const [name, count, done] of [['survey', 2, true], ['survey-2', 3, true], ['survey-3', 99, false]] as const) {
         world.advance(1000);
-        const item = ledger.addItem({ shift: 'night', name, title: name, payload: { excluded: { old: count } } });
+        const item = ledger.addItem({ shift: shift.id, name, title: name, payload: { excluded: { old: count } } });
         if (done) ledger.closeItem(item.key, 'ready', 'Survey finished.');
       }
-      const facts = await collectFacts({ ...world.durable, evidence: world.tools.evidence, git: world.tools.hub.git, shift: 'night' });
+      const facts = await collectFacts({ ...world.durable, evidence: world.tools.evidence, git: world.tools.hub.git, shift: shift.id });
       expect(facts.scope.left).toEqual({ old: 3 });
     } finally { await world.close(); }
   });

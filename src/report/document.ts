@@ -62,7 +62,7 @@ function gitAlone(card: Card): Text {
   if (card.git.state === 'conflict') return line`could not`;
   if (card.git.state !== 'clean') return line`unknown`;
   if (card.trace?.sameAsGit == null) return line`could; comparison unknown`;
-  return line`${card.trace.sameAsGit ? 'could, and we got the same' : 'could, and we differ'}`;
+  return line`${card.trace.sameAsGit ? 'same result' : 'different result'}`;
 }
 function firstTest(card: Card): Text {
   const test = card.noticed[0];

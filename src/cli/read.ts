@@ -19,7 +19,10 @@ export async function readFacts(paths: Locations, id?: string): Promise<ReportFa
 }
 export function matchCards(facts: ReportFacts, query: string): Card[] {
   const cards = [...facts.cards, ...(facts.pendingCards ?? [])];
-  if (/^#?\d+$/u.test(query)) return cards.filter(card => card.pr === Number(query.replace('#', '')));
+  if (/^#?\d+$/u.test(query)) {
+    const matches = cards.filter(card => card.pr === Number(query.replace('#', '')));
+    if (matches.length || !/^\d{7,64}$/u.test(query)) return matches;
+  }
   if (/^c-[a-f\d]{10}$/iu.test(query)) return cards.filter(card => card.name.toLowerCase() === query.toLowerCase());
   if (/^[a-f\d]{7,64}$/iu.test(query)) return cards.filter(card => card.commit.toLowerCase().startsWith(query.toLowerCase()));
   throw new CommandError('Use a change name, a commit of at least 7 hexadecimal digits or a PR number, for example npx ripcord show #123.', 2);

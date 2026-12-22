@@ -1,3 +1,4 @@
+import { countText } from '../src/durable/count.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -36,8 +37,8 @@ it.each([1, 15, 35, 70, 110])('resumes after SIGKILL at step %i without duplicat
     expect(resumed.exitCode, resumed.stdout + resumed.stderr).toBe(0);
     expect(await active(cwd)).toBe(root);
     expect(resumed.stdout).toMatch(/DRILL RESUME/u);
-    expect(resumed.stdout).toContain('open changes. Down for');
-    expect(resumed.stdout).toContain(`${String(before.length)} finished steps were not run again.`);
+    expect(resumed.stdout).toMatch(/open changes?\. Down for/u);
+    expect(resumed.stdout).toContain(countText(before.length, 'finished step was not run again.', 'finished steps were not run again.'));
     const after = finished(root);
     for (const step of before) expect(after.filter(value => value === step)).toHaveLength(1);
     using ledger = new Ledger(join(root, 'state.db'), { outcomes: knownOutcomes });
@@ -49,7 +50,7 @@ it.each([1, 15, 35, 70, 110])('resumes after SIGKILL at step %i without duplicat
     expect(markdown).not.toContain('no restarts');
     expect(markdown).not.toContain('looked for crashes, and found none');
     const offset = object(events.find(event => event.kind === 'shift-started')?.data).utcOffsetMinutes;
-    const killed = 'killed at ' + clock(restarts[0]?.at ?? '', typeof offset === 'number' ? offset : undefined);
+    const killed = 'back at ' + clock(restarts[0]?.at ?? '', typeof offset === 'number' ? offset : undefined);
     expect(markdown).toContain(killed);
     const html = await readFile(join(root, 'morning-report.html'), 'utf8');
     expect(html).toContain('1 restart');

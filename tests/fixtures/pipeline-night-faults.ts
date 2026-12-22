@@ -226,7 +226,7 @@ async function resumeMoney(): Promise<void> {
     await run(world);
     assert.equal(calls, 1);
     assert.equal(ledger.reservations(item.key, 'settled')[0]?.settled, 7);
-    assert.ok((await readFile(join(root, 'shift.log'), 'utf8')).includes('settled 1 interrupted reservations'));
+    assert.ok((await readFile(join(root, 'shift.log'), 'utf8')).includes('settled 1 interrupted reservation'));
   });
 }
 async function expiredShift(): Promise<void> {

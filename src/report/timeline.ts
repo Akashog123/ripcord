@@ -22,8 +22,14 @@ export function timelineBars(f: ReportFacts): Bar[] {
   });
 }
 export function cardAnchor(card: Card): string { return encodeURIComponent(card.name); }
-function restartText(f: ReportFacts, at: string, minutes: number | null): string {
-  return 'killed at ' + clock(at, f.utcOffsetMinutes) + ', back after ' + (minutes === null ? 'an unknown time' : duration(minutes));
+function lastAlive(event: ReportFacts['restarts'][number]): string {
+  return event.downMinutes === null ? event.at : new Date(Date.parse(event.at) - event.downMinutes * 60_000).toISOString();
+}
+function restartText(f: ReportFacts, event: ReportFacts['restarts'][number]): string {
+  const before = event.downMinutes === null ? 'last sign of life not recorded' : 'last sign of life ' + clock(lastAlive(event), f.utcOffsetMinutes);
+  const stopped = event.stoppedByHand ? 'stopped by hand, ' : '';
+  return stopped + before + ', back at ' + clock(event.at, f.utcOffsetMinutes)
+    + ' (' + (event.downMinutes === null ? 'after an unknown time' : duration(event.downMinutes) + ' later') + ')';
 }
 function outageTime(f: ReportFacts, at: string): string {
   return reportTime(at, f.utcOffsetMinutes).slice(0, 10) === reportTime(f.started, f.utcOffsetMinutes).slice(0, 10)
@@ -38,7 +44,7 @@ export function outageText(f: ReportFacts, event: ReportFacts['outages'][number]
 }
 function bounds(f: ReportFacts, bars: Bar[]): { from: number; to: number } {
   const times = [Date.parse(f.started), Date.parse(f.ended ?? ''), ...bars.flatMap((bar) => [bar.from, bar.to]),
-    ...f.outages.flatMap(event => [Date.parse(event.from ?? ''), Date.parse(event.to ?? '')]), ...f.restarts.map(event => Date.parse(event.at))].filter(Number.isFinite);
+    ...f.outages.flatMap(event => [Date.parse(event.from ?? ''), Date.parse(event.to ?? '')]), ...f.restarts.flatMap(event => [Date.parse(lastAlive(event)), Date.parse(event.at)])].filter(Number.isFinite);
   return { from: Math.min(...times), to: Math.max(...times) };
 }
 interface Hour { at: number; label: string; finished: number; ready: number; events: string[] }
@@ -50,8 +56,8 @@ export function timelineHours(f: ReportFacts): Hour[] {
   const hours: Hour[] = [];
   for (let at = start; at <= range.to; at += 3_600_000) {
     const finished = bars.filter((bar) => bar.to >= at && bar.to < at + 3_600_000);
-    const events = f.restarts.filter((event) => Date.parse(event.at) >= at && Date.parse(event.at) < at + 3_600_000)
-      .map((event) => restartText(f, event.at, event.downMinutes));
+    const events = f.restarts.filter((event) => Date.parse(lastAlive(event)) >= at && Date.parse(lastAlive(event)) < at + 3_600_000)
+      .map((event) => restartText(f, event));
     events.push(...f.outages.filter((event) => Date.parse(event.from ?? '') >= at && Date.parse(event.from ?? '') < at + 3_600_000)
       .map((event) => outageText(f, event)));
     hours.push({ at, label: reportTime(new Date(at).toISOString(), f.utcOffsetMinutes), finished: finished.length,
@@ -73,10 +79,10 @@ function barLabel(bar: Bar, f: ReportFacts): string {
 }
 function svgRestarts(f: ReportFacts, x: (time: number) => string, height: number): string {
   return f.restarts.map((event, index) => {
-    const time = Date.parse(event.at);
+    const time = Date.parse(lastAlive(event));
     if (!Number.isFinite(time)) return '';
     const at = x(time);
-    const label = restartText(f, event.at, event.downMinutes);
+    const label = restartText(f, event);
     return `<g class="restart"><title>${html(label)}</title><line x1="${at}" x2="${at}" y1="28" y2="${String(height - 46)}"></line><text x="${at}" y="${String(height - 28 + index % 2 * 16)}">${html(label)}</text></g>`;
   }).join('');
 }

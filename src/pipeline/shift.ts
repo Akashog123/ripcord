@@ -1,3 +1,4 @@
+import { countText } from '../durable/count.js';
 import { basename, resolve } from 'node:path';
 import { endLine, logLine, logMessage, logWord, shiftName, startLine } from './log.js';
 import { budgetReason, releaseUnusedAttemptReservations } from './meter.js';
@@ -104,6 +105,7 @@ async function run(night: Night): Promise<void> {
 async function finish(night: Night): Promise<ShiftResult> {
   if (night.stopped === 'interrupted') {
     await report(night);
+    night.tools.durable.ledger.appendEvent({ shift: night.shift.id, kind: 'stopped-by-hand', level: 'INFO', message: 'Stopped by hand.' });
     logLine(night.tools, night.shift.id, 'END', 'Stopped by hand. The same command goes on with this shift.');
     return resultOf(night);
   }
@@ -117,7 +119,7 @@ async function finish(night: Night): Promise<ShiftResult> {
 function settleResumed(tools: Tools, shift: Shift): void {
   releaseUnusedAttemptReservations(tools, shift.id);
   const settled = tools.durable.ledger.settleOpen(shift.id);
-  if (settled.count > 0) logLine(tools, shift.id, 'RESUME', `Shift ${shift.id}: settled ${String(settled.count)} interrupted reservations at their full amount, $${(settled.micros / 1_000_000).toFixed(2)}.`);
+  if (settled.count > 0) logLine(tools, shift.id, 'RESUME', `Shift ${shift.id}: settled ${countText(settled.count, 'interrupted reservation at its full amount', 'interrupted reservations at their full amount')}, $${(settled.micros / 1_000_000).toFixed(2)}.`);
 }
 async function resume(night: Night): Promise<void> {
   const { tools, shift } = night;
@@ -125,6 +127,7 @@ async function resume(night: Night): Promise<void> {
   await resumeLog(tools, shift);
 }
 async function retire(tools: Tools, options: RunShiftOptions, shift: Shift, signal: AbortSignal): Promise<void> {
+  recordResume(tools, shift);
   const night = nightState(tools, options, shift, signal);
   night.canary = await storedGate(tools, `${shift.id}/canary`);
   const reason = 'the night ended while Ripcord was not running';
@@ -168,7 +171,11 @@ async function finishPinned(tools: Tools, options: RunShiftOptions, signal: Abor
   if (shift.ended === null) {
     await cleanStart(tools, signal);
     await retire(tools, options, shift, signal);
-  } else await report(nightState(tools, options, shift, signal));
+  } else {
+    recordResume(tools, shift);
+    settleResumed(tools, shift);
+    await report(nightState(tools, options, shift, signal));
+  }
   return resultOf(nightState(tools, options, tools.durable.ledger.requireShift(shift.id), signal));
 }
 export async function runShift(options: RunShiftOptions): Promise<ShiftResult> {

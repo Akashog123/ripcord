@@ -144,7 +144,10 @@ it.each(['0x00000000\n0x00000708', 'unrecognized output'])('reports disabled or 
     standIns.run.mockImplementation((command, args) => command === 'powercfg' ? Promise.resolve(answer) : run(command, args));
     expect(await doctor(cwd, {}, io.output, standIns)).toBe(0);
     expect(io.lines.join('\n')).toContain(answer.startsWith('0x') ? 'does not sleep on mains power' : 'sleep time on mains power could not be read');
-    expect(standIns.run.mock.calls.filter(([command]) => command === 'powercfg')).toEqual([['powercfg', ['/query', 'SCHEME_CURRENT', 'SUB_SLEEP', 'STANDBYIDLE']]]);
+    expect(standIns.run.mock.calls.filter(([command]) => command === 'powercfg')).toEqual([
+      ['powercfg', ['/query', 'SCHEME_CURRENT', 'SUB_SLEEP', 'STANDBYIDLE']],
+      ['powercfg', ['/query', 'SCHEME_CURRENT', 'SUB_SLEEP', 'HIBERNATEIDLE']],
+    ]);
   });
 });
 it('parses default prices and rejects invalid, duplicate and nonfinite prices', () => {

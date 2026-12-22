@@ -15,7 +15,7 @@ Tirion matched Git's exact undo in 2 of 3 cases where Git could do it alone.
 | Change | Git alone | Tests that notice | Undo it |
 | --- | --- | --- | --- |
 | [#7381 Keep named params on nested routers](<https://github.com/harbor/web/pull/8101>) | could not | test/router.test.ts: keeps nested route parameters | npx ripcord undo 7381 |
-| [#7382 Quote weak ETags consistently](<https://github.com/harbor/web/pull/8102>) | could, and we got the same | test/etag.test.ts: quotes weak entity tags | npx ripcord undo 7382 |
+| [#7382 Quote weak ETags consistently](<https://github.com/harbor/web/pull/8102>) | same result | test/etag.test.ts: quotes weak entity tags | npx ripcord undo 7382 |
 
 <a id="do-not-pull-these"></a>
 
@@ -62,7 +62,7 @@ We also looked for crashes, and found none.
 
 ## What the crew learned
 
-#7381 Keep named params on nested routers. Keep the newer prefix. It helped with #7382.
+#7381 Keep named params on nested routers. Keep the newer prefix. The planner read it before #7382.
 
 ## The numbers
 

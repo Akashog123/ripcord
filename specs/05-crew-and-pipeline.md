@@ -79,6 +79,7 @@ opened, in a `finally` through `closeFolders(tools, item, folders)`. Cleanup doe
 `folder-retained` warnings. The same helper closes step folders. Stop after two consecutive refusals by the same check for the same files and problem texts,
 ignoring moved line numbers, rather than paying for a third attempt. The final sentence names the check, the first
 place or test, and the count. A refusal log describes what failed instead of saying the step could not finish.
+For damaged tests, count separately for each change and name at most three changes, then the number of others.
 Read every journalled attempt on restart, even above a lowered configured limit; the limit only controls starting new ones.
 If GitHub permanently refuses to reopen a closed pull request, close as `not_checked` with
 `The pull request was closed and GitHub did not open it again.` A service outage still postpones it.
@@ -99,7 +100,9 @@ in resume and step lines, plain apostrophes, and one final full stop. A brief lo
 money or a person ends it. No service outage or ordinary error ends the night; it must run unattended for at least
 six hours when configured for that duration.
 - Start: take the lock, end leftovers below the workspace, recover the hub, sweep folders. Then resume the open shift of
-  this mode, or start a new one. Finish items that are done but not closed.
+  this mode, or start a new one. Finish items that are done but not closed. Record one restart per start that
+  recovers a night, including an expired night or an ended night interrupted during its final report. Settle its
+  interrupted reservations before writing that report, including a final headline's reservation.
 - Survey and baseline are steps of an epoch of their own (item `<shift id>/survey`), so that a restart does not repeat
   them. So are the canary (`canary`), the probes and the ranking (`rank`). Close completed internal items. On resume,
   supply the step list for unfinished internal items; a queued change with only its probe finished needs no line.
@@ -136,6 +139,9 @@ six hours when configured for that duration.
 - Query only the event rows the dispatcher needs. Measure a read with 30,000 events; a full read over 20 ms must not be
   repeated by dispatch operations. Store finished-change step minutes and settled spend from the journal and ledger,
   plus the full suite and check duration for one final tree.
+- Counted sentences in pipeline, drill and CLI output share singular/plural handling: only 1 is singular.
+  The final END line and status share the same outcome-count wording, including `given up`,
+  `would bring back known flaws` and `not checked`.
 
 ## Tests
 Scripted models, a real hub, small real repositories, a stand-in Tirion, GitHub and SonarQube. No network.

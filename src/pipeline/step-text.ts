@@ -1,3 +1,5 @@
+import { countText } from '../durable/count.js';
+
 type Fields = Record<string, unknown>;
 function fields(value: unknown): Fields {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {};
@@ -12,11 +14,11 @@ const actions: Readonly<Record<string, string>> = {
   suite: 'ran the witness and full suite', inspect: 'checked for losses', publish: 'published the pull request', sonar: 'checked the rollback',
 };
 export { stepWords } from '../durable/log-word.js';
-function numberDetail(result: Fields, key: string, label: string): string[] {
-  return typeof result[key] === 'number' ? [`${String(result[key])} ${result[key] === 1 && label.endsWith('s') ? label.slice(0, -1) : label}`] : [];
+function numberDetail(result: Fields, key: string, singular: string, plural = singular + 's'): string[] {
+  return typeof result[key] === 'number' ? [countText(result[key], singular, plural)] : [];
 }
 function rewriteDetails(result: Fields): string[] {
-  return [...(typeof result.kind === 'string' && result.kind !== 'finished' ? ['Tirion ended as ' + result.kind] : []), ...numberDetail(result, 'files', 'files'), ...numberDetail(result, 'toolCalls', 'tool calls'),
+  return [...(typeof result.kind === 'string' && result.kind !== 'finished' ? ['Tirion ended as ' + result.kind] : []), ...numberDetail(result, 'files', 'file'), ...numberDetail(result, 'toolCalls', 'tool call'),
     ...(typeof result.sessionId === 'string' ? ['session ' + result.sessionId] : [])];
 }
 function traceDetails(result: Fields): string[] {
@@ -26,8 +28,8 @@ function traceDetails(result: Fields): string[] {
 }
 function witnessDetails(result: Fields): string[] {
   const suite = fields(result.suite);
-  return [...numberDetail(result, 'noticedCount', 'tests notice the undo'), ...numberDetail(suite, 'passed', 'passed'),
-    ...numberDetail(suite, 'failed', 'failed'), ...numberDetail(suite, 'files', 'files')];
+  return [...numberDetail(result, 'noticedCount', 'test notices the undo', 'tests notice the undo'), ...numberDetail(suite, 'passed', 'passed', 'passed'),
+    ...numberDetail(suite, 'failed', 'failed', 'failed'), ...numberDetail(suite, 'files', 'file')];
 }
 function inspectionDetails(result: Fields): string[] {
   if (typeof result.sawWholeDiff !== 'boolean') return [];
@@ -44,7 +46,7 @@ function details(step: string, result: Fields): string[] {
   if (step === 'publish') return typeof result.url === 'string' ? [result.url] : [];
   if (step === 'inspect') return inspectionDetails(result);
   if (step === 'sonar') return sonarDetails(result);
-  if (step === 'plan') return Array.isArray(result.files) ? [`${String(result.files.length)} ${result.files.length === 1 ? 'file' : 'files'}`] : [];
+  if (step === 'plan') return Array.isArray(result.files) ? [countText(result.files.length, 'file')] : [];
   return [];
 }
 const verdictWords: Readonly<Record<string, string>> = { exact: 'the same tests as expected', silent: 'no test notices the undo', tangled: 'other tests fail too' };
@@ -64,7 +66,6 @@ export function suiteFailure(evidence: unknown, seconds: number): string | undef
   const key = typeof first.key === 'string' ? first.key : 'unknown test';
   const label = typeof test.name === 'string' ? test.name : key;
   const name = typeof first.file === 'string' ? `: ${first.file}: ${label}` : '';
-  const noun = surprise.length === 1 ? 'test fails' : 'tests fail';
-  const tests = surprise.length ? ` and ${String(surprise.length)} other ${noun}${name}` : '';
+  const tests = surprise.length ? ` and ${countText(surprise.length, 'other test fails', 'other tests fail')}${name}` : '';
   return `the suite ran in ${duration(seconds)}${tests}.${checks.length ? ' Failed checks: ' + checks.join(', ') + '.' : ''}`;
 }

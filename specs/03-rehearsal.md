@@ -147,7 +147,7 @@ A shared line may be adjusted only when Git marked it inside this undo's conflic
 edited that very line before later work overwrote it. The replacement must be today's text with only numbers changed,
 or only words inserted by this change removed. Apply the same rule before the first test. Other edits stay refused.
 Return every such adjustment in optional `recounted`, with file, line, old text and new text, together with the added
-lines. Problems name the file and, for an edited block, its line in the candidate.
+lines. Also report owned numeric lines restored exactly to their parent text, even when another hunk in the file conflicts; this reporting grants no additional edit permission. Problems name the file and, for an edited block, its line in the candidate.
 
 ## Tests
 - Recorded reporter output for nested failures, a skipped test, a todo test, a crash, a hang, tests that print fake

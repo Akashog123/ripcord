@@ -155,7 +155,8 @@ One per change, written by code from the ledger, the journal and Git. In this or
 - `ripcord show <change>`: the card.
 - `ripcord undo <change>`: prints the card, then checks again: the pull request's head is the commit we verified,
   SonarQube says OK for it, and main is still the base commit. When main has moved, it builds the merge result in a new
-  folder and runs the suite first, using the stored accepted recounts when comparing test titles with the baseline.
+  folder, measures today's main first (including its known red and unstable tests), then runs the suite on the merge
+  against that baseline, allowing the card's own removed tests and stored accepted recounts.
   Failure to remove that folder is a separate warning, never a replacement for a failed check or a refusal by itself.
   Then a person types the name of the change (and the advisory, when there is one),
   and only then the pull request on the fork is merged. Any failed check stops it with the reason.

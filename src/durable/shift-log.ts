@@ -1,3 +1,4 @@
+import { countText } from './count.js';
 import { closeSync, fsyncSync, mkdirSync, openSync, readSync, statSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createRedactor, type Redactor } from '../redact.js';
@@ -28,7 +29,7 @@ function resumePosition(epoch: string, records: readonly OmegaDurableTaskJournal
   if (!ids) return `continues in ${epoch}, step list unavailable`;
   const finished = new Set(records.filter(record => record.status === 'succeeded').map(record => record.stepId));
   const next = ids.findIndex(id => !finished.has(id));
-  const count = `${String(finished.size)} finished steps will not run again`;
+  const count = countText(finished.size, 'finished step will not run again', 'finished steps will not run again');
   if (next < 0) return `continues after ${epoch}, ${count}`;
   const step = ids[next] ?? '-';
   if (limits.startsOf(step) >= limits.maxStarts) return `no starts left for ${step}`;

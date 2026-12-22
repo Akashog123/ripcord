@@ -67,9 +67,9 @@ describe('the recorded night timeline', () => {
     expect(document).toContain('id="' + card.name + '"');
     expect(document).toContain('<title>#7381 Example change 1: ready, 00:05 to 00:20</title>');
     expect(document).toContain('<g class="restart">');
-    expect(document).toContain('killed at 00:15, back after 9 s');
+    expect(document).toContain('last sign of life 00:14, back at 00:15 (9 s later)');
     expect(document).toContain('<rect class="outage"');
-    expect(md).toContain('killed at 00:15, back after 9 s; SonarQube was not reachable for 12 min');
+    expect(md).toContain('last sign of life 00:14, back at 00:15 (9 s later); SonarQube was not reachable for 12 min');
     expect(md).toContain('| 2026-12-22 00:00 | 1 | 1 |');
     const blocked = renderHtml({ ...facts, canary: { ...facts.canary, result: 'unknown' as const } });
     expect(blocked).toContain('class="bar refused"');
@@ -83,7 +83,7 @@ describe('the recorded night timeline', () => {
       restarts: [{ at: instant(15), downMinutes: null, item: null, step: null }],
       outages: [{ service: 'Models', minutes: null, from: instant(20) }] };
     for (const output of [renderHtml(facts), renderMarkdown(facts)]) {
-      expect(output).toContain('back after an unknown time');
+      expect(output).toContain('back at 00:15 (after an unknown time)');
       expect(output).toContain('The model server was not reachable, length not known');
       expect(output).toContain('end not recorded');
       expect(output).not.toMatch(/unknown min|back after 0|not reachable for 0/u);

@@ -20,7 +20,7 @@ vi.mock('../src/cli/read.js', () => ({ storedCard: vi.fn() }));
 vi.mock('../src/cli/stored.js', () => ({ openLedger: vi.fn() }));
 vi.mock('../src/target/workspace.js', () => ({ Workspace: { open: vi.fn() } }));
 vi.mock('../src/pipeline/tools.js', () => ({ createEvidence: vi.fn() }));
-vi.mock('../src/target/target.js', () => ({ loadTarget: vi.fn() }));
+vi.mock('../src/target/target.js', async original => ({ ...await original<typeof import('../src/target/target.js')>(), loadTarget: vi.fn() }));
 vi.mock('../src/durable/instance-lock.js', async original => ({ ...await original<typeof import('../src/durable/instance-lock.js')>(), acquireInstanceLock: () => ({ assertHeld() {}, [Symbol.dispose]() {} }) }));
 vi.mock('../src/rehearse/suite.js', () => ({ runSuite: vi.fn() }));
 vi.mock('../src/rehearse/checks.js', async original => ({ ...await original<typeof import('../src/rehearse/checks.js')>(), runChecks: vi.fn() }));
@@ -39,7 +39,8 @@ function setup() {
   vi.mocked(openLedger).mockReturnValue({ items: () => [{ name: card.name, payload: { baseline: 'baseline' } }], [Symbol.dispose]() {} } as unknown as ReturnType<typeof openLedger>);
   vi.mocked(createEvidence).mockReturnValue({ read: () => Promise.resolve(baseline), write: vi.fn() } as unknown as ReturnType<typeof createEvidence>);
   vi.mocked(loadTarget).mockReturnValue({ repo: 'test/repo', sonarProject: 'test', baseBranch: 'main', checks: [] } as unknown as ReturnType<typeof loadTarget>);
-  vi.mocked(runSuite).mockResolvedValue({ files: [file([record('96 errors')])] });
+  vi.mocked(runSuite).mockImplementation(options => Promise.resolve(options.baseline
+    ? { files: [file([record('96 errors')])] } : { files: baseline.files }));
   vi.mocked(runChecks).mockResolvedValue([]);
   vi.mocked(removedTests).mockResolvedValue([]);
   vi.mocked(undoCard).mockImplementation((card, _base, _branch, _yes, services) => services.checkMerge(card, 'c'.repeat(40)));
@@ -57,7 +58,8 @@ it('accepts the same stored recount on a moved-main merge, but not an unrelated 
 it.each([false, true])('warns about a retained merge folder without replacing the check result: failure=%s', async failed => {
   const { run, close, io } = setup();
   close.mockResolvedValue({ removed: false });
-  if (failed) vi.mocked(runSuite).mockRejectedValue(new Error('The real suite failure'));
+  if (failed) vi.mocked(runSuite).mockImplementation(options => options.baseline
+    ? Promise.reject(new Error('The real suite failure')) : Promise.resolve({ files: [file([record('97 errors')])] }));
   if (failed) {
     await expect(run()).rejects.toThrow(/The real suite failure[^\n]*\nCould not remove the merge folder/u);
   } else {
@@ -67,7 +69,7 @@ it.each([false, true])('warns about a retained merge folder without replacing th
 });
 it('also reports a thrown cleanup error without refusing a successful check', async () => {
   const { run, close, io } = setup();
-  close.mockRejectedValue(new Error('busy'));
+  close.mockResolvedValueOnce({ removed: true }).mockResolvedValueOnce({ removed: true }).mockRejectedValue(new Error('busy'));
   await expect(run()).resolves.toBeUndefined();
   expect(io.lines.join(' ')).toContain('Could not remove the merge folder');
 });

@@ -17,6 +17,7 @@ export function restartFacts(events: DurableEvent[]): ReportFacts['restarts'] {
     const items = Array.isArray(data.items) ? data.items : [];
     const active = items.length === 1 ? object(items[0]) : {};
     return [{ at: event.time, downMinutes: minutes(events[index - 1]?.time, event.time),
+      ...(events[index - 1]?.kind === 'stopped-by-hand' ? { stoppedByHand: true } : {}),
       item: typeof active.item === 'string' ? active.item : event.item ?? null,
       step: typeof active.step === 'string' ? active.step : null }];
   });

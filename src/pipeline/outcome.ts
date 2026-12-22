@@ -1,3 +1,4 @@
+import { countText } from '../durable/count.js';
 import type { CommitRef, Outcome } from '../report/types.js';
 import type { ItemFacts } from './tools.js';
 import { pullRequest } from '../changes/history.js';
@@ -31,7 +32,7 @@ function tested(facts: ItemFacts): OutcomeDecision | null {
     if (facts.canary !== 'rejected') return decision('not_checked', 'SonarQube did not reject the canary, so this shift cannot mark a rollback ready.');
     const count = witness.noticedCount;
     const others = witness.same;
-    return decision('ready', `Tested rollback. ${count.toLocaleString('en-US')} ${count === 1 ? 'test notices' : 'tests notice'} it, the other ${others.toLocaleString('en-US')} give the same result as today.`);
+    return decision('ready', `Tested rollback. ${countText(count, 'test notices', 'tests notice', value => value.toLocaleString('en-US'))} it, the other ${countText(others, 'gives', 'give', value => value.toLocaleString('en-US'))} the same result as today.`);
   }
   if (witness.verdict === 'silent' && witness.noticedCount === 0 && facts.trace?.sameAsGit === true) {
     return decision('unwitnessed', 'Rollback, but no test shows a difference. It is identical to Git’s undo.');

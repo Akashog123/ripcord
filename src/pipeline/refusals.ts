@@ -1,3 +1,4 @@
+import { countText } from '../durable/count.js';
 import { pullRequest } from '../changes/history.js';
 import type { AttemptFacts, ItemFacts } from './tools.js';
 
@@ -67,21 +68,30 @@ function traceDescription(evidence: Record<string, unknown>): string | undefined
   const trace = fields(evidence.trace);
   const left = list(trace.left);
   const count = typeof trace.leftCount === 'number' ? trace.leftCount : left.length;
-  if (count) return `${String(count)} ${count === 1 ? 'line of the change was' : 'lines of the change were'} still there, first ${place(left[0])}`;
+  if (count) return `${countText(count, 'line of the change was', 'lines of the change were')} still there, first ${place(left[0])}`;
   const unknown = list(trace.untraceable);
-  if (unknown.length) return `could not trace ${String(unknown.length)} files${firstAndMore(unknown, text)}`;
+  if (unknown.length) return `could not trace ${countText(unknown.length, 'file')}${firstAndMore(unknown, text)}`;
   return undefined;
+}
+function damagedChanges(damage: unknown[]): string {
+  const groups = new Map<string, number>();
+  for (const entry of damage) {
+    const row = fields(entry);
+    const origin = commitLabel(text(row.commit), text(row.title)) || text(row.age) + ' work';
+    groups.set(origin, (groups.get(origin) ?? 0) + 1);
+  }
+  const first = fields(damage[0]);
+  const test = text(fields(first.test).name) || text(first.key);
+  const parts = [...groups].slice(0, 3).map(([origin, count], index) => index === 0
+    ? `broke ${countText(count, 'test')} of ${origin}, ${JSON.stringify(test)}` : `${String(count)} of ${origin}`);
+  if (groups.size > 3) parts.push(countText(groups.size - 3, 'more change'));
+  return parts.length < 2 ? parts[0] ?? '' : parts.slice(0, -1).join(', ') + ' and ' + (parts.at(-1) ?? '');
 }
 function suiteDescription(evidence: Record<string, unknown>): string | undefined {
   const witness = fields(evidence.witness ?? evidence);
   const entries = list(witness.damage);
   const damage = entries.filter(row => fields(row).kind !== 'file' && Boolean(fields(row).test));
-  const first = fields(damage[0]);
-  if (witness.verdict !== 'unclear' && damage.length) {
-    const origin = commitLabel(text(first.commit), text(first.title)) || text(first.age) + ' work';
-    const test = text(fields(first.test).name) || text(first.key);
-    return `broke ${String(damage.length)} ${damage.length === 1 ? 'test' : 'tests'} of ${origin}, ${JSON.stringify(test)}`;
-  }
+  if (witness.verdict !== 'unclear' && damage.length) return damagedChanges(damage);
   const files = [...new Set(entries.filter(row => fields(row).kind === 'file').map(row => text(fields(row).file)).filter(Boolean))];
   if (files.length) {
     const more = files.length > 1 ? ` (and ${String(files.length - 1)} more)` : '';
@@ -118,5 +128,5 @@ export function givenUp(facts: ItemFacts): string {
   const subject = sameRefusal(facts.attempts) ? 'Each one ' : 'The last one ';
   const action = last?.step === 'trace' ? 'was refused because ' + description : description;
   const ending = last?.step === 'tests' ? ', which the crew may not do.' : '.';
-  return `Given up after ${String(facts.attempts.length)} attempts. ${subject}${action}${ending}`;
+  return `Given up after ${countText(facts.attempts.length, 'attempt')}. ${subject}${action}${ending}`;
 }

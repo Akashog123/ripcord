@@ -76,6 +76,7 @@ await assert.rejects(undoCard(card, base, 'main', true, {
   pull: () => Promise.resolve({ state: 'MERGED', headRefOid: final, baseRefName: 'main' }),
   gate: () => Promise.resolve('OK'), main: () => Promise.resolve(base), checkMerge: () => Promise.resolve(), ready: () => Promise.resolve(),
   merge: () => Promise.reject(new Error('Must not merge')), mergeCommit: () => Promise.resolve(final), firstParent: () => Promise.resolve(final),
+  testedMain: () => Promise.resolve(base), recordMerge: () => Promise.resolve(),
 }, io().output), { exitCode: 3, message: `Merged, but main had moved to ${final}. This combination was not tested: run the suite on main now.` });
 assert.equal(mainsSleepSeconds('Min 0x00000000 Max 0xffffffff Increment 0x00000001 AC 0x00000708 DC 0x00000384'), 1800);
 console.log('PASS already-merged parent check and real powercfg value order');

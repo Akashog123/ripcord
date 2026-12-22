@@ -158,7 +158,7 @@ it('collects journal outage intervals and a restart into both report formats', a
       for (const output of [renderMarkdown(facts), renderHtml(facts)]) {
         expect(output).toContain('The model server was not reachable for 2 min, 00:01 to 00:03.');
         expect(output).toContain('SonarQube was not reachable, length not known, 00:07; end not recorded.');
-        expect(output).toContain('killed at 00:06, back after 2 min');
+        expect(output).toContain('last sign of life 00:04, back at 00:06 (2 min later)');
         expect(output).not.toContain('unknown min');
         expect(output).not.toContain('back after 0');
       }

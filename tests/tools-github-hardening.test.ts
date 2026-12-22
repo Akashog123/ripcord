@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { GitHub, type GitHubOptions } from '../src/github/github.js';
+import { GitHub, transient, type GitHubOptions } from '../src/github/github.js';
 import { GitError } from '../src/git/git.js';
 import { Unavailable } from '../src/durable/errors.js';
 import type { ProcessResult } from '../src/process/run-process.js';
@@ -18,6 +18,19 @@ function output(data: unknown, fields: Partial<ProcessResult> = {}): ProcessResu
   return { exitCode: 0, signal: null, stdout: JSON.stringify(data), stderr: '', timedOut: false,
     aborted: false, truncated: false, lingering: false, durationMs: 1, ...fields };
 }
+
+it.each(['a pull request already exists: https://github.com/a/b/pull/512', 'pull request 503 is closed', 'https://github.com/a/500'])('does not retry a refusal containing a number: %s', async message => {
+  expect(transient(message)).toBe(false);
+  const runner = vi.fn(() => Promise.resolve(output(null, { exitCode: 1, stderr: message })));
+  const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner });
+  await expect(github.pullRequest(512)).rejects.toThrow('GitHub command failed');
+  expect(runner).toHaveBeenCalledOnce();
+});
+it.each(['HTTP 500', 'HTTP 503', 'status 502', 'status: 504', 'answered 500', 'returned 503',
+  'The requested URL returned error: 502', 'SonarQube request failed with HTTP 503', 'HTTP 429',
+  'HTTP 403: API rate limit exceeded', 'unexpected EOF', 'connection timeout'])('keeps a real outage temporary: %s', message => {
+  expect(transient(message)).toBe(true);
+});
 
 describe('GitHub publication boundaries', () => {
   it.each(['list', 'find', 'view', 'mergeCommit'] as const)('treats incomplete %s answers as unavailable and accepts the next answer', async operation => {

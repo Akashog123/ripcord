@@ -1,3 +1,4 @@
+import { countText } from '../durable/count.js';
 import { BudgetExceeded, Unavailable, type Shift, type WorkItem } from '../durable/index.js';
 import type { RankInput } from '../crew/types.js';
 import { undoChange } from './change.js';
@@ -146,7 +147,7 @@ async function probeItem(tools: Tools, item: WorkItem, steps: Steps, signal?: Ab
   }
 }
 export function probeProgress(probes: readonly (string | undefined)[], total: number): string {
-  return `${String(probes.length)} of ${String(total)} tried: Git can undo ${String(probes.filter(state => state === 'clean').length)}, ${String(probes.filter(state => state === 'conflict').length)} conflict.`;
+  return `${String(probes.length)} of ${String(total)} tried: Git can undo ${String(probes.filter(state => state === 'clean').length)}, ${countText(probes.filter(state => state === 'conflict').length, 'conflicts', 'conflict')}.`;
 }
 export async function probeAndRank(tools: Tools, shift: Shift, epoch: string, steps: Steps, signal?: AbortSignal,
   onResult?: (error: string | null) => boolean): Promise<void> {
@@ -161,7 +162,7 @@ export async function probeAndRank(tools: Tools, shift: Shift, epoch: string, st
     if (ran && probes.length % 25 === 0) summary(tools, shift.id, 'probe-progress', probeProgress(probes, items.length));
     if (onResult?.(error) === false) return;
   }
-  if (ran) summary(tools, shift.id, 'probe-summary', `Git alone can undo ${String(probes.filter(state => state === 'clean').length)} of ${String(items.length)} changes. ${String(probes.filter(state => state === 'conflict').length)} conflict, ${String(probes.filter(state => state === 'gone').length)} have nothing left to undo.`);
+  if (ran) summary(tools, shift.id, 'probe-summary', `Git alone can undo ${String(probes.filter(state => state === 'clean').length)} of ${countText(items.length, 'change')}. ${countText(probes.filter(state => state === 'conflict').length, 'conflicts', 'conflict')}, ${countText(probes.filter(state => state === 'gone').length, 'has nothing left to undo', 'have nothing left to undo')}.`);
   const item = tools.durable.ledger.addItem({ shift: shift.id, name: `rank-${epoch}`, title: 'Rank changes', payload: null });
   if (item.closed !== null) return;
   const metered = meteredTools(tools, item.key);

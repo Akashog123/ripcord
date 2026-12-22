@@ -1,3 +1,9 @@
+import { countText } from '../durable/count.js';
+
+export function outcomeCount(name: string, count: number): string {
+  const words = outcomeNames[name];
+  return countText(count, words?.singular ?? 'not checked', words?.plural ?? 'not checked');
+}
 export function localTime(value: string | number | Date): string {
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}` : 'not recorded';

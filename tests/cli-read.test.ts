@@ -37,6 +37,20 @@ it('matches names, commit prefixes and original PR numbers', () => {
   expect(() => matchCards(facts, 'abc')).toThrow();
   expect(terminalText('\u001b[31m\rtitle\u202e')).toBe('\\u001b[31m\\u000dtitle\\u202e');
 });
+it('matches a fixed all-digit commit only when no PR alias wins', () => {
+  const facts = fullNight();
+  const card = facts.cards[0];
+  if (!card) throw new Error('Missing fixture card');
+  card.commit = '1234567890123456789012345678901234567890';
+  expect(matchCards(facts, '1234567')).toEqual([card]);
+  expect(matchCards(facts, card.commit)).toEqual([card]);
+  expect(matchCards(facts, '#1234567')).toEqual([]);
+  expect(matchCards(facts, '123456')).toEqual([]);
+  const alias = { ...card, name: 'c-abcdef1234', commit: 'abcdef1234'.repeat(4), pr: 1234567 };
+  facts.cards.push(alias);
+  expect(matchCards(facts, '1234567')).toEqual([alias]);
+  expect(matchCards(facts, '#1234567')).toEqual([alias]);
+});
 it('reads status while the lock is held, then reads cards, blame and reports offline', async () => {
   await withStored(async ({ repo, env, name, durable }) => {
     const io = terminal();

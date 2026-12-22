@@ -1,3 +1,5 @@
+import { countText } from '../durable/count.js';
+import { outcomeCount } from '../cli/presentation.js';
 import { localTimestamp } from '../durable/time.js';
 import type { DurableEvent, Shift } from '../durable/index.js';
 import type { Baseline, Tools } from './tools.js';
@@ -28,7 +30,7 @@ export function shiftName(tools: Tools): string {
 }
 export function startLine(tools: Tools, shift: Shift): string {
   const end = localTimestamp(new Date(shift.plannedEnd)).slice(11, 16);
-  return `Shift ${shift.id} on ${tools.target.repo} at ${shift.baseCommit.slice(0, 10)}. Planned end ${end}. ${String(tools.config.workers)} ${tools.config.workers === 1 ? 'worker' : 'workers'}, spending limit $${tools.config.maxUsdBudget.toFixed(2)}.`;
+  return `Shift ${shift.id} on ${tools.target.repo} at ${shift.baseCommit.slice(0, 10)}. Planned end ${end}. ${countText(tools.config.workers, 'worker')}, spending limit $${tools.config.maxUsdBudget.toFixed(2)}.`;
 }
 const outcomeWords: Readonly<Record<string, string>> = {
   ready: 'READY', tangled: 'TANGLED', brings_back: 'FLAW', unwitnessed: 'NO TEST', gave_up: 'GAVE UP', not_checked: 'SKIPPED',
@@ -39,7 +41,7 @@ export function endLine(tools: Tools, shift: string, reason: string): string {
   for (const item of tools.durable.ledger.items(shift).filter(item => /^c-[a-f\d]{10}$/u.test(item.name))) {
     if (item.outcome !== null) counts.set(item.outcome, (counts.get(item.outcome) ?? 0) + 1);
   }
-  const totals = [...counts].map(([outcome, count]) => `${String(count)} ${outcomeWord(outcome).toLowerCase()}`).join(', ');
+  const totals = [...counts].map(([outcome, count]) => outcomeCount(outcome, count)).join(', ');
   return `${reason}.${totals ? ' ' + totals + '.' : ''} Report: runs/MORNING_REPORT.md`;
 }
 const excludedReasons: Readonly<Record<string, string>> = {
@@ -49,14 +51,18 @@ const excludedReasons: Readonly<Record<string, string>> = {
 };
 export function surveyLine(count: number, days: number, excluded: Record<string, number>): string {
   const reasons = Object.entries(excluded).filter(([, count]) => count > 0)
-    .map(([reason, count]) => `${String(count)} ${excludedReasons[reason] ?? plainText(reason)}`);
-  return `${String(count)} changes from the last ${String(days)} days.${reasons.length ? ' Left out: ' + reasons.join(', ') + '.' : ''}`;
+    .map(([reason, count]) => {
+      if (reason === 'root') return countText(count, 'root commit');
+      if (reason === 'branch-merge') return countText(count, 'branch merge');
+      return `${String(count)} ${excludedReasons[reason] ?? plainText(reason)}`;
+    });
+  return `${countText(count, 'change')} from the last ${countText(days, 'day')}.${reasons.length ? ' Left out: ' + reasons.join(', ') + '.' : ''}`;
 }
 export function baselineLine(baseline: Baseline): string {
   const count = baseline.files.reduce((sum, file) => sum + file.tests.length, 0);
   const format = (value: number): string => value.toLocaleString('en-US');
   const checks = baseline.checks.map(check => `${plainText(check.name)} ${check.passed ? 'passes' : 'fails'}.`);
-  return `${format(count)} tests in ${format(baseline.files.length)} files before we start. ${String(baseline.knownRed.length)} already ${baseline.knownRed.length === 1 ? 'fails' : 'fail'}, ${String(baseline.unstable.length)} are unstable.${checks.length ? ' ' + checks.join(' ') : ''}`;
+  return `${countText(count, 'test', 'tests', format)} in ${countText(baseline.files.length, 'file', 'files', format)} before we start. ${countText(baseline.knownRed.length, 'already fails', 'already fail')}, ${countText(baseline.unstable.length, 'is unstable', 'are unstable')}.${checks.length ? ' ' + checks.join(' ') : ''}`;
 }
 export function summary(tools: Tools, shift: string, kind: string, message: string): void {
   tools.durable.ledger.appendEvent({ shift, kind, level: 'INFO', message });

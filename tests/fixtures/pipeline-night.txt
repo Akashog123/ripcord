@@ -82,4 +82,4 @@
 2030-01-01T05:45:00+05:30 ALIVE    5 min left. 0 open, 7 closed. $0.00 spent. 1.0 GB memory free.
 2030-01-01T05:46:10+05:30 IDLE     Nothing to do for 15 min. Waiting for new merges on main.
 2030-01-01T05:50:00+05:30 ALIVE    0 min left. 0 open, 7 closed. $0.00 spent. 1.0 GB memory free.
-2030-01-01T05:50:00+05:30 END      The planned end was reached. 2 ready, 1 no test, 1 tangled, 1 flaw, 1 gave up, 1 skipped. Report: runs/MORNING_REPORT.md
+2030-01-01T05:50:00+05:30 END      The planned end was reached. 2 ready, 1 without a test that notices, 1 needs other undos first, 1 would bring back a known flaw, 1 given up, 1 not checked. Report: runs/MORNING_REPORT.md

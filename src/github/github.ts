@@ -41,7 +41,8 @@ function confirmedMerge(current: z.infer<typeof viewedRequest>, head: string): s
   return commit;
 }
 export function transient(message: string): boolean {
-  return /fetch failed|ENOTFOUND|EAI_AGAIN|socket|timed? ?out|timeout|time limit|unavailable|\b5\d\d\b|\b429\b/iu.test(message) || /rate limit|(?:HTTP |The requested URL returned error: )(?:429|5\d\d)\b|was submitted too quickly/iu.test(message) ||
+  return /fetch failed|ENOTFOUND|EAI_AGAIN|socket|timed? ?out|timeout|time limit|unavailable|\b429\b/iu.test(message) || /rate limit|was submitted too quickly/iu.test(message) ||
+    /\b(?:HTTP|status|answered|returned):?[ \t]+(?:429|5\d\d)\b/iu.test(message) || /\berror:[ \t]*(?:429|5\d\d)\b/iu.test(message) ||
     /network|ECONN|ETIMEDOUT|connection|TLS handshake|temporary failure|no such host|could not resolve|failed to connect|could not connect to server|remote end hung up unexpectedly|\bEOF\b|context deadline exceeded|Client\.Timeout|stream error|Something went wrong while executing your query|i\/o timeout|timed out|time limit/iu.test(message);
 }
 const credentials = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', '-c', 'credential.useHttpPath=true'];
