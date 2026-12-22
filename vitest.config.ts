@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -6,7 +7,7 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     // Tests start real Git, Node and shells, which is slow on a busy or small computer. More workers make it slower.
     testTimeout: 90_000,
-    maxWorkers: 4,
+    maxWorkers: Math.max(1, Math.min(4, availableParallelism() - 1)),
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
