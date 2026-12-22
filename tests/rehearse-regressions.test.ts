@@ -67,7 +67,7 @@ test.each(['await', 'return', 'void'])('An %s subtest does not confer ownership 
     const base = await repo.commit('add child', { 'src/a.mjs': source(2), 'test/a.mjs': changed });
     const change = await repo.change(base);
     const after = await repo.commit('weaken older parent', { 'test/a.mjs': changed.replace('assert.equal(7, 7)', 'assert.ok(true)') });
-    expect((await checkTests({ hub: repo.hub, base, after, change })).problems).toContain('test/a.mjs:4: test "outer" was edited but has no lines from this change.');
+    expect((await checkTests({ hub: repo.hub, base, after, change })).problems).toContain('test/a.mjs:5: "assert.ok(true);" is neither in today\'s file at this place nor a row that the change removed here.');
   });
 });
 
@@ -191,6 +191,6 @@ test('A later-edited test at a renamed path may not be silently deleted', async 
       'test/renamed.mjs': oldTest + "test('own', () => {});\n" });
     const after = await repo.commit('drop later coverage', { 'src/a.mjs': source(1), 'test/renamed.mjs': oldTest });
     const result = await checkTests({ hub: repo.hub, base, after, change });
-    expect(result.problems).toContain('test/renamed.mjs:4: test "own" was removed or renamed but was not added by this change.');
+    expect(result.problems).toContain('test/renamed.mjs: "test(\'own\', () => {});" is not from the change and is missing.');
   });
 });

@@ -1,8 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import { checkTests } from '../src/rehearse/own-tests.js';
 import { blame } from '../src/rehearse/git-data.js';
-import { strictParts } from '../src/rehearse/test-matching.js';
-import { declarationKey, declaredTests } from '../src/rehearse/test-blocks.js';
+import { preservesFile } from '../src/rehearse/test-preservation.js';
+import { origin } from '../src/rehearse/git-data.js';
 import { oldTest, source, withRepo } from './fixtures/repo.js';
 import { errorCase, errorFile, ownError, sharedCase } from './fixtures/recount-case.js';
 
@@ -87,15 +87,17 @@ test('A shared list can lose only the entry the change inserted', async () => {
   });
 });
 
-test('Ambiguous computed names and loop declarations alone use the strict rule', () => {
+test('Ambiguous computed names and loop declarations all use the whole-file rule', () => {
   const unique = 'test(`unique ${count}`, () => {});\n';
   const duplicate = 'test(`same ${count}`, () => {});\n';
   const loop = 'for (const count of counts) {\n  test(`loop ${count}`, () => {});\n}\n';
   const code = unique + duplicate + duplicate + loop;
-  const entries = declaredTests(code);
-  const strict = strictParts(code, []);
-  expect(strict.has(declarationKey(entries[0] ?? { name: '', parents: [], occurrence: 1 }))).toBe(false);
-  expect(entries.slice(1).every(entry => strict.has(declarationKey(entry)))).toBe(true);
+  const rows = code.trimEnd().split('\n').map((text, index) => ({ text, line: index + 1,
+    original: index + 1, commit: 'parent', title: '', time: 0 }));
+  const data = { parent: rows, changed: rows, today: rows, own: new Set<string>() };
+  expect(new Set(rows.map(origin)).size).toBe(rows.length);
+  expect(preservesFile(code, code, data)).toBe(true);
+  for (const removed of [unique, duplicate, loop]) expect(preservesFile(code, code.replace(removed, ''), data)).toBe(false);
 });
 
 test('A line outside Git conflict regions cannot be recounted', async () => {

@@ -5,18 +5,15 @@ import type { Hub } from '../git/hub.js';
 import { requireCommit } from '../git/git.js';
 import { blame, introduced, origin, readVersion, versionObject, type BlameLine } from './git-data.js';
 import { gitUndo } from './revert.js';
-import { declarationKey, declaredTests, guardParts, type TestBlock } from './test-blocks.js';
 import type { TraceLine } from './trace.js';
 import type { Baseline } from './baseline.js';
 import { followFiles } from './trace-files.js';
-import { foreignEdits, partLines, strictParts } from './test-matching.js';
 import { editHunks, recountEdits, sharedTestLines, type Recounted } from './test-permissions.js';
-import { preservesFile, preserveMixedBlocks, restoredNames, type PreservationOrigins } from './test-preservation.js';
+import { preservationProblems } from './test-preservation.js';
 export type { Recounted } from './test-permissions.js';
-import { commaLines, completenessProblems, missingParentTests, removableNewFile } from './test-file-rules.js';
+import { commaLines, fileRuleProblems, removableNewFile } from './test-file-rules.js';
 
 export interface TestPlan { file: string; original: string; object: string | null; action: 'restore' | 'merged' | 'edit'; from: string; delete: boolean; content: string | null }
-
 interface PlanOptions { hub: Hub; base: string; change: Change }
 
 export async function planTests({ hub, base, change }: PlanOptions): Promise<TestPlan[]> {
@@ -44,87 +41,6 @@ export async function planTests({ hub, base, change }: PlanOptions): Promise<Tes
   } finally { await hub.close(folder); }
 }
 
-function owned(block: TestBlock, lines: BlameLine[], own: ReadonlySet<string>): boolean {
-  if (!block.text.trim()) return false;
-  const end = block.line + block.text.trimEnd().split('\n').length - 1;
-  return lines.some(line => own.has(origin(line)) && (block.protectedLines
-    ? block.protectedLines.includes(line.line) : line.line >= block.line && line.line <= end));
-}
-
-function inventoryProblems(file: string, today: string, after: string, parent: string, changed: string): string[] {
-  const keys = (text: string): Set<string> => new Set(declaredTests(text).map(declarationKey));
-  const old = keys(parent);
-  const own = keys(changed);
-  const next = keys(after);
-  const before = keys(today);
-  const problems: string[] = [];
-  for (const test of declaredTests(today)) {
-    const key = declarationKey(test);
-    if (!next.has(key) && old.has(key)) problems.push(`${file}: test "${test.name}" existed before this change and may not disappear.`);
-  }
-  for (const test of declaredTests(after)) {
-    const key = declarationKey(test);
-    if (!before.has(key) && !(old.has(key) && !own.has(key))) problems.push(`${file}: test "${test.name}" is new, not restored.`);
-  }
-  return problems;
-}
-
-function withoutBlank(text: string): string {
-  return text.split(/\r?\n/u).filter(line => line.trim()).map(line => line.replace(/,(\s*)$/u, '$1')).join('\n');
-}
-
-function introducedBlock(block: TestBlock, old: ReadonlySet<string>, changed: ReadonlyMap<string, string>, renamed: boolean): boolean {
-  return !old.has(block.key) && changed.has(block.key) && (!renamed || changed.get(block.key) === block.text);
-}
-
-function matchRestored(file: string, next: ReadonlyMap<string, TestBlock>,
-  renamed: ReadonlyMap<string, TestBlock>, problems: string[]): Map<string, TestBlock> {
-  const result = new Map(next);
-  for (const [key, previous] of renamed) {
-    if (next.has(key)) continue;
-    const replacement = next.get(previous.key);
-    if (replacement) result.set(key, replacement);
-    else problems.push(`${file}: test "${previous.name}" existed before this change and may not disappear.`);
-  }
-  return result;
-}
-
-function protectBlocks(file: string, today: string, after: string, parent: string, changed: string,
-  data: PreservationOrigins, strict: ReadonlySet<string>, renamed: boolean): string[] {
-  const { today: lines, own } = data;
-  const before = guardParts(today);
-  const next = guardParts(after);
-  const parentParts = guardParts(parent);
-  const parents = new Map([parentParts.prefix, ...parentParts.blocks].map(block => [block.key, block]));
-  const old = new Set(parentParts.blocks.map(block => block.key));
-  const renames = restoredNames(before.blocks, parent, changed, data);
-  const changeTests = new Map(guardParts(changed).blocks.map(block => [block.key, block.text]));
-  const nextMap = new Map(next.blocks.map(block => [block.key, block]));
-  const beforeMap = new Map(before.blocks.map(block => [block.key, block]));
-  const problems = inventoryProblems(file, today, after, parent, changed);
-  const allNext = matchRestored(file, nextMap, renames, problems);
-  allNext.set(next.prefix.key, next.prefix);
-  problems.push(...preserveMixedBlocks(file, [before.prefix, ...before.blocks], allNext, data, parents, renames));
-  if (!strict.has('outside') && withoutBlank(before.prefix.text) !== withoutBlank(next.prefix.text) && !owned(before.prefix, lines, own)) {
-    problems.push(`${file}:1: the text before the first test was changed but has no lines from this change.`);
-  }
-  for (const block of before.blocks.filter(block => !strict.has(block.key))) {
-    const replacement = allNext.get(block.key);
-    const introduced = introducedBlock(block, old, changeTests, renamed);
-    if (!replacement && !introduced) {
-      problems.push(`${file}:${String(block.line)}: test "${block.name}" was removed or renamed but was not added by this change.`);
-    } else if (replacement && withoutBlank(block.text) !== withoutBlank(replacement.text) && !introduced && !owned(block, lines, own)) {
-      problems.push(`${file}:${String(replacement.line)}: test "${block.name}" was edited but has no lines from this change.`);
-    }
-  }
-  for (const block of next.blocks) {
-    if (!beforeMap.has(block.key) && !(old.has(block.key) && !changeTests.has(block.key))) {
-      problems.push(`${file}: new test "${block.name}" was not removed by this change.`);
-    }
-  }
-  return problems;
-}
-
 function additions(file: string, patch: string): TraceLine[] {
   const added: TraceLine[] = [];
   let line = 0;
@@ -149,7 +65,6 @@ function numericRecounts(file: string, patch: string): Recounted[] {
 
 async function plannedRecounts(hub: Hub, base: string, after: string, file: string): Promise<Recounted[]> {
   const patch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', base, after, '--', file]);
-  // The exact planned tree already validates these edits, including changes outside conflicts.
   return numericRecounts(file, patch);
 }
 
@@ -161,7 +76,7 @@ async function restoredRecounts(hub: Hub, change: Change, file: string, original
   return recountEdits(file, patch, owned).filter(line => expected.some(row => row.old === line.old && row.new === line.new));
 }
 
-export async function checkTests({ hub, base, after, change, baseline }: PlanOptions & { after: string; baseline?: Baseline }): Promise<{
+export async function checkTests({ hub, base, after, change }: PlanOptions & { after: string; baseline?: Baseline }): Promise<{
   problems: string[]; added: TraceLine[]; recounted?: Recounted[];
 }> {
   requireCommit(after);
@@ -171,7 +86,7 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
   const recounted: Recounted[] = [];
   let reviewed = false;
   const plans = await planTests({ hub, base, change });
-  for (const plan of plans.filter(plan => touched.includes(plan.file))) {
+  for (const plan of plans.filter(plan => plan.action === 'edit' || touched.includes(plan.file))) {
     const { file, original } = plan;
     if (plan.action !== 'edit' && await versionObject(hub, after, file) === plan.object) {
       recounted.push(...await plannedRecounts(hub, base, after, file));
@@ -186,29 +101,20 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
     const parentLines = await blame(hub, change.parent, original);
     const changedLines = await blame(hub, change.commit, original);
     const own = introduced(parentLines, changedLines);
-    const rawLines = current === null ? await blame(hub, change.parent, original) : await blame(hub, base, file);
-    const ownPatch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', change.parent, change.commit, '--', original]);
-    const laterPatch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', change.commit, base, '--', original, file]);
-    const lines = commaLines(laterPatch, { parent: parentLines, changed: changedLines, today: rawLines, own });
+    const lines = current === null ? await blame(hub, change.parent, original) : await blame(hub, base, file);
     const data = { parent: parentLines, changed: changedLines, today: lines, own };
-    const records = baseline?.files.find(entry => entry.file === file)?.tests ?? [];
+    const laterPatch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '-w', '--unified=0', change.commit, base, '--', original, file]);
+    data.today = commaLines(laterPatch, data);
+    const ownPatch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '-w', '--unified=0', change.parent, change.commit, '--', original]);
     const patch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', base, after, '--', file]);
     const shared = await sharedTestLines(hub, base, change, plan);
     const counted = recountEdits(file, patch, shared);
     const normalized = next.split('\n');
     for (const line of counted) normalized[line.line - 1] = line.old;
     const candidate = normalized.join('\n');
-    problems.push(...completenessProblems(file, ownPatch, candidate, data),
-      ...missingParentTests(file, parent, changed, candidate));
     reviewed = true;
-    const ordered = preservesFile(parent, candidate, data);
-    if (!ordered && !removableNewFile(parentVersion, changed, today, candidate)) {
-      const strict = strictParts(today, records);
-      problems.push(...protectBlocks(file, today, candidate, parent, changed, data, strict, file !== original));
-      const parts = guardParts(today);
-      const protectedOnly = new Set([parts.prefix, ...parts.blocks].filter(block => strict.has(block.key))
-        .flatMap(block => partLines(block, today)));
-      problems.push(...await foreignEdits(hub, base, after, file, lines, own, counted, protectedOnly));
+    if (!removableNewFile(parentVersion, changed, today, candidate, data)) {
+      problems.push(...preservationProblems(file, parent, candidate, data), ...fileRuleProblems(file, ownPatch, candidate, data));
     }
     const restored = await restoredRecounts(hub, change, file, original, patch, lines, own);
     recounted.push(...counted, ...restored.filter(line => !counted.some(row => row.line === line.line)));

@@ -1,9 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import { checkTests, planTests } from '../src/rehearse/own-tests.js';
 import { origin, type BlameLine } from '../src/rehearse/git-data.js';
-import { guardParts } from '../src/rehearse/test-blocks.js';
-import { declarationIndex, matchingDeclaration, strictParts } from '../src/rehearse/test-matching.js';
-import { preservesFile, restoredNames } from '../src/rehearse/test-preservation.js';
+import { declarationIndex, matchingDeclaration } from '../src/rehearse/test-matching.js';
+import { preservesFile } from '../src/rehearse/test-preservation.js';
 import { losses, missingLines } from '../src/rehearse/trace-losses.js';
 import { record } from './fixtures/results.js';
 import { oldTest, source, withRepo } from './fixtures/repo.js';
@@ -106,7 +105,8 @@ test('Neighbouring renamed tests use each parent declaration once, in order', ()
   const rows = today.trimEnd().split('\n').map((text, i) => blameRow(text, i + 1, i % 3 === 0 ? 'change' : 'parent'));
   const data = { parent: parent.trimEnd().split('\n').map((text, i) => blameRow(text, i + 1)),
     changed: rows, today: rows, own: new Set(rows.filter(row => row.commit === 'change').map(origin)) };
-  expect([...restoredNames(guardParts(today).blocks, parent, today, data).values()].map(test => test.name)).toEqual(['a', 'b']);
+  expect(preservesFile(parent, parent, data)).toBe(true);
+  expect(preservesFile(parent, block(keep, 'b') + block(keep, 'a'), data)).toBe(false);
 });
 
 test('A wholly owned renamed one-line test cannot be restored as skipped', async () => {
@@ -141,7 +141,8 @@ test('A declaration index keeps exact titles and the last computed declaration o
 test('Two thousand baseline tests are matched without parsing once per record', () => {
   const tests = Array.from({ length: 2000 }, (_, index) => record(`case ${String(index)}`, 'pass', { line: index + 1 }));
   const text = tests.map(test => `test('${test.name}', () => check());\n`).join('');
-  expect(strictParts(text, tests)).toEqual(new Set());
+  const index = declarationIndex(text);
+  expect(tests.every(test => matchingDeclaration(index, test))).toBe(true);
 }, 20_000);
 
 test('Whole-file matching handles five thousand repetitive rows with half owned', () => {

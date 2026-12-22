@@ -1,9 +1,10 @@
 import { meaningful, origin, type BlameLine } from './git-data.js';
-import { declarationKey, declaredTests } from './test-blocks.js';
+import { declarationKey, declaredTests, testSpans, unreadableTestCalls, type Declaration } from './test-blocks.js';
 import { editHunks } from './test-permissions.js';
-import type { PreservationOrigins } from './test-preservation.js';
+import { omittedTestRows, restoredLaterRows, type PreservationOrigins } from './test-preservation.js';
 
-export const rowKey = (text: string): string => text.trim().replace(/,$/u, '').trimEnd();
+interface Requirement { rows: BlameLine[]; minimum: number; exempt: number[] }
+const textKey = (text: string): string => text.trim().replace(/,$/u, '').trimEnd();
 
 export function commaLines(patch: string, data: PreservationOrigins): BlameLine[] {
   const replacements = new Map<number, BlameLine>();
@@ -12,10 +13,10 @@ export function commaLines(patch: string, data: PreservationOrigins): BlameLine[
   for (const hunk of editHunks(patch)) {
     for (const [index, text] of hunk.before.entries()) {
       const previous = changed.get(hunk.old + index);
-      const matches = hunk.after.flatMap((row, i) => rowKey(row) === rowKey(text) ? [i] : []);
+      const matches = hunk.after.flatMap((row, i) => textKey(row) === textKey(text) ? [i] : []);
       const current = matches.length === 1 ? today.get(hunk.next + (matches[0] ?? 0)) : undefined;
-      if (previous && current && data.own.has(origin(previous)) && rowKey(current.text) === rowKey(text)
-        && hunk.before.filter(row => rowKey(row) === rowKey(text)).length === 1) {
+      if (previous && current && data.own.has(origin(previous)) && current.text.trim() !== text.trim()
+        && hunk.before.filter(row => textKey(row) === textKey(text)).length === 1) {
         replacements.set(current.line, { ...current, commit: previous.commit, original: previous.original });
       }
     }
@@ -25,44 +26,120 @@ export function commaLines(patch: string, data: PreservationOrigins): BlameLine[
 
 function counts(rows: readonly string[]): Map<string, number> {
   const result = new Map<string, number>();
-  for (const row of rows) result.set(rowKey(row), (result.get(rowKey(row)) ?? 0) + 1);
+  for (const row of rows) {
+    const key = textKey(row);
+    result.set(key, (result.get(key) ?? 0) + 1);
+  }
   return result;
 }
 
-function requiredRows(patch: string, data: PreservationOrigins): string[] {
-  const present = new Set(data.today.map(origin));
+function declarations(text: string): { keys: Set<string>; names: Set<string> } {
+  const tests = declaredTests(text).filter(test => !test.suite);
+  return { keys: new Set(tests.map(declarationKey)), names: new Set(tests.map(test => test.name)) };
+}
+
+function present(test: Declaration, inventory: ReturnType<typeof declarations>): boolean {
+  return inventory.keys.has(declarationKey(test)) || inventory.names.has(test.name);
+}
+
+function requirements(patch: string, data: PreservationOrigins): Requirement[] {
+  const live = new Set(data.today.map(origin));
   const retained = new Set(data.changed.map(origin));
   const parent = new Map(data.parent.map(row => [row.line, row]));
   const changed = new Map(data.changed.map(row => [row.line, row]));
-  const survives = (row: BlameLine | undefined): boolean => !!row && present.has(origin(row));
-  return editHunks(patch).flatMap(hunk => {
-    const required = hunk.after.length ? hunk.after.every((_, i) => survives(changed.get(hunk.next + i)))
-      : survives(parent.get(hunk.old - 1)) && survives(parent.get(hunk.old + hunk.before.length));
-    return required ? hunk.before.filter((text, i) => {
-      const row = parent.get(hunk.old + i);
-      return meaningful(text) && !!row && !retained.has(origin(row));
-    }) : [];
+  const tests = testSpans(data.parent.map(row => row.text).join('\n'));
+  const today = declarations(data.today.map(row => row.text).join('\n'));
+  const survives = (line: number): boolean => {
+    const row = changed.get(line);
+    return !!row && live.has(origin(row));
+  };
+  const needed = (row: BlameLine): boolean => {
+    const inside = tests.findLast(test => row.line >= test.line && row.line <= test.endLine);
+    return !inside || present(inside, today);
+  };
+  return editHunks(patch).map(hunk => {
+    const rows = hunk.before.flatMap((text, index) => {
+      const row = parent.get(hunk.old + index);
+      return meaningful(text) && row && !retained.has(origin(row)) ? [row] : [];
+    });
+    if (!hunk.after.length) {
+      const required = rows.filter(needed);
+      return { rows: required, minimum: required.length, exempt: rows.filter(row => !needed(row)).map(row => row.line) };
+    }
+    const remaining = hunk.after.filter((_, index) => survives(hunk.next + index)).length;
+    const minimum = Math.ceil(rows.length * remaining / hunk.after.length);
+    return { rows, minimum, exempt: minimum ? [] : rows.map(row => row.line) };
+  });
+}
+
+function unfulfilled(required: Requirement[], available: Map<string, number>): Requirement[] {
+  const open = required.filter(hunk => hunk.minimum > 0)
+    .sort((a, b) => Number(b.minimum === b.rows.length) - Number(a.minimum === a.rows.length));
+  const users = new Map<string, number>();
+  for (const hunk of open) for (const text of new Set(hunk.rows.map(row => textKey(row.text)))) users.set(text, (users.get(text) ?? 0) + 1);
+  return open.filter(hunk => {
+    const rows = hunk.rows.map(row => textKey(row.text));
+    for (const text of new Set(rows)) users.set(text, (users.get(text) ?? 0) - 1);
+    rows.sort((a, b) => (users.get(a) ?? 0) - (users.get(b) ?? 0));
+    let needed = hunk.minimum;
+    for (const text of rows) {
+      if (!needed || !(available.get(text) ?? 0)) continue;
+      available.set(text, (available.get(text) ?? 0) - 1);
+      needed--;
+    }
+    return needed > 0;
+  });
+}
+
+function creditRestorations(required: Requirement[], restored: ReadonlyMap<number, number>, available: Map<string, number>): Requirement[] {
+  return required.map(hunk => {
+    const rows = hunk.rows.filter(row => {
+      const text = textKey(row.text);
+      if (!restored.has(row.line) || !(available.get(text) ?? 0)) return true;
+      available.set(text, (available.get(text) ?? 0) - 1);
+      return false;
+    });
+    return { ...hunk, rows, minimum: Math.max(0, hunk.minimum - (hunk.rows.length - rows.length)) };
+  });
+}
+
+function completeness(file: string, candidate: string, data: PreservationOrigins, required: Requirement[]): string[] {
+  const omitted = omittedTestRows(candidate, data);
+  const restored = restoredLaterRows(data, required.flatMap(hunk => hunk.rows), omitted);
+  const credited = new Set(restored.values());
+  const foreign = counts(data.today.filter(row => !data.own.has(origin(row)) && !credited.has(row.line) && !omitted.has(row.line)).map(row => row.text));
+  const actual = counts(candidate.split('\n'));
+  const available = new Map([...actual].map(([text, count]) => [text, Math.max(0, count - (foreign.get(text) ?? 0))]));
+  return unfulfilled(creditRestorations(required, restored, available), available).map(hunk => {
+    const missing = hunk.rows.find(row => !available.get(textKey(row.text))) ?? hunk.rows[0];
+    return `${file}: "${textKey(missing?.text ?? '')}" stood here before this change and was not put back.`;
   });
 }
 
 export function completenessProblems(file: string, patch: string, candidate: string, data: PreservationOrigins): string[] {
-  const required = requiredRows(patch, data);
-  const foreign = data.today.filter(row => !data.own.has(origin(row))).map(row => row.text);
-  const expected = counts([...foreign, ...required]);
-  const actual = counts(candidate.split('\n'));
-  return [...new Set(required.map(rowKey))].filter(text => (actual.get(text) ?? 0) < (expected.get(text) ?? 0))
-    .map(text => `${file}: "${text}" stood here before this change and was not put back.`);
+  return completeness(file, candidate, data, requirements(patch, data));
 }
 
-export function missingParentTests(file: string, parent: string, changed: string, candidate: string): string[] {
-  const own = new Set(declaredTests(changed).map(declarationKey));
-  const next = new Set(declaredTests(candidate).map(declarationKey));
-  return declaredTests(parent).filter(test => !own.has(declarationKey(test)) && !next.has(declarationKey(test)))
+export function fileRuleProblems(file: string, patch: string, candidate: string, data: PreservationOrigins): string[] {
+  const required = requirements(patch, data);
+  const today = declarations(data.today.map(row => row.text).join('\n'));
+  const changed = declarations(data.changed.map(row => row.text).join('\n'));
+  const next = declarations(candidate);
+  const exempt = new Set(required.flatMap(hunk => hunk.exempt));
+  const missing = testSpans(data.parent.map(row => row.text).join('\n'))
+    .filter(test => !exempt.has(test.line) && (present(test, today) || !changed.keys.has(declarationKey(test))) && !present(test, next))
     .map(test => `${file}: test "${test.name}" existed before this change and may not disappear.`);
+  return [...completeness(file, candidate, data, required), ...missing];
 }
 
-export function removableNewFile(parent: string | null, changed: string, today: string, candidate: string): boolean {
+export function removableNewFile(parent: string | null, changed: string, today: string, candidate: string,
+  data: PreservationOrigins): boolean {
   if (parent !== null || candidate.trim()) return false;
   const own = new Set(declaredTests(changed).map(declarationKey));
-  return declaredTests(today).every(test => own.has(declarationKey(test)));
+  const lines = new Map(data.today.map(row => [row.line, row]));
+  return declaredTests(today).every(test => own.has(declarationKey(test)))
+    && unreadableTestCalls(today).every(line => {
+      const row = lines.get(line);
+      return !!row && data.own.has(origin(row));
+    });
 }

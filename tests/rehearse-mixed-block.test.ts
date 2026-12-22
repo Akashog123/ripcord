@@ -28,7 +28,7 @@ test.each([
     expect((await planTests({ hub: repo.hub, base, change }))[0]?.action).toBe('edit');
     const after = await repo.commit('bad undo', { 'test/a.mjs': edit(block(older + repetitions)) });
     const checked = await checkTests({ hub: repo.hub, base, after, change });
-    expect(checked.problems.some(problem => /test\/a\.mjs:\d+: test "mixed"/u.test(problem))).toBe(true);
+    expect(checked.problems.some(problem => /^test\/a\.mjs:\d+: ".+" is neither in today's file at this place nor a row that the change removed here\.$/u.test(problem))).toBe(true);
   });
 });
 
@@ -44,7 +44,7 @@ test.each([false, true])('A mixed conflict can be undone, restoring a replaced a
   });
 });
 
-test.each([false, true])('A comma at the end of a row is not judged here: %s', async keepOwn => {
+test.each([false, true])('A row may lose its comma only when it becomes the last one: keepOwn=%s', async keepOwn => {
   await withRepo(async repo => {
     const list = (entries: string): string => block(`  const names = [\n${entries}  ];\n  assert.ok(names);\n`);
     await repo.commit('older list', { 'test/a.mjs': list("    'old'\n") });
@@ -53,7 +53,8 @@ test.each([false, true])('A comma at the end of a row is not judged here: %s', a
     const base = await repo.commit('later entry before own', { 'test/a.mjs': list("    'old',\n    'later',\n    'own'\n") });
     const after = await repo.commit('adjust comma', { 'test/a.mjs': list("    'old',\n    'later'\n" + (keepOwn ? "    'own'\n" : '')) });
     const checked = await checkTests({ hub: repo.hub, base, after, change });
-    expect(checked.problems).toEqual([]);
+    if (keepOwn) expect(checked.problems.length).toBeGreaterThan(0);
+    else expect(checked.problems).toEqual([]);
   });
 });
 

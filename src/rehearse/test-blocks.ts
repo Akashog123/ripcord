@@ -1,11 +1,10 @@
 export interface TestBlock {
-  key: string; name: string; start: number; end: number; line: number; text: string;
-  protectedLines?: number[]; protectedRows?: { line: number; text: string }[];
+  key: string; name: string; line: number; text: string;
 }
 export interface TestParts { prefix: TestBlock; blocks: TestBlock[] }
 export interface Declaration { name: string; parents: string[]; occurrence: number; start: number; depth: number; suite: boolean; computed?: boolean }
 
-function mask(text: string): string {
+export function mask(text: string): string {
   const comments = String.raw`/\*[\s\S]*?\*/|//[^\n]*`;
   const double = String.raw`"(?:\\[\s\S]|[^"\\])*"`;
   const single = String.raw`'(?:\\[\s\S]|[^'\\])*'`;
@@ -42,7 +41,7 @@ function declaration(text: string, masked: string, index: number, names: Map<str
     ?? /^(\w+)(?:\.(?:only|skip|todo|concurrent))*\s*\(/u.exec(masked.slice(index));
   if (!call?.[1] || !names.has(call[1])) return null;
   const title = /^\s*(['"`])((?:\\[\s\S]|[^\\])*?)\1/u.exec(text.slice(index + call[0].length));
-  if (title?.[2] === undefined) return null;
+  if (title?.[2] === undefined || !/^\s*,/u.test(masked.slice(index + call[0].length + title[0].length))) return null;
   const computed = title[1] === '`' && title[2].includes('${');
   return { name: computed ? title[2] : decodeTitle(title[2]), suite: names.get(call[1]) ?? false, computed };
 }
@@ -88,49 +87,31 @@ function callEnd(masked: string, start: number): number {
   return masked.length;
 }
 
-function wholeLine(text: string, start: number, end: number): { start: number; end: number } {
-  const left = text.lastIndexOf('\n', start - 1) + 1;
-  const newline = text.indexOf('\n', end);
-  const right = newline < 0 ? text.length : newline;
-  return !text.slice(left, start).trim() && !text.slice(end, right).trim()
-    ? { start: left, end: newline < 0 ? right : right + 1 } : { start, end };
-}
-
-function guardBlock(text: string, start: number, end: number, key: string, name: string,
-  children: { start: number; end: number }[]): TestBlock {
-  const spans = children.map(child => wholeLine(text, child.start, child.end));
-  let kept = '';
-  let line = text.slice(0, start).split('\n').length;
-  const protectedLines = new Set<number>();
-  const rows = new Map<number, string>();
-  for (let index = start; index < end; index++) {
-    const char = text[index] ?? '';
-    if (!spans.some(span => index >= span.start && index < span.end)) {
-      kept += char;
-      if (char !== '\n') rows.set(line, (rows.get(line) ?? '') + char);
-      if (/\S/u.test(char)) protectedLines.add(line);
-    }
-    if (char === '\n') line++;
-  }
-  return { key, name, start, end, line: text.slice(0, start).split('\n').length,
-    text: kept, protectedLines: [...protectedLines],
-    protectedRows: [...rows].filter(([, text]) => text.trim()).map(([line, text]) => ({ line, text })) };
-}
-
-export function guardParts(text: string): TestParts {
+export function testSpans(text: string): (Declaration & { line: number; endLine: number })[] {
   const masked = mask(text);
-  const entries = declaredTests(text).map(entry => ({ ...entry, end: callEnd(masked, entry.start) }));
-  const roots = entries.filter(entry => !entries.some(parent => parent.start < entry.start && parent.end >= entry.end));
-  const blocks = entries.map(entry => guardBlock(text, entry.start, entry.end, declarationKey(entry), entry.name,
-    entries.filter(child => child.start > entry.start && child.end < entry.end
-      && child.parents.length === entry.parents.length + 1)));
-  return { prefix: guardBlock(text, 0, text.length, 'outside', '', roots), blocks };
+  return declaredTests(text).filter(test => !test.suite).map(test => ({ ...test,
+    line: text.slice(0, test.start).split('\n').length,
+    endLine: text.slice(0, callEnd(masked, test.start)).split('\n').length,
+  }));
+}
+
+export function unreadableTestCalls(text: string): number[] {
+  const masked = mask(text);
+  const names = callNames(text);
+  const lines: number[] = [];
+  for (const match of masked.matchAll(/\b(\w+)(?:\.\w+)*\s*\(/gu)) {
+    const testCall = names.get(match[1] ?? '') === false || /^\w+\.(?:test|it)\b/u.test(match[0]);
+    if (testCall && !declaration(text, masked, match.index, names)) {
+      lines.push(text.slice(0, match.index).split('\n').length);
+    }
+  }
+  return lines;
 }
 
 export function splitTests(text: string): TestParts {
   const starts = declaredTests(text).filter(entry => entry.depth === 0);
   const block = (start: number, end: number, name: string, occurrence: number): TestBlock => ({
-    key: JSON.stringify([name, occurrence]), name, start, end,
+    key: JSON.stringify([name, occurrence]), name,
     line: text.slice(0, start).split('\n').length, text: text.slice(start, end),
   });
   return { prefix: block(0, starts[0]?.start ?? text.length, '', 1),

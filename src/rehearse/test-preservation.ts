@@ -1,107 +1,94 @@
-import { origin, type BlameLine } from './git-data.js';
-import { guardParts, type TestBlock } from './test-blocks.js';
+import { meaningful, origin, type BlameLine } from './git-data.js';
+import { declarationKey, declaredTests, testSpans } from './test-blocks.js';
+import { fileRows, rowMatches, type FileRow } from './test-rows.js';
 
 export interface PreservationOrigins { parent: BlameLine[]; changed: BlameLine[]; today: BlameLine[]; own: ReadonlySet<string> }
-const key = (text: string): string => text.trim().replace(/,$/u, '').trimEnd();
+interface Row extends FileRow { parentText: string | undefined; parent: number | undefined; optional: boolean }
+interface MatchData { today: Row[]; candidate: FileRow[]; removed: Map<string, FileRow[]>; limits: [number, number][] }
+type Failure = { candidate: FileRow } | { missing: Row };
 
-function bounds(rows: { parent: number | undefined }[], index: number): [number, number] {
-  let lower = 0;
+function limits(rows: { parent: number | undefined }[]): [number, number][] {
+  const result: [number, number][] = [];
   let upper = Infinity;
-  for (let i = index - 1; i >= 0; i--) {
-    const line = rows[i]?.parent;
-    if (line !== undefined) { lower = line; break; }
+  for (let index = rows.length; index >= 0; index--) {
+    upper = rows[index]?.parent ?? upper;
+    result[index] = [0, upper];
   }
-  for (let i = index; i < rows.length; i++) {
-    const line = rows[i]?.parent;
-    if (line !== undefined) { upper = line; break; }
+  let lower = 0;
+  for (let index = 0; index <= rows.length; index++) {
+    const bound = result[index];
+    if (bound) bound[0] = lower;
+    lower = rows[index]?.parent ?? lower;
   }
-  return [lower, upper];
+  return result;
 }
 
-export function restoredNames(blocks: TestBlock[], parent: string, changed: string, data: PreservationOrigins): Map<string, TestBlock> {
-  const old = guardParts(parent).blocks;
-  const currentKeys = new Set(blocks.map(block => block.key));
-  const changedKeys = new Set(guardParts(changed).blocks.map(block => block.key));
-  const origins = new Map(data.parent.map(row => [origin(row), row.line]));
-  const present = new Set([...data.changed, ...data.today].map(origin));
-  const rows = data.today.map(row => ({ parent: origins.get(origin(row)) }));
-  const result = new Map<string, TestBlock>();
-  let cursor = 0;
-  for (const block of blocks) {
-    const declaration = data.today.find(row => row.line === block.line);
-    if (!declaration || !data.own.has(origin(declaration))) continue;
-    const [lower, upper] = bounds(rows, block.line - 1);
-    const previous = old.slice(cursor).filter(entry => !currentKeys.has(entry.key) && !changedKeys.has(entry.key))
-      .filter(entry => entry.line > lower && entry.line < upper)
-      .find(entry => data.parent.some(row => row.line === entry.line && !present.has(origin(row)))
-        && data.today.some(row => block.protectedLines?.includes(row.line)
-          && entry.protectedLines?.includes(origins.get(origin(row)) ?? -1)));
-    if (previous) {
-      cursor = old.indexOf(previous) + 1;
-      result.set(block.key, previous);
+export function omittedTestRows(candidate: string, data: PreservationOrigins): Set<number> {
+  const parent = new Set(declaredTests(data.parent.map(row => row.text).join('\n')).map(declarationKey));
+  const next = new Set(declaredTests(candidate).map(declarationKey));
+  const origins = new Set(data.parent.map(origin));
+  const changed = new Map(data.changed.map(row => [row.line, row]));
+  const introduced = new Set(testSpans(data.changed.map(row => row.text).join('\n')).filter(test => {
+    if (parent.has(declarationKey(test))) return false;
+    for (let line = test.line; line <= test.endLine; line++) {
+      const row = changed.get(line);
+      if (row && meaningful(row.text) && origins.has(origin(row))) return false;
     }
+    return true;
+  }).map(declarationKey));
+  return new Set(testSpans(data.today.map(row => row.text).join('\n'))
+    .filter(test => introduced.has(declarationKey(test)) && !next.has(declarationKey(test)))
+    .flatMap(test => Array.from({ length: test.endLine - test.line + 1 }, (_, index) => test.line + index)));
+}
+
+export function restoredLaterRows(data: PreservationOrigins, removed: BlameLine[], omitted: ReadonlySet<number>): Map<number, number> {
+  const parent = new Map(data.parent.map(row => [origin(row), row.line]));
+  const original = new Set([...parent.keys(), ...data.changed.map(origin)]);
+  const today = data.today.filter(row => row.text.trim() && !omitted.has(row.line));
+  const bounds = limits(today.map(row => ({ parent: parent.get(origin(row)) })));
+  const restored = new Map<number, number>();
+  for (const [index, row] of today.entries()) {
+    if (original.has(origin(row))) continue;
+    const [lower, upper] = bounds[index] ?? [0, Infinity];
+    const previous = removed.find(old => old.line > lower && old.line < upper && !restored.has(old.line)
+      && old.text.trim().replace(/,$/u, '').trimEnd() === row.text.trim().replace(/,$/u, '').trimEnd());
+    if (previous) restored.set(previous.line, row.line);
   }
-  return result;
+  return restored;
 }
 
-function removedParentRows(block: TestBlock | undefined, data: PreservationOrigins): BlameLine[] {
-  const lines = new Set(block?.protectedLines ?? []);
-  const changed = new Set(data.changed.map(origin));
-  return data.parent.filter(row => lines.has(row.line) && !changed.has(origin(row)));
-}
-
-const indentation = (text: string): number => text.length - text.trimStart().length;
-
-function extent(rows: string[], index: number): string[] {
-  const result: string[] = [];
-  const depth = indentation(rows[index] ?? '');
-  for (const row of rows.slice(index + 1)) {
-    if (indentation(row) <= depth) break;
-    result.push(key(row));
-  }
-  return result;
-}
-
-function contained(rows: string[], parent: string[]): boolean {
-  let cursor = 0;
-  return rows.every(row => {
-    const found = parent.indexOf(row, cursor);
-    cursor = found + 1;
-    return found >= 0;
+function prepare(parent: string, candidate: string, data: PreservationOrigins): MatchData {
+  const parentRows = fileRows(parent);
+  const todayRows = fileRows(data.today.map(row => row.text).join('\n'));
+  const origins = new Map(data.parent.map(row => [origin(row), row]));
+  const omitted = omittedTestRows(candidate, data);
+  const today = data.today.filter(row => row.text.trim()).map(row => {
+    const previous = origins.get(origin(row));
+    const shape = todayRows[row.line - 1];
+    const old = previous && parentRows[previous.line - 1];
+    return { ...shape, text: row.text.trim(), line: row.line, depth: Math.max(shape?.depth ?? 0, old?.depth ?? 0),
+      code: shape?.code ?? false, closing: false, parentText: old?.text,
+      parent: omitted.has(row.line) ? undefined : previous?.line, optional: omitted.has(row.line) || data.own.has(origin(row)) };
   });
+  const retained = new Set(data.changed.map(origin));
+  const removed = new Map<string, FileRow[]>();
+  for (const row of data.parent.filter(row => row.text.trim() && !retained.has(origin(row)))) {
+    const entry = parentRows[row.line - 1];
+    if (!entry) continue;
+    const key = entry.text.replace(/,$/u, '').trimEnd();
+    const entries = removed.get(key) ?? [];
+    entries.push(entry);
+    removed.set(key, entries);
+  }
+  return { today, candidate: fileRows(candidate).filter(row => row.text), removed, limits: limits(today) };
 }
-
-function safeControl(row: BlameLine, parent: BlameLine[], candidate: string[], today: ReadonlySet<string>): boolean {
-  if (!/^(?:if|else|for|while|do|switch|try|catch)\b/u.test(key(row.text)) || today.has(key(row.text))) return true;
-  const rows = parent.map(entry => entry.text);
-  const interiors = rows.flatMap((text, index) => key(text) === key(row.text) ? [extent(rows, index)] : []);
-  return candidate.every((text, index) => key(text) !== key(row.text)
-    || interiors.some(inside => contained(extent(candidate, index), inside)));
-}
-
-function restorableRows(block: TestBlock | undefined, data: PreservationOrigins, candidate: string[], today: ReadonlySet<string>): Removed[] {
-  const available = new Set(candidate.map(key));
-  const lines = new Set(block?.protectedLines ?? []);
-  const rows = data.parent.filter(row => lines.has(row.line) && row.text.trim());
-  const removed = new Set(removedParentRows(block, data).map(row => row.line));
-  const indent = (row: BlameLine): number => indentation(row.text);
-  return rows.filter((row, index) => {
-    if (!removed.has(row.line) || !available.has(key(row.text)) || !safeControl(row, rows, candidate, today)) return false;
-    const opener = rows.slice(0, index).findLast(previous => indent(previous) < indent(row));
-    const next = rows[index + 1];
-    const present = (other: BlameLine): boolean => !removed.has(other.line) || available.has(key(other.text));
-    return (!opener || present(opener)) && (!next || indent(next) <= indent(row) || present(next));
-  }).map(row => ({ text: key(row.text), line: row.line }));
-}
-
-interface Row { text: string; parentText?: string; parent: number | undefined; optional: boolean }
-interface Removed { text: string; line: number }
 
 function remember(states: Map<number, number>, today: number, removed: number): void {
   if (removed < (states.get(today) ?? Infinity)) states.set(today, removed);
 }
 
-function firstRestored(rows: Removed[], start: number, lower: number): number {
+function firstRestored(rows: FileRow[], lower: number): number {
+  let start = 0;
   let end = rows.length;
   while (start < end) {
     const middle = Math.floor((start + end) / 2);
@@ -111,92 +98,63 @@ function firstRestored(rows: Removed[], start: number, lower: number): number {
   return start;
 }
 
-function advance(text: string, today: Row[], states: Map<number, number>, byText: ReadonlyMap<string, Removed[]>,
-  limits: [number, number][]): Map<number, number> {
+function restore(next: Map<number, number>, index: number, cursor: number, candidate: FileRow, data: MatchData): void {
+  const [lower, upper] = data.limits[index] ?? [0, Infinity];
+  const choices = data.removed.get(candidate.text.replace(/,$/u, '').trimEnd()) ?? [];
+  for (let at = firstRestored(choices, Math.max(lower, cursor)); at < choices.length; at++) {
+    const row = choices[at];
+    if (!row || row.line >= upper) break;
+    if (rowMatches(row.text, candidate)) { remember(next, index, row.line); break; }
+  }
+}
+
+function comparable(row: Row, candidate: FileRow, depth: boolean): boolean {
+  const text = rowMatches(row.text, candidate) || (row.parentText !== undefined && rowMatches(row.parentText, candidate));
+  return text && (!depth || (candidate.depth <= row.depth && (!row.code || candidate.code)));
+}
+
+function advance(candidate: FileRow, states: Map<number, number>, data: MatchData, depth: boolean): Map<number, number> {
   const next = new Map<number, number>();
-  for (let index = 0; index <= today.length; index++) {
+  for (let index = 0; index <= data.today.length; index++) {
     const cursor = states.get(index);
     if (cursor === undefined) continue;
-    const row = today[index];
+    const row = data.today[index];
     if (row?.optional) remember(states, index + 1, cursor);
-    if (row?.text === text || row?.parentText === text) remember(next, index + 1, cursor);
-    const [lower, upper] = limits[index] ?? [0, Infinity];
-    const choices = byText.get(text) ?? [];
-    const restored = choices[firstRestored(choices, 0, Math.max(lower, cursor))];
-    // Smaller removed cursors dominate larger ones: every removed row is optional.
-    if (restored && restored.line < upper) remember(next, index, restored.line);
+    if (row && comparable(row, candidate, depth)) remember(next, index + 1, cursor);
+    // A smaller removed cursor dominates larger ones because every removed row is optional here.
+    restore(next, index, cursor, candidate, data);
   }
   return next;
 }
 
-function matches(candidate: string[], today: Row[], removed: Removed[]): boolean {
-  const byText = new Map<string, Removed[]>();
-  for (const row of removed) {
-    const entries = byText.get(row.text) ?? [];
-    entries.push(row);
-    byText.set(row.text, entries);
-  }
-  const limits = Array.from({ length: today.length + 1 }, (_, index) => bounds(today, index));
+function match(data: MatchData, depth: boolean): Failure | undefined {
   let states = new Map([[0, 0]]);
-  for (const text of candidate) {
-    states = advance(text, today, states, byText, limits);
-    if (!states.size) return false;
+  for (const candidate of data.candidate) {
+    states = advance(candidate, states, data, depth);
+    if (!states.size) return { candidate };
   }
-  return [...states.keys()].some(index => today.slice(index).every(row => row.optional));
+  let furthest = 0;
+  for (const index of states.keys()) {
+    let end = index;
+    while (data.today[end]?.optional) end++;
+    if (end === data.today.length) return;
+    furthest = Math.max(furthest, end);
+  }
+  const missing = data.today[furthest];
+  return missing ? { missing } : undefined;
 }
 
-function preserved(block: TestBlock, replacement: TestBlock, previous: TestBlock | undefined, data: PreservationOrigins): boolean {
-  const candidate = replacement.text.split('\n').filter(row => row.trim()).map(key);
-  const parent = new Map(data.parent.map(row => [origin(row), row.line]));
-  const byLine = new Map(data.today.map(row => [row.line, row]));
-  const today = (block.protectedRows ?? []).map(row => {
-    const blame = byLine.get(row.line);
-    return { text: key(row.text), parent: blame && parent.get(origin(blame)), optional: !!blame && data.own.has(origin(blame)) };
-  });
-  const removed = restorableRows(previous, data, replacement.text.split('\n').filter(row => row.trim()),
-    new Set(today.map(row => row.text)));
-  return matches(candidate, today, removed);
-}
-
-function replacementScope(parent: TestBlock, current: TestBlock[], next: ReadonlyMap<string, TestBlock>,
-  data: PreservationOrigins): TestBlock | undefined {
-  const origins = new Set(data.parent.filter(row => parent.protectedLines?.includes(row.line)).map(origin));
-  const lines = new Set(data.today.filter(row => origins.has(origin(row))).map(row => row.line));
-  const block = current.find(block => block.protectedLines?.some(line => lines.has(line)) && next.has(block.key));
-  return block && next.get(block.key);
+export function preservationProblems(file: string, parent: string, candidate: string, data: PreservationOrigins): string[] {
+  const prepared = prepare(parent, candidate, data);
+  const failure = match(prepared, true);
+  if (!failure) return [];
+  if ('missing' in failure) return [`${file}: "${failure.missing.text}" is not from the change and is missing.`];
+  const { line, text } = failure.candidate;
+  return [!match(prepared, false)
+    ? `${file}:${String(line)}: "${text}" now stands inside a block or comment that did not contain it.`
+    : `${file}:${String(line)}: "${text}" is neither in today's file at this place nor a row that the change removed here.`];
 }
 
 export function preservesFile(parent: string, candidate: string, data: PreservationOrigins): boolean {
-  const origins = new Map(data.parent.map(row => [origin(row), row]));
-  const today = data.today.filter(row => row.text.trim()).map(row => {
-    const previous = origins.get(origin(row));
-    return { text: key(row.text), ...(previous ? { parentText: key(previous.text) } : {}),
-      parent: previous?.line, optional: data.own.has(origin(row)) };
-  });
-  const rows = candidate.split('\n').filter(row => row.trim());
-  const parts = guardParts(parent);
-  const current = guardParts(data.today.map(row => row.text).join('\n'));
-  const next = guardParts(candidate);
-  const replacements = new Map([next.prefix, ...next.blocks].map(block => [block.key, block]));
-  const currentBlocks = new Map([current.prefix, ...current.blocks].map(block => [block.key, block]));
-  const removed = [parts.prefix, ...parts.blocks].flatMap(block => {
-    const scope = replacements.get(block.key) ?? replacementScope(block, current.blocks, replacements, data);
-    const candidateRows = scope?.text.split('\n').filter(row => row.trim()) ?? [];
-    const currentRows = currentBlocks.get(scope?.key ?? block.key)?.text.split('\n') ?? [];
-    return restorableRows(block, data, candidateRows, new Set(currentRows.map(key)));
-  }).sort((a, b) => a.line - b.line);
-  return matches(rows.map(key), today, removed);
-}
-
-export function preserveMixedBlocks(file: string, blocks: TestBlock[], next: ReadonlyMap<string, TestBlock>,
-  data: PreservationOrigins, parents: ReadonlyMap<string, TestBlock>, renamed: ReadonlyMap<string, TestBlock>): string[] {
-  return blocks.flatMap(block => {
-    const replacement = next.get(block.key);
-    const previous = parents.get(block.key) ?? renamed.get(block.key);
-    const rows = data.today.filter(row => block.protectedLines?.includes(row.line));
-    const owned = rows.some(row => data.own.has(origin(row)));
-    const mixed = block.key === 'outside' || rows.some(row => !data.own.has(origin(row)));
-    if (!replacement || !owned || !mixed || preserved(block, replacement, previous, data)) return [];
-    return [`${file}:${String(replacement.line)}: test "${block.name}" was edited outside the lines of this change.`];
-  });
+  return !match(prepare(parent, candidate, data), true);
 }

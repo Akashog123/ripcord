@@ -108,13 +108,6 @@ export function allowedRecount(line: SharedLine, next: string): boolean {
   return index === after.length && removed.some(token => /[\p{L}_$]/u.test(token));
 }
 
-export function originalRecounted(patch: string, counted: readonly Recounted[]): Set<number> {
-  return new Set(editHunks(patch).flatMap(hunk => counted.flatMap(line => {
-    const index = hunk.before.indexOf(line.old);
-    return index >= 0 && hunk.after[line.line - hunk.next] === line.new ? [hunk.old + index] : [];
-  })));
-}
-
 export function recountEdits(file: string, patch: string, shared: SharedLine[]): Recounted[] {
   return editHunks(patch).flatMap(hunk => {
     return hunk.before.flatMap((old, index) => {
