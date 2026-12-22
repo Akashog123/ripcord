@@ -77,7 +77,7 @@ function damagedChanges(damage: unknown[]): string {
   const groups = new Map<string, number>();
   for (const entry of damage) {
     const row = fields(entry);
-    const origin = commitLabel(text(row.commit), text(row.title)) || text(row.age) + ' work';
+    const origin = commitLabel(text(row.commit), text(row.title)) || (text(row.age) ? text(row.age) + ' work' : 'unknown origin');
     groups.set(origin, (groups.get(origin) ?? 0) + 1);
   }
   const first = fields(damage[0]);

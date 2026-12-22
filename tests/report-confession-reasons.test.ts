@@ -9,7 +9,7 @@ import { readyFacts } from './fixtures/pipeline-data.js';
 import { fullNight, makeCard } from './fixtures/report-night.js';
 
 it.each([
-  ['damaged', 'broke 2 tests of #1234, "later test"'],
+  ['damaged', 'broke 1 test of #1234, "later test" and 1 of unknown origin'],
   ['unclear', 'the test file test/unfinished.js did not end as it does today'],
   ['unclear-without-file', 'could not get a clear test result'],
 ])('explains %s suite evidence without claiming unclear tests broke', (scenario, expected) => {
