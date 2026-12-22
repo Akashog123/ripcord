@@ -73,6 +73,8 @@ console.log('PASS clean close racing Ctrl+C');
 const base = 'a'.repeat(40), final = 'b'.repeat(40);
 const card = makeCard(1, 'ready', { base, final, pull: { number: 1, url: 'https://github.com/test/repo/pull/1', draft: false } });
 await assert.rejects(undoCard(card, base, 'main', true, {
+  advisoryHistory: () => ({ ids: [], unchecked: [], started: '2030-01-01T00:00:00Z' }),
+  publishedAdvisories: () => Promise.resolve([]),
   pull: () => Promise.resolve({ state: 'MERGED', headRefOid: final, baseRefName: 'main' }),
   gate: () => Promise.resolve('OK'), main: () => Promise.resolve(base), checkMerge: () => Promise.resolve(), ready: () => Promise.resolve(),
   merge: () => Promise.reject(new Error('Must not merge')), mergeCommit: () => Promise.resolve(final), firstParent: () => Promise.resolve(final),

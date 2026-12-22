@@ -6,10 +6,12 @@ import { checkReason } from '../src/cli/night-checks.js';
 import { loadConfig } from '../src/config.js';
 import { defaultModelPrices, parseModelPrices, priceTableFor } from '../src/model-prices.js';
 import { terminal } from './fixtures/cli-world.js';
+import { advisory } from './fixtures/advisories.js';
 import { targetInput, withDirectory } from './fixtures/repo.js';
 function services() {
   return { run: vi.fn<DoctorServices['run']>((command, args) => {
     if (command === 'gh' && args[0] === 'repo') return Promise.resolve(JSON.stringify({ isFork: true, owner: { login: 'test' } }));
+    if (command === 'gh' && args[1]?.startsWith('repos/') && args[1].includes('/security-advisories')) return Promise.resolve('');
     if (command === 'gh' && args[0] === 'api') return Promise.resolve('true');
     if (command === 'powercfg') return Promise.resolve('Valeur secteur : 0x00000708\nValeur batterie : 0x00000384');
     return Promise.resolve('1.2.3');
@@ -42,6 +44,41 @@ it('checks tools and a tiny Tirion sign-in probe without changing sleep settings
     expect(standIns.run.mock.calls.filter(([command]) => command === 'tirion')).toHaveLength(1);
   });
 });
+it.each([false, true])('checks published advisories at the configured source, override=%s', async override => {
+  await withDirectory(async cwd => {
+    const repo = override ? 'upstream/project' : targetInput.repo;
+    await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify({ ...targetInput, ...(override ? { advisoriesFrom: repo } : {}) }));
+    const standIns = services(), io = terminal(), run = standIns.run.getMockImplementation();
+    if (!run) throw new Error('Missing mock implementation');
+    standIns.run.mockImplementation((command, args) => args[1]?.includes('/security-advisories')
+      ? Promise.resolve([advisory(), advisory(2), advisory(3, { withdrawn_at: '2030-01-02T00:00:00Z' })].map(entry => JSON.stringify(entry)).join('\n'))
+      : run(command, args));
+    expect(await doctor(cwd, {}, io.output, standIns)).toBe(0);
+    expect(io.lines.join('\n')).toContain(`Security advisories of ${repo} 2 published advisories`);
+    expect(standIns.run.mock.calls.filter(([, args]) => args[1]?.includes('/security-advisories'))).toEqual([
+      ['gh', ['api', `repos/${repo}/security-advisories?state=published&per_page=100`, '--paginate', '--jq',
+        '.[] | {ghsa_id, cve_id, summary, description: ((.description // "")[0:6000]), published_at, withdrawn_at} | @json']],
+    ]);
+  });
+});
+
+it.each(['denied', '{"unexpected":true}'])('reports unreadable advisories instead of zero: %s', async failure => {
+  await withDirectory(async cwd => {
+    await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));
+    const standIns = services(), io = terminal(), run = standIns.run.getMockImplementation();
+    if (!run) throw new Error('Missing mock implementation');
+    standIns.run.mockImplementation((command, args) => {
+      if (!args[1]?.includes('/security-advisories')) return run(command, args);
+      if (failure === 'denied') return Promise.reject(new Error('HTTP 404'));
+      return Promise.resolve(failure);
+    });
+    expect(await doctor(cwd, {}, io.output, standIns)).toBe(1);
+    expect(io.lines.join('\n')).toContain(`problem  Security advisories of ${targetInput.repo}`);
+    expect(io.lines.join(' ').replace(/\s+/gu, ' ')).toContain('Set advisoriesFrom in the target file to a repository you can read.');
+    expect(io.lines.join(' ')).not.toContain('0 published advisories');
+  });
+});
+
 it.each(['problem', 'note'] as const)('reports a Tirion sign-in %s instead of an unconditional ready', async level => {
   await withDirectory(async cwd => {
     await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));

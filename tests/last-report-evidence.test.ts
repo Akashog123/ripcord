@@ -14,7 +14,10 @@ import { terminal } from './fixtures/cli-world.js';
 import { withDirectory } from './fixtures/repo.js';
 
 function undoServices(base: string) {
-  return { pull: vi.fn(() => Promise.resolve({ state: 'OPEN', headRefOid: finalCommit, baseRefName: 'main' })),
+  return {
+    advisoryHistory: () => ({ ids: [], unchecked: [], started: '2030-01-01T00:00:00Z' }),
+    publishedAdvisories: () => Promise.resolve([]),
+    pull: vi.fn(() => Promise.resolve({ state: 'OPEN', headRefOid: finalCommit, baseRefName: 'main' })),
     gate: vi.fn(() => Promise.resolve('OK')), main: vi.fn(() => Promise.resolve(base)),
     checkMerge: vi.fn(), ready: vi.fn(), merge: vi.fn(() => Promise.resolve('f'.repeat(40))),
     mergeCommit: vi.fn(), firstParent: vi.fn(() => Promise.resolve(base)), testedMain: vi.fn(), recordMerge: vi.fn() } satisfies UndoServices;

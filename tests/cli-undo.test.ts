@@ -3,10 +3,14 @@ import { MergeDifference, undoCard, type UndoServices } from '../src/cli/undo.js
 import { Unavailable } from '../src/durable/errors.js';
 import { makeCard } from './fixtures/report-night.js';
 import { terminal } from './fixtures/cli-world.js';
+import { advisory } from './fixtures/advisories.js';
 const base = 'a'.repeat(40), final = 'b'.repeat(40), merged = 'c'.repeat(40);
 function setup() {
   const card = makeCard(1, 'ready', { final, base, pull: { number: 12, url: 'https://github.com/test/repo/pull/12', draft: false } });
-  const services = { pull: vi.fn<UndoServices['pull']>(() => Promise.resolve({ state: 'OPEN', headRefOid: final, baseRefName: 'main' })),
+  const services = {
+    advisoryHistory: vi.fn<UndoServices['advisoryHistory']>(() => ({ ids: [], unchecked: [], started: '2030-01-01T00:00:00Z' })),
+    publishedAdvisories: vi.fn<UndoServices['publishedAdvisories']>(() => Promise.resolve([])),
+    pull: vi.fn<UndoServices['pull']>(() => Promise.resolve({ state: 'OPEN', headRefOid: final, baseRefName: 'main' })),
     gate: vi.fn<UndoServices['gate']>(() => Promise.resolve('OK')), main: vi.fn<UndoServices['main']>(() => Promise.resolve(base)),
     firstParent: vi.fn<UndoServices['firstParent']>(() => Promise.resolve(base)),
     testedMain: vi.fn<UndoServices['testedMain']>(() => Promise.resolve(base)),
@@ -26,6 +30,92 @@ it('checks in order, confirms, rechecks main and pins the merge head', async () 
   expect(io.prompts).toHaveLength(1);
   expect(services.mergeCommit).not.toHaveBeenCalled();
 });
+it('reads published advisories before an interactive confirmation, even when there is nothing new', async () => {
+  const { card, services } = setup(), io = terminal([card.name], true);
+  io.output.question = prompt => {
+    expect(services.publishedAdvisories).toHaveBeenCalledOnce();
+    expect(io.lines).toContain('Published advisories: none since that night');
+    io.prompts.push(prompt);
+    return Promise.resolve(card.name);
+  };
+  await undoCard(card, base, 'main', false, services, io.output);
+  expect(services.merge).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])('requires typed approval for new advisories, with --yes=%s', async yes => {
+  const { card, services } = setup();
+  const entry = advisory(1, { summary: '\u001b[31mUnsafe\nsummary\u202e' });
+  services.publishedAdvisories.mockResolvedValue([entry]);
+  const io = terminal([card.name], true);
+  if (yes) await expect(undoCard(card, base, 'main', yes, services, io.output)).rejects.toMatchObject({ exitCode: 3 });
+  else await undoCard(card, base, 'main', yes, services, io.output);
+  expect(io.lines).toContain('Published since that night:');
+  expect(io.lines).toContain(`${entry.ghsa_id} \\u001b[31mUnsafe\\u000asummary\\u202e`);
+  expect(io.lines).toContain('Check that this change did not fix one of them.');
+  expect(services.merge).toHaveBeenCalledTimes(yes ? 0 : 1);
+});
+
+it.each([false, true])('refuses new advisories without an interactive terminal, with --yes=%s', async yes => {
+  const { card, services } = setup();
+  services.publishedAdvisories.mockResolvedValue([advisory()]);
+  const io = terminal([card.name], false);
+  await expect(undoCard(card, base, 'main', yes, services, io.output)).rejects.toMatchObject({ exitCode: 3 });
+  expect(io.prompts).toEqual([]);
+  expect(services.ready).not.toHaveBeenCalled();
+  expect(services.merge).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('warns when advisory retrieval fails, interactive=%s', async interactive => {
+  const { card, services } = setup();
+  services.publishedAdvisories.mockRejectedValue(new Unavailable('private transport details'));
+  const io = terminal([card.name], interactive);
+  await expect(undoCard(card, base, 'main', true, services, io.output)).rejects.toMatchObject({ exitCode: 3 });
+  expect(io.lines).toContain('Published advisories: not known');
+  expect(io.lines.join('\n')).not.toContain('private transport details');
+  expect(services.merge).not.toHaveBeenCalled();
+  if (interactive) await undoCard(card, base, 'main', false, services, io.output);
+  else await expect(undoCard(card, base, 'main', false, services, io.output)).rejects.toMatchObject({ exitCode: 3 });
+  expect(services.merge).toHaveBeenCalledTimes(interactive ? 1 : 0);
+});
+
+it.each([false, true])('shows unchecked ids and never accepts --yes, interactive=%s', async interactive => {
+  const { card, services } = setup();
+  services.advisoryHistory.mockReturnValue({ ids: [advisory().ghsa_id], unchecked: [advisory().ghsa_id], started: '2030-01-01T00:00:00Z' });
+  services.publishedAdvisories.mockResolvedValue([advisory()]);
+  const io = terminal([card.name], interactive);
+  await expect(undoCard(card, base, 'main', true, services, io.output)).rejects.toMatchObject({ exitCode: 3 });
+  expect(io.lines).toContain('Could not be compared with the changes that night:');
+  expect(io.lines).toContain(advisory().ghsa_id);
+  expect(io.lines).toContain('Published advisories: none since that night');
+  expect(services.merge).not.toHaveBeenCalled();
+  if (interactive) await undoCard(card, base, 'main', false, services, io.output);
+  else await expect(undoCard(card, base, 'main', false, services, io.output)).rejects.toMatchObject({ exitCode: 3 });
+  expect(services.merge).toHaveBeenCalledTimes(interactive ? 1 : 0);
+});
+
+it('uses known ids rather than publication dates and ignores withdrawn entries', async () => {
+  const { card, services } = setup();
+  services.advisoryHistory.mockReturnValue({ ids: [advisory().ghsa_id], unchecked: [], started: '2030-01-01T00:00:00Z' });
+  services.publishedAdvisories.mockResolvedValue([advisory(), advisory(2, { withdrawn_at: '2030-01-02T00:00:00Z' })]);
+  await undoCard(card, base, 'main', true, services, terminal().output);
+  expect(services.merge).toHaveBeenCalledOnce();
+  services.publishedAdvisories.mockResolvedValue([advisory(3, { published_at: '2029-01-01T00:00:00Z' })]);
+  await expect(undoCard(card, base, 'main', true, services, terminal().output)).rejects.toMatchObject({ exitCode: 3 });
+  expect(services.merge).toHaveBeenCalledOnce();
+});
+
+it('falls back to the shift start only when an old night has no stored ids', async () => {
+  const { card, services } = setup();
+  delete card.flawFrom;
+  services.advisoryHistory.mockReturnValue({ ids: null, unchecked: [], started: '2030-01-01T12:00:00Z' });
+  services.publishedAdvisories.mockResolvedValue([advisory(), advisory(2, { published_at: '2030-01-01T11:59:59Z' })]);
+  await undoCard(card, base, 'main', true, services, terminal().output);
+  expect(services.merge).toHaveBeenCalledOnce();
+  services.publishedAdvisories.mockResolvedValue([advisory(3, { published_at: '2030-01-01T12:00:01Z' })]);
+  await expect(undoCard(card, base, 'main', true, services, terminal().output)).rejects.toMatchObject({ exitCode: 3 });
+  expect(services.merge).toHaveBeenCalledOnce();
+});
+
 it.each(['unwitnessed', 'tangled', 'gave_up', 'not_checked'] as const)('refuses %s before contacting services', async outcome => {
   const { card, services } = setup();
   card.outcome = outcome;
@@ -102,6 +192,24 @@ it.each([
   expect(services.merge).not.toHaveBeenCalled();
   expect(services.mergeCommit).not.toHaveBeenCalled();
 });
+it.each(['GHSA-a', 'GHSA-b'])('accepts exactly one of several advisory ids: %s', async id => {
+  const { card, services } = setup();
+  card.outcome = 'brings_back'; card.flaw = 'GHSA-a or GHSA-b';
+  const io = terminal([id, card.name], true);
+  await undoCard(card, base, 'main', true, services, io.output);
+  expect(io.prompts[0]).toBe('Type the advisory GHSA-a or GHSA-b: ');
+  expect(services.ready).toHaveBeenCalledWith(12, final);
+  expect(services.merge).toHaveBeenCalledOnce();
+});
+
+it.each(['GHSA-a or GHSA-b', ' GHSA-a', 'GHSA-a ', 'GHSA', 'ghsa-a'])('refuses an inexact advisory id: %s', async id => {
+  const { card, services } = setup();
+  card.outcome = 'brings_back'; card.flaw = 'GHSA-a or GHSA-b';
+  await expect(undoCard(card, base, 'main', true, services, terminal([id, card.name], true).output)).rejects.toMatchObject({ exitCode: 3 });
+  expect(services.ready).not.toHaveBeenCalled();
+  expect(services.merge).not.toHaveBeenCalled();
+});
+
 it('reconciles an already merged advisory without asking for approval or making mutations', async () => {
   const { card, services } = setup();
   card.outcome = 'brings_back'; card.flaw = 'CVE-2026-12345';

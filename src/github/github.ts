@@ -20,6 +20,22 @@ export interface GitHubOptions extends RetryOptions {
   runner?: typeof runProcess;
   redact: Redactor;
 }
+export const publishedAdvisory = z.object({
+  ghsa_id: z.string().regex(/^GHSA-[a-z\d]{4}-[a-z\d]{4}-[a-z\d]{4}$/u),
+  cve_id: z.string().nullable(), summary: z.string(), description: z.string().max(6000),
+  published_at: z.iso.datetime({ offset: true }), withdrawn_at: z.iso.datetime({ offset: true }).nullable(),
+});
+export type PublishedAdvisory = z.infer<typeof publishedAdvisory>;
+export function securityAdvisoryArgs(repo: string): string[] {
+  if (!/^[\w.-]+\/[\w.-]+$/u.test(repo)) throw new Error('Expected an explicit advisory owner/name');
+  return ['api', `repos/${repo}/security-advisories?state=published&per_page=100`, '--paginate', '--jq',
+    '.[] | {ghsa_id, cve_id, summary, description: ((.description // "")[0:6000]), published_at, withdrawn_at} | @json'];
+}
+export function parsePublishedAdvisories(output: string): PublishedAdvisory[] {
+  const entries = output.split(/\r?\n/u).filter(line => line.trim()).map(line => publishedAdvisory.parse(JSON.parse(line)));
+  return [...new Map(entries.filter(entry => entry.withdrawn_at === null).map(entry => [entry.ghsa_id, entry])).values()];
+}
+
 export interface PushOptions { hub: Pick<Hub, 'git'>; commit: string; branch: string; expected: string }
 export interface PullRequestOptions { branch: string; base: string; head: string; title: string; body: string; draft: boolean; beforeCreate?: () => Promise<void> }
 const viewedRequest = z.object({ number: z.number().int().positive(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), headRefOid: z.string(), headRefName: z.string(), url: z.url(), isDraft: z.boolean(), baseRefName: z.string(), isCrossRepository: z.boolean(), body: z.string().optional(), mergeCommit: z.object({ oid: z.string() }).nullable().optional() });
@@ -96,6 +112,16 @@ export class GitHub {
         throw new Error(message);
       }
     }, this.options);
+  }
+
+  async securityAdvisories(repo: string): Promise<PublishedAdvisory[]> {
+    if (!/^[\w.-]+\/[\w.-]+$/u.test(repo)) throw new Error('Expected an explicit advisory owner/name');
+    try {
+      return parsePublishedAdvisories(await this.gh(securityAdvisoryArgs(repo)));
+    } catch (error) {
+      if (error instanceof Unavailable) throw error;
+      throw new Error(`The security advisories of ${repo} could not be read`, { cause: error });
+    }
   }
 
   async commitMessage(commit: string): Promise<string> {

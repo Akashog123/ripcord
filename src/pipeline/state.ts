@@ -14,7 +14,7 @@ export function json(input: unknown, value?: unknown): Json {
 }
 export function value<T>(input: unknown, fallback?: T): T { return (input === undefined ? fallback : input) as T; }
 export { evidenceName } from './names.js';
-export interface ChangePayload { change: Change; base: string; baseline: string }
+export interface ChangePayload { change: Change; base: string; baseline: string; advisoriesPending?: boolean }
 export function payload(item: WorkItem): ChangePayload { return value<ChangePayload>(item.payload); }
 export function emptyFacts(change: Change, canary: ItemFacts['canary']): ItemFacts {
   return { change, undo: null, witness: null, attempts: [], lastEvidence: null, lastStep: null,

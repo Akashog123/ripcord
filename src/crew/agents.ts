@@ -9,6 +9,7 @@ import { bounded, runOptions, throwIfStopped } from './run.js';
 import { cutLines, dataInstruction, repositoryInput } from './prompts.js';
 import { inspectionSchema, jsonSchema, planSchema } from './schemas.js';
 import { fileAt, isGitOutputLimit, MissingRepositoryFile, readOnlyTools, requirePath } from './tools.js';
+import { matchAdvisory } from './advisories.js';
 import { rankChanges, rankingFallback } from './ranking.js';
 import { templateHeadline, writeHeadline } from './headline.js';
 import type { Crew, CrewDeps, InspectInput, Inspection, PlanInput } from './types.js';
@@ -18,6 +19,8 @@ export function createCrew(deps: CrewDeps): Crew {
   const { options, providers, spentMicros, spent } = createModels(deps.config, deps.providers, deps.traceFile);
   return {
     spentMicros, spent,
+    matchAdvisory: (advisory, changes, readDiff, control = {}) => bounded(4, control,
+      () => matchAdvisory(advisory, changes, readDiff, deps.config, callOptions(options, providers, 8_000))),
     rankChanges: (changes, control = {}) => bounded(4, control, () => rankChanges(changes, deps.config, callOptions(options, providers, 16_000)),
       error => ({ ...rankingFallback(changes), reason: error.message })),
     planUndo: (input, control = {}) => bounded(5, control, () => planUndo(deps, input, options)),

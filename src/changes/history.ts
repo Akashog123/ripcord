@@ -6,7 +6,7 @@ import { readAdvisory } from './advisories.js';
 
 export interface Change {
   name: string; pr: number | null; title: string; commit: string; parent: string; merge: boolean;
-  date: string; author: string; files: FileRoles; flaw: string | null; flawFrom: 'message' | 'code' | null;
+  date: string; author: string; files: FileRoles; flaw: string | null; flawFrom: 'message' | 'code' | 'crew' | 'date' | null;
   releasedIn: string | null; packages: boolean;
 }
 interface HistoryOptions { hub: Hub; base: string; target: Target; now?: Date }

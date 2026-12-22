@@ -20,6 +20,7 @@ export function joinedServices(tick: (milliseconds: number) => void = () => unde
   const calls = new Map<string, number>();
   const tasks: string[] = [];
   const github: Tools['github'] = {
+    securityAdvisories: () => Promise.resolve([]),
     branchHead: branch => Promise.resolve(heads.get(branch) ?? ''),
     pushBranch: input => { heads.set(input.branch, input.commit); return Promise.resolve(); },
     ensurePullRequest: input => {
@@ -43,6 +44,7 @@ export function joinedServices(tick: (milliseconds: number) => void = () => unde
     mergePullRequest: () => Promise.reject(new Error('Never merge overnight')),
   };
   const crew: Tools['crew'] = {
+    matchAdvisory: () => Promise.resolve([]),
     spent: () => ({ microDollars: 0, unknownCalls: 0 }), spentMicros: () => 0,
     rankChanges: inputs => Promise.resolve({ order: inputs.map(input => ({ name: input.name, why: 'fixture' })), source: 'crew', repaired: [] }),
     planUndo: input => {

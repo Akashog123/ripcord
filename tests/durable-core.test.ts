@@ -252,6 +252,36 @@ describe('ledger event listeners', () => {
       expect(reopened.events(0, { kind: 'outcome' })).toMatchObject([{ message: 'Checked.', data: { word: 'READY' } }]);
     } finally { reopened.close(); }
   });
+  it('commits completion payloads and events with the closure, or rolls them all back', async () => {
+    const ledger = new Ledger(join(await folder(), 'completion.db'), { outcomes: ['not_checked'] });
+    try {
+      ledger.startShift({ id: 's', mode: 'live', baseCommit: 'base', plannedEnd: '2030-01-01' });
+      ledger.addItem({ shift: 's', name: 'change', title: 'Change', payload: { pending: true } });
+      ledger.addItem({ shift: 's', name: 'comparison', title: 'Comparison', payload: null });
+      const snapshots: { kind: string; payload: unknown; outcome: string | null; events: string[] }[] = [];
+      ledger.onEvent(event => {
+        ledger.assertOutsideTransaction();
+        snapshots.push({ kind: event.kind, payload: ledger.requireItem('s/change').payload,
+          outcome: ledger.requireItem('s/comparison').outcome, events: ledger.events().map(row => row.kind) });
+      });
+      const completion = { updates: [{ key: 's/change', payload: { pending: false } }],
+        events: [{ shift: 's', item: 's/comparison', kind: 'compared', level: 'INFO' as const, message: 'Compared.' }] };
+      ledger.database.exec("CREATE TRIGGER refuse_comparison BEFORE INSERT ON event WHEN NEW.kind='compared' BEGIN SELECT RAISE(ABORT,'comparison refused'); END");
+      expect(() => { ledger.closeItem('s/comparison', 'not_checked', 'Done.', undefined, completion); }).toThrow('comparison refused');
+      expect(ledger.requireItem('s/change').payload).toEqual({ pending: true });
+      expect(ledger.requireItem('s/comparison').closed).toBeNull();
+      expect(ledger.events()).toEqual([]);
+      expect(snapshots).toEqual([]);
+      ledger.database.exec('DROP TRIGGER refuse_comparison');
+      ledger.closeItem('s/comparison', 'not_checked', 'Done.', undefined, completion);
+      expect(snapshots).toEqual(['closed', 'compared'].map(kind => ({ kind, payload: { pending: false },
+        outcome: 'not_checked', events: ['closed', 'compared'] })));
+      ledger.closeItem('s/comparison', 'not_checked', 'Repeated.', undefined,
+        { ...completion, updates: [{ key: 's/change', payload: { pending: true } }] });
+      expect(ledger.requireItem('s/change').payload).toEqual({ pending: false });
+      expect(snapshots).toHaveLength(2);
+    } finally { ledger.close(); }
+  });
   it('commits both closure events before notifying listeners, closed first and outcome second', async () => {
     const file = join(await folder(), 'closure-events.db');
     const snapshots: { kind: string; stored: unknown[]; outcome: unknown }[] = [];

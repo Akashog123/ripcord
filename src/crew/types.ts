@@ -1,4 +1,5 @@
 import type { ModelProvider, OmegaModelPrice } from '@future-agi/omega-core';
+import type { PublishedAdvisory } from '../github/github.js';
 import type { Hub } from '../git/hub.js';
 
 export type PriceTable = Readonly<Record<string, OmegaModelPrice>>;
@@ -46,10 +47,14 @@ export interface CrewSpend {
   unknownCalls: number;
 }
 export interface Headline { headline: string; sentence: string; source: 'scribe' | 'template'; reason?: string }
+export interface AdvisoryChange { name: string; title: string; date: string; files: string[] }
+export interface AdvisoryMatch { name: string; quote: string; why: string }
+export type ReadAdvisoryDiff = (name: string) => Promise<string>;
 export interface Crew {
   spentMicros(): number;
   spent(): CrewSpend;
   rankChanges(changes: RankInput[], options?: CrewRunOptions): Promise<Ranking>;
+  matchAdvisory(advisory: PublishedAdvisory, changes: AdvisoryChange[], readDiff: ReadAdvisoryDiff, options?: CrewRunOptions): Promise<AdvisoryMatch[]>;
   planUndo(input: PlanInput, options?: CrewRunOptions): Promise<Plan>;
   inspectUndo(input: InspectInput, options?: CrewRunOptions): Promise<Inspection>;
   writeHeadline(facts: HeadlineFacts, options?: CrewRunOptions): Promise<Headline>;

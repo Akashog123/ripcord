@@ -12,13 +12,15 @@ import { baseEnv, runProcess } from '../process/run-process.js';
 import { createRedactor } from '../redact.js';
 import { createSonarClient } from '../sonar/client.js';
 import { runTirion } from '../tirion/runner.js';
-import { drillTarget } from './fixture.js';
+import { drillTarget, readFixture } from './fixture.js';
 
 const program = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './program.ts' : './program.js', import.meta.url));
 const redact = createRedactor([]);
 function answer(request: ModelRequest): object {
   const names = [...new Set(JSON.stringify(request.messages).match(/c-[a-f\d]{10}/gu) ?? [])];
   switch (request.agent.name) {
+    case 'advisory-reader': return { names };
+    case 'advisory-checker': return { changes: names.map(name => ({ name, fixes: true, quote: '+export const escaped = true;', why: 'Escapes credentials' })) };
     case 'surveyor': return { groups: [{ risk: 'DRILL recorded repository', names }] };
     case 'ranker': return { order: names.map(name => ({ name, why: 'Dispatcher: check the recorded change' })) };
     case 'planner': return { mustGo: ['The target change'], mustStay: ['Independent later work'], trap: 'Preserve query handling and later tests', files: [] };
@@ -62,6 +64,10 @@ function localGitHub(root: string, hub: Hub): Tools['github'] {
   };
   const reopen: Tools['github']['reopenPullRequest'] = (number, head) => call('reopen', { number, head });
   return {
+    securityAdvisories() {
+      return Promise.resolve([{ ghsa_id: 'GHSA-aaaa-bbbb-cccc', cve_id: 'CVE-2026-12345', summary: 'Escape credentials',
+        description: 'Credentials must be escaped.', published_at: new Date().toISOString(), withdrawn_at: null }]);
+    },
     async branchHead(branch) { return (await hub.git.run(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`])).trim().split(/\s/u)[0] ?? ''; },
     async pushBranch(input) {
       const head = (await hub.git.run(['ls-remote', '--heads', 'origin', `refs/heads/${input.branch}`])).trim().split(/\s/u)[0] ?? '';
@@ -82,8 +88,10 @@ export async function makeDrillTools(root: string, durable: Durable, log: Tools[
   const prepared = { root: join(root, 'folders'), hash: 'drill', nodeModules: join(root, 'empty-packages') };
   await mkdir(prepared.root, { recursive: true });
   await mkdir(prepared.nodeModules, { recursive: true });
+  const securityChange = (await readFixture(root)).recordings.find(change => change.number === 104);
   const providers = [config.omegaModel, config.omegaInspectorModel].map(id => functionModel({ id, billing: 'free', honorsMaxOutputTokens: true,
-    hardBudget: { estimateInputTokens: () => 100_000 }, respond: request => ({ content: JSON.stringify(answer(request)), usage: { inputTokens: 10, outputTokens: 10 } }) }));
+    hardBudget: { estimateInputTokens: () => 100_000 }, respond: request => ({ content: JSON.stringify(request.agent.name === 'advisory-reader'
+      ? { names: securityChange ? [`c-${securityChange.commit.slice(0, 10)}`] : [] } : answer(request)), usage: { inputTokens: 10, outputTokens: 10 } }) }));
   const crew = createCrew({ hub, providers, traceFile: join(root, 'crew-trace.json'), config: { model: config.omegaModel, inspectorModel: config.omegaInspectorModel, maxRunUsd: 100,
     priceTable: Object.fromEntries(providers.map(provider => [provider.id, { inputPerMillionUsd: 1, outputPerMillionUsd: 1 }])) } });
   return createTools(config, target, { durable, log, stateRoot: root, crew, github: localGitHub(root, hub),

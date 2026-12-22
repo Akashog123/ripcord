@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { undoStored } from '../src/cli/live-undo.js';
 import { locations } from '../src/cli/paths.js';
 import { undoCard } from '../src/cli/undo.js';
+import { createGitHub } from '../src/github/github.js';
 import { storedCard } from '../src/cli/read.js';
 import { openLedger } from '../src/cli/stored.js';
 import { Workspace } from '../src/target/workspace.js';
@@ -14,6 +15,8 @@ import { removedTests, unwrappedBaseline } from '../src/rehearse/witness.js';
 import { makeCard, emptyNight } from './fixtures/report-night.js';
 import { file, record } from './fixtures/results.js';
 import { terminal } from './fixtures/cli-world.js';
+import { advisory } from './fixtures/advisories.js';
+import { target } from './fixtures/repo.js';
 
 vi.mock('../src/cli/undo.js', async original => ({ ...await original<typeof import('../src/cli/undo.js')>(), undoCard: vi.fn() }));
 vi.mock('../src/cli/read.js', () => ({ storedCard: vi.fn() }));
@@ -49,6 +52,24 @@ function setup() {
   const run = () => undoStored(locations('.', {}), {}, card.name, true, io.output);
   return { run, close, io, card };
 }
+
+it('reads the configured advisory source and the selected shift history during undo', async () => {
+  const { run } = setup();
+  const read = vi.fn(() => Promise.resolve([advisory()]));
+  vi.mocked(createGitHub).mockReturnValue({ securityAdvisories: read } as unknown as ReturnType<typeof createGitHub>);
+  vi.mocked(loadTarget).mockReturnValue({ ...target, advisoriesFrom: 'upstream/security' });
+  const requireShift = vi.fn(() => ({ started: '2030-01-01T00:00:00Z' }));
+  const events = vi.fn((_after: number, filter: { kind?: string }) => [{ data: filter.kind === 'advisories-known'
+    ? { ids: [advisory().ghsa_id] } : { id: advisory(2).ghsa_id } }]);
+  vi.mocked(openLedger).mockReturnValue({ requireShift, events, [Symbol.dispose]() {} } as unknown as ReturnType<typeof openLedger>);
+  vi.mocked(undoCard).mockImplementation(async (_card, _base, _branch, _yes, services) => {
+    expect(services.advisoryHistory()).toEqual({ ids: [advisory().ghsa_id], unchecked: [advisory(2).ghsa_id], started: '2030-01-01T00:00:00Z' });
+    expect(await services.publishedAdvisories()).toEqual([advisory()]);
+  });
+  await run();
+  expect(read).toHaveBeenCalledWith('upstream/security');
+  expect(requireShift).toHaveBeenCalledWith(emptyNight().shift);
+});
 
 it('accepts the same stored recount on a moved-main merge, but not an unrelated missing test', async () => {
   const { run, card } = setup();

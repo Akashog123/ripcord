@@ -70,6 +70,7 @@ async function sequence(repo: Repo, damaged: boolean): Promise<void> {
     return main;
   });
   vi.mocked(createGitHub).mockReturnValue({
+    securityAdvisories: () => Promise.resolve([]),
     baseHead: () => Promise.resolve(main), mergePullRequest, mergeCommit: (number: number) => Promise.resolve(merged.get(number) ?? null),
     pullRequest: (number: number) => Promise.resolve({ state: merged.has(number) ? 'MERGED' : 'OPEN', headRefOid: cards[number - 1]?.final, baseRefName: 'main' }),
   } as unknown as ReturnType<typeof createGitHub>);

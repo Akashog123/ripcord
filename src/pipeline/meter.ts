@@ -136,6 +136,7 @@ export function meteredTools(tools: Tools, item: string): Tools {
   };
   return { ...tools, crew: { ...crew, spent: crew.spent.bind(crew), spentMicros: crew.spentMicros.bind(crew),
     rankChanges: (...args) => call(() => crew.rankChanges(...args)),
+    matchAdvisory: (...args) => call(() => crew.matchAdvisory(...args)),
     planUndo: (...args) => call(() => crew.planUndo(...args)),
     inspectUndo: (...args) => call(() => crew.inspectUndo(...args)),
     writeHeadline: (...args) => call(async () => {

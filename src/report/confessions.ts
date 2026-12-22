@@ -130,6 +130,7 @@ export function uncheckedCards(f: ReportFacts): Text[] {
 }
 function unchecked(f: ReportFacts): Text[] {
   const lines = uncheckedCards(f);
+  lines.push(...f.confessions.filter(event => event.kind === 'advisory-unchecked').map(event => line`${event.text}`));
   const pending = Math.max(0, f.scope.taken - f.cards.length);
   if (f.ended === null && f.scope.taken === 0) lines.push(line`The list of changes was not complete when this report was written.`);
   if (pending > 0) lines.push(line`${plural(pending, 'change')} ${pending === 1 ? 'was' : 'were'} taken but ${pending === 1 ? 'has' : 'have'} no result yet.`);

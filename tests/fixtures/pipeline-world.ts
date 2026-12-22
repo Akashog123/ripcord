@@ -67,11 +67,13 @@ async function worldOf(repo: Repo, prepareBase?: PrepareBase): Promise<{ world: 
 
 async function makeTools(repo: Repo, prepared: AttemptContext['prepared'], durable: Tools['durable'], state: World['state']): Promise<Tools> {
   const crew: Tools['crew'] = {
+    matchAdvisory: () => Promise.resolve([]),
     spentMicros: () => 0, spent: () => ({ microDollars: 0, unknownCalls: 0 }), rankChanges: vi.fn(), writeHeadline: vi.fn(),
     planUndo: vi.fn<Tools['crew']['planUndo']>(input => Promise.resolve({ mustGo: ['feature'], mustStay: ['old test'], trap: 'keep independent work', files: input.allowedFiles, traceId: 'plan' })),
     inspectUndo: vi.fn<Tools['crew']['inspectUndo']>(() => Promise.resolve(state.inspection)),
   };
   const github: Tools['github'] = {
+    securityAdvisories: () => Promise.resolve([]),
     reopenPullRequest: vi.fn<Tools['github']['reopenPullRequest']>((number, head) => {
       const current = state.pulls.find(pull => pull.number === number);
       return Promise.resolve(current ?? { number, state: 'OPEN', headRefOid: head, headRefName: 'ripcord/undo-fixture',

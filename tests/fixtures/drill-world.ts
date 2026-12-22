@@ -54,6 +54,8 @@ export async function assertComplete(cwd: string, output: string): Promise<void>
   expect(pulls.find(pull => pull.headRefName.includes('canary'))?.state).toBe('CLOSED');
   const steps = finished(root);
   expect(new Set(steps).size).toBe(steps.length);
+  expect(steps.filter(step => step.includes('/advisories-survey/advisories/GHSA-'))).toHaveLength(1);
+  expect(ledger.items('drill').find(item => item.name === 'advisories-survey')?.closed).not.toBeNull();
   const git = createGit({ gitDir: join(root, 'hub.git'), redact: createRedactor([]) });
   const messages = (await git.run(['log', '--all', '--format=%B%x00'])).split('\0');
   const finalCommits = messages.flatMap(message => {

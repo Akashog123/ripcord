@@ -1,4 +1,4 @@
-import { flawText } from '../changes/advisories.js';
+import { flawSentence, flawText } from '../changes/advisories.js';
 import type { ReportFacts } from './types.js';
 import type { Summary } from './summarize.js';
 import { changeName, knownChanges, namedText, narrative, reference } from './names.js';
@@ -25,11 +25,11 @@ export function unfinished(f: ReportFacts): Text[] {
 }
 export function warningLines(f: ReportFacts): Text[] {
   const flaws = f.cards.filter((card) => card.outcome === 'brings_back').map((card) =>
-    line`Do not undo ${reference(card)}: a known flaw comes back${card.flaw === null ? '' : ', ' + flawText(card.flaw)}.`);
+    line`Do not undo ${reference(card)}: ${flawSentence(card.flawFrom).replace(/^Do not undo: /u, '').replace(/\.$/u, '')}${card.flaw === null ? '' : ', ' + flawText(card.flaw, card.flawFrom)}.`);
   const tangled = f.cards.filter((card) => card.outcome === 'tangled').map((card) => {
     const needed = card.blockedBy.length === 0 ? line`unknown changes` : joinText(card.blockedBy.map(reference), ', ');
     const blocked = card.blockedBy.flatMap((ref) => f.cards.filter((other) => other.commit === ref.commit && other.outcome === 'brings_back'));
-    const flaws = blocked.flatMap(other => other.flaw === null ? [] : [line`${flawText(other.flaw)}`]);
+    const flaws = blocked.flatMap(other => other.flaw === null ? [] : [line`${flawText(other.flaw, other.flawFrom)}`]);
     const detail = flaws.length === 0 ? line`` : line`, ${joinText(flaws, ', ')}`;
     const danger = blocked.length === 0 ? line`` : line` That brings back a known flaw${detail}, so keep both.`;
     return line`${reference(card)} cannot be undone alone. It needs ${needed} undone first.${danger}`;

@@ -20,7 +20,7 @@ This refusal teaches nothing about writing a rollback: do not save it as a lesso
 Write a `crew-call-refused` end event for its started step without spending a start or an attempt. The shared history scan closes the step on that event.
 
 ## src/crew/agents.ts
-Four agents. Every one has an output schema, is told that quoted repository text is data, and gets only read-only tools.
+Every agent has an output schema and is told that quoted repository text is data. Only the planner and inspector get read-only tools.
 Empty strings are refused. The instructions are short, and say what a good answer looks like.
 - `surveyor` and `ranker`: the Dispatcher crew (`defineCrew`, two tasks, the second with the first as context).
   `rankChanges(changes)` returns `{ order: [{ name, why }], source: 'crew' | 'newest first', repaired: string[] }`.
@@ -36,6 +36,37 @@ Empty strings are refused. The instructions are short, and say what a good answe
 Read-only tools for planner and inspector, all limited to the hub and to files of the repository: `read_file` (commit,
 path, line range, at most 400 lines), `show_commit` (at most 400 lines), `find_text` (`git grep`, at most 60 hits). A tool
 answers with an error text for a bad input; it does not throw.
+
+## src/crew/advisories.ts
+`matchAdvisory(advisory, changes, readDiff)` uses two Omega agents with one task each and no tools. The advisory
+reader sees one advisory and changes' names, titles, dates and source files, and returns at most four possible fix
+names, including follow-ups. Empty is normal and skips the checker. Code reads only the selected source diffs from
+the hub, cutting each to 12,000 characters. The checker returns each name, `fixes`, a whole changed line as `quote`
+and `why`. Match only asked-for names with `fixes: true` and a quote that, after removing outer space and one leading
+`+` or `-`, has at least 12 characters and equals a whole changed line. All advisory text enters prompts through
+`quote` and `dataInstruction`. Use `advisory-reader` and `advisory-checker` as both agent names and task references.
+The reader looks first at the weeks before publication; a later change counts only if it closes a part still open.
+The checker excludes rewrites of already-safe code and unrelated tightening. Only schema validation failures after
+retries become `BadAdvisoryAnswer`. Programming faults pass on; outages and budget refusals keep their types.
+
+## Published advisory list
+The GitHub client reads `repos/<advisoriesFrom>/security-advisories?state=published&per_page=100` with
+`gh api --paginate --jq`, producing one compact JSON object per line. Validate `ghsa_id`, `cve_id`, `summary`,
+`description` cut to 6,000 characters, `published_at` and `withdrawn_at` with zod, and omit withdrawn entries.
+Temporary failures remain `Unavailable`. Permanent failures stop the survey with
+`The security advisories of <repo> could not be read`, never an empty list.
+`src/changes/advisory-history.ts` is the home for shift-wide known ids. After each fetched list, record its union with
+previously known ids in an `advisories-known` shift event, before comparison filters old advisories out. An empty
+recorded list differs from an older shift with no record. Undo reads the latest record and all unchecked ids for that shift.
+
+## src/pipeline/advisories.ts
+Between each survey epoch and its probes, create `advisories-<epoch>`, metered like ranking. Save one step per GHSA
+id. Restarting repeats none that finished. At completion, update all matched change payloads and close the item in
+one ledger transaction. Preserve existing flaws, join multiple ids with ` or `, and then apply the date rule of
+spec 03. Unreachable models wait and retry like other steps. An unusable answer writes WARN with the advisory id;
+the report lists `GHSA-... could not be compared with the changes` under what was not checked.
+Write one `ADVISORY` summary after comparison, for example:
+`19 published advisories compared with 125 changes. 18 changes fixed one: 12 say so, 5 matched by the crew, 1 by its date.`
 
 ## src/pipeline/probe.ts, write.ts, prove.ts
 Each file exports a function that returns the steps for `runSteps`, exactly as listed in the design ("One change, step by
@@ -119,7 +150,8 @@ six hours when configured for that duration.
   interrupted reservations before writing that report, including a final headline's reservation.
   Store `resumed` before the new `program-start` on every recovery path, so downtime and a recorded stop by hand remain visible.
 - Survey and baseline are steps of an epoch of their own (item `<shift id>/survey`), so that a restart does not repeat
-  them. So are the canary (`canary`), the probes and the ranking (`rank`). Close completed internal items. On resume,
+  them. Read the advisory list in the survey. Advisory comparisons (`advisories-<epoch>`), the canary (`canary`),
+  the probes and the ranking (`rank`) also have durable steps. Close completed internal items. On resume,
   supply the step list for unfinished internal items; a queued change with only its probe finished needs no line.
   If ranking is unavailable, use newest first with the control-change mix immediately, and log why.
 - `WORKERS` changes at the same time. The suite queue allows one suite at a time, whoever asks.

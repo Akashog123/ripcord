@@ -1,4 +1,5 @@
 import { countText } from '../durable/count.js';
+import { parsePublishedAdvisories, securityAdvisoryArgs } from '../github/github.js';
 import { statfs } from 'node:fs/promises';
 import { freemem, tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -107,6 +108,11 @@ export async function doctor(cwd: string, env: NodeJS.ProcessEnv, terminal: Term
   await check('Target file', 'fix TARGET_FILE and its JSON settings.', () => { target = loadTarget(config.targetFile); });
   if (target) {
     const value = target;
+    const advisoryRepo = value.advisoriesFrom ?? value.repo;
+    await check(`Security advisories of ${advisoryRepo}`, 'Set advisoriesFrom in the target file to a repository you can read.', async () => {
+      const advisories = parsePublishedAdvisories(await services.run('gh', securityAdvisoryArgs(advisoryRepo)));
+      return countText(advisories.length, 'published advisory', 'published advisories');
+    });
     try { await services.sonar(config, value); doctorLine(terminal, 'ok', `SonarQube project ${value.sonarProject}`); }
     catch (error) { problems++; doctorLine(terminal, 'problem', `SonarQube project ${value.sonarProject}`, `${sonarNext(resolveSonarHost(config.sonarHostUrl, value.sonarHost), error)} ${checkReason(error, env)}`); }
     await check('Fork access and ownership', 'Set repo to a reachable fork or a repository you own.', () => fork(services, value));

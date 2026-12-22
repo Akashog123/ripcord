@@ -1,4 +1,5 @@
 import { countText } from '../durable/count.js';
+import { flawSentence } from '../changes/advisories.js';
 import { unfinishedReason, untouchedReason } from '../durable/untouched.js';
 import type { CommitRef, Outcome } from '../report/types.js';
 import type { ItemFacts } from './tools.js';
@@ -76,7 +77,7 @@ function notChecked(facts: ItemFacts): OutcomeDecision | null {
 export function decideOutcome(facts: ItemFacts): OutcomeDecision {
   const stopped = notChecked(facts);
   if (stopped) return stopped;
-  if (facts.flaw !== null || facts.change.flaw !== null) return decision('brings_back', 'Do not undo: a known flaw comes back.');
+  if (facts.flaw !== null || facts.change.flaw !== null) return decision('brings_back', flawSentence(facts.change.flawFrom));
   const result = tested(facts);
   if (result) return result;
   const blockedBy = laterChanges(facts);

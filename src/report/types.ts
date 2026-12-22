@@ -2,7 +2,7 @@ export type Outcome = 'ready' | 'unwitnessed' | 'tangled' | 'brings_back' | 'gav
 export interface CommitRef { commit: string; title: string; pr: number | null }
 export interface Card {
   name: string; pr: number | null; title: string; author: string; merged: string; commit: string; base: string;
-  outcome: Outcome; sentence: string; flaw: string | null; releasedIn: string | null;
+  outcome: Outcome; sentence: string; flaw: string | null; flawFrom?: 'message' | 'code' | 'crew' | 'date' | null; releasedIn: string | null;
   control: boolean;
   kept: string[]; unstable: number;
   notRestored: { file: string; line: number; text: string }[];

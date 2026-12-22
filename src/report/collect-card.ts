@@ -20,7 +20,7 @@ export function collectedCard(item: WorkItem, facts: ItemFacts): Card {
     name: item.name, title: item.title, commit: change.commit, base: payload(item).base, pr: change.pr, author: change.author, merged: change.date,
     outcome: (item.outcome ?? 'not_checked') as Outcome, sentence: (item.reason ?? 'No outcome is stored; this item is unfinished.')
       + (item.outcome === 'ready' && (!facts.final || !facts.pull) ? ' Undo is unavailable: the stored final commit or pull request is missing.' : ''),
-    flaw: facts.flaw, releasedIn: change.releasedIn, control: facts.undo?.state === 'clean', kept: [],
+    flaw: facts.flaw, flawFrom: change.flawFrom, releasedIn: change.releasedIn, control: facts.undo?.state === 'clean', kept: [],
     unstable: 0, notRestored: trace?.notRestored ?? [], olderLost: trace?.olderLost ?? [], outside: trace?.outside ?? [],
     gitDiff: trace?.gitDiff ?? [], git: facts.undo ? { state: facts.undo.state, conflicts: [...facts.undo.conflicts.source, ...facts.undo.conflicts.tests, ...facts.undo.conflicts.other] } : { state: 'unknown', conflicts: [] },
     attempts: facts.attempts.map(({ number, result, step, why, evidence, minutes }) => ({ number, result, step,

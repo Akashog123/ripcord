@@ -15,6 +15,10 @@ export interface WorkItem {
   priority: number; added: string; notBefore: string | null;
   outcome: string | null; reason: string | null; closed: string | null;
 }
+export interface ItemCompletion {
+  updates: readonly { key: string; payload: Json }[];
+  events: readonly EventInput[];
+}
 export interface EventInput {
   shift: string; level: 'INFO' | 'WARN' | 'ERROR'; kind: string;
   item?: string; message: string; data?: Json;
@@ -156,7 +160,8 @@ export class Ledger {
     this.run('UPDATE work_item SET not_before=NULL,reason=NULL WHERE key=? AND closed IS NULL', key);
     return this.requireItem(key);
   }
-  closeItem(key: string, outcome: string, reason: string, outcomeEvent?: Pick<EventInput, 'level' | 'message' | 'data'>): void {
+  closeItem(key: string, outcome: string, reason: string, outcomeEvent?: Pick<EventInput, 'level' | 'message' | 'data'>,
+    completion?: ItemCompletion): void {
     if (!this.options.outcomes.includes(outcome)) throw new Error('Unknown outcome');
     const events = this.transaction(() => {
       const item = this.requireItem(key);
@@ -166,9 +171,11 @@ export class Ledger {
           message: `Already closed as ${item.outcome ?? '-'}; requested ${outcome}`,
           data: { outcome: item.outcome, requestedOutcome: outcome } })];
       }
+      for (const update of completion?.updates ?? []) this.updateItem(update.key, { payload: update.payload });
       this.run('UPDATE work_item SET outcome=?,reason=?,closed=? WHERE key=?', outcome, this.redact(reason), this.now(), key);
       const closed = this.insertEvent({ shift: item.shift, item: key, level: 'INFO', kind: 'closed', message: reason, data: { outcome } });
-      return outcomeEvent ? [closed, this.insertEvent({ ...outcomeEvent, shift: item.shift, item: key, kind: 'outcome' })] : [closed];
+      const events = outcomeEvent ? [closed, this.insertEvent({ ...outcomeEvent, shift: item.shift, item: key, kind: 'outcome' })] : [closed];
+      return [...events, ...(completion?.events ?? []).map(event => this.insertEvent(event))];
     });
     for (const event of events) this.notify(event);
   }

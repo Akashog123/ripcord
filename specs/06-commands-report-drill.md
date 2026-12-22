@@ -54,6 +54,18 @@ Store the tested main with the confirmed merge in the ledger. A repeated undo co
 with that stored main, not the night base. Without a matching record it exits 0 and says
 `Already merged: <commit>. It is not known here whether this combination was tested.`
 
+Before confirmation, undo reads published advisories live from `advisoriesFrom` (default `repo`) and compares them
+with the shift's known ids. For older shifts with no stored ids, compare publication timestamps with the shift start.
+New advisories are listed under `Published since that night:` with terminal-safe ids and summaries, followed by
+`Check that this change did not fix one of them.` An unreadable list says `Published advisories: not known`;
+no new ids says `Published advisories: none since that night`. Every ready card also lists the shift's unchecked ids
+under `Could not be compared with the changes that night:`. New, unreadable or unchecked advisories refuse `--yes`
+on a ready card: a person must type its change name on an interactive terminal. Without those warnings, ready still accepts `--yes`.
+For `brings_back`, accept exactly any one advisory id from the ` or `-joined list, then require the change name as before.
+Show and find use the report's known flaw explanations for `crew` and `date`.
+Doctor checks `Security advisories of <repo>`, counts published entries, and on a permanent failure advises
+`Set advisoriesFrom in the target file to a repository you can read.`
+
 On Windows, doctor reads both `STANDBYIDLE` and `HIBERNATEIDLE`. Name each enabled timer with its time
 and the command that disables it; unreadable settings remain unknown, not disabled.
 
@@ -150,7 +162,11 @@ Order of the report:
     recorded versions, and full commit ids in one folded table. Disallowed links are explained once at the end.
 
 Known flaws use `flawText` in cards and warnings, so a private advisory fork is explained rather than named as
-`Merge commit from fork`. Warnings say `Do not undo <change> <title>: a known flaw comes back, <flaw>.`
+`Merge commit from fork`. For `crew`, the sentence is `Do not undo: this change fixed a published flaw.` and the
+known flaw is `GHSA-... (the commit does not say so; our crew matched it with the advisory)`. For `date`, the sentence
+is `Do not undo: this looks like a security fix.` and the known flaw is
+`GHSA-a or GHSA-b (it reached main without a pull request, shortly before they were published)`.
+Both remain `brings_back` with a draft pull request. List every `advisory-unchecked` warning under what was not checked. Warnings say `Do not undo <change> <title>: a known flaw comes back, <flaw>.`
 Without a stored flaw, end after `comes back.` A dependency warning says
 `That brings back a known flaw, <flaw>, so keep both.`, omitting the flaw detail when it is not stored.
 
@@ -177,7 +193,8 @@ line in the log and nothing more. The URL never appears anywhere.
   about ten merged changes, one for each outcome, among them one that Git cannot undo and one that fixes an advisory.
 - The stand-ins are real programs or local servers, started and stopped like the real ones: a Tirion that applies a
   recorded rollback after a short wait (and gets the first attempt wrong once), a SonarQube server that rejects the canary
-  and one rollback, a `gh` that keeps pull requests in a file, scripted models.
+  and one rollback, a `gh` that keeps pull requests in a file, scripted models. Include one stand-in published advisory
+  for the existing security fix and a stand-in reader/checker answer without changing the expected outcomes.
 - The rest is the real code: hub, folders, suites, witness, trace, journal, ledger, tree, report.
 - `--kill-at N` makes the drill kill itself with `SIGKILL` at the N-th step, so that the next `ripcord drill` shows the
   resume. Without it, people can kill it by hand. A killed drill continues; a finished one starts new.
@@ -189,4 +206,6 @@ line in the log and nothing more. The URL never appears anywhere.
 - The report from a facts object with every outcome, as a stored snapshot in both formats; a title with Markdown, HTML and
   a script tag; an empty night; a night that was killed; numbers in the text equal the numbers of the ledger.
 - `undo`: head moved, gate not OK, main moved with a red merge result, advisory not typed, everything fine.
-- The drill from start to end, and killed at five points; both give the same outcomes.
+- The drill from start to end, and killed at several points including the advisory comparison item; all give the same
+  outcomes and never repeat a saved advisory step. Also interrupt after the third of several advisories and verify
+  that the first three are not compared again.

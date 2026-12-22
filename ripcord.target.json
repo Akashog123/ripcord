@@ -1,5 +1,6 @@
 {
   "repo": "Akashog123/fastify",
+  "advisoriesFrom": "fastify/fastify",
   "baseBranch": "main",
   "releasesFrom": "https://github.com/fastify/fastify.git",
   "source": ["fastify.js", "lib/**", "build/**", "types/**", "fastify.d.ts"],

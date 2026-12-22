@@ -20,6 +20,7 @@ leave the repository.
 | `skipTitles`, `skipFiles` | patterns for changes that are left out: releases, dependency updates, generated files |
 | `flaw` | patterns that mark the fix of a published flaw, default `GHSA-…`, `CVE-…` and `Merge commit from fork` |
 | `releasesFrom` | optional URL to read release tags from, because a fork often has none |
+| `advisoriesFrom` | optional advisory `owner/name`, default `repo`; read published security advisories from this repository |
 | `days`, `limit` | how far back to look, and how many changes at most |
 | `sonarProject` | project key |
 
@@ -45,6 +46,16 @@ For a fork merge, join the first body paragraph's wrapped lines and use its firs
 A list item starts its own paragraph. Titles longer than 100 characters end at a word and append ` ...`.
 Keep the advisory value unchanged. In pull request text, `Merge commit from fork` means
 `the one this security fix closed (GitHub merged it from a private advisory fork)`.
+`flawFrom` is `message`, `code`, `crew`, `date` or null. The advisory comparison after the survey may fill an empty
+flaw but never replace existing evidence. Join several matched GHSA ids with ` or `.
+
+## src/changes/published.ts
+Leave out published advisories older than 180 days before the oldest listed change. After the crew comparison,
+`dateFlaws` marks only changes still without a flaw, with no pull request and only one parent, dated on the publication
+UTC calendar day or at most 14 UTC days before it, regardless of the author's offset. Apply this only when at least
+half of the listed changes have a pull request number. Exclude changes whose source files are all type declarations
+(`.d.ts`, `.d.mts`, `.d.cts`). Normal pull requests, later follow-ups and direct commits 28 days before publication get no date match.
+The crew can still match those changes from their source diffs.
 
 ## src/rehearse/reporter.mjs
 A reporter for `node --test`, plain JavaScript, no imports besides `node:fs`. It appends one JSON line for each

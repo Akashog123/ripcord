@@ -3,6 +3,7 @@ import { loadConfig } from '../config.js';
 import { acquireInstanceLock, AlreadyRunningError } from '../durable/instance-lock.js';
 import { createGitHub } from '../github/github.js';
 import { payload } from '../pipeline/state.js';
+import { advisoryHistory } from '../changes/advisory-history.js';
 import { createRedactor } from '../redact.js';
 import { compare, measureBaseline, recountedBaseline } from '../rehearse/baseline.js';
 import { compareChecks, runChecks } from '../rehearse/checks.js';
@@ -28,6 +29,8 @@ async function servicesFor(paths: Locations, env: NodeJS.ProcessEnv, shift: stri
   const sonar = createSonarClient({ project: target.sonarProject, hostUrl: resolveSonarHost(config.sonarHostUrl, target.sonarHost),
     ...(config.sonarToken ? { token: config.sonarToken } : {}) });
   return { branch: target.baseBranch, services: {
+    publishedAdvisories: () => github.securityAdvisories(target.advisoriesFrom ?? target.repo),
+    advisoryHistory: () => { using ledger = openLedger(paths); return advisoryHistory(ledger, shift); },
     pull: number => github.pullRequest(number), gate: async (number, commit) => (await sonar.gate({ number, commit, signal: AbortSignal.timeout(30_000) })).status,
     main: async () => { const head = await github.baseHead(target.baseBranch); requireCommit(head); return head; },
     ready: (number, head) => github.readyPullRequest(number, head),

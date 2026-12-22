@@ -54,7 +54,7 @@ async function closeFailed(night: Night, item: WorkItem, error: unknown): Promis
 function eligible(night: Night): WorkItem | undefined {
   const now = night.tools.clock.now().toISOString();
   return changeItems(night.tools, night.shift.id, true).find(item => !night.active.has(item.key)
-    && (item.notBefore === null || item.notBefore <= now));
+    && !payload(item).advisoriesPending && (item.notBefore === null || item.notBefore <= now));
 }
 async function pause(night: Night, milliseconds: number): Promise<void> {
   const until = night.tools.clock.now().getTime() + Math.max(1, Math.min(milliseconds, remaining(night)));

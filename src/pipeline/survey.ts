@@ -1,3 +1,6 @@
+import { compareAdvisories } from './advisories.js';
+import { rememberAdvisories } from '../changes/advisory-history.js';
+import type { PublishedAdvisory } from '../github/github.js';
 import { countText } from '../durable/count.js';
 import { BudgetExceeded, Unavailable, type Shift, type WorkItem } from '../durable/index.js';
 import type { RankInput } from '../crew/types.js';
@@ -10,7 +13,14 @@ import { contextFor, crashReason, evidenceName, factsFor, json, payload, reasonO
 import type { Steps } from './steps.js';
 import type { Change, ItemFacts, Tools } from './tools.js';
 
-export interface Survey { base: string; baseline: string; changes: Change[]; excluded: Record<string, number> }
+export interface Survey { base: string; baseline: string; changes: Change[]; excluded: Record<string, number>; advisories: PublishedAdvisory[] }
+async function comparedSurvey(tools: Tools, shift: Shift, epoch: string,
+  result: Omit<Survey, 'advisories'> & { advisories?: PublishedAdvisory[] }, signal?: AbortSignal): Promise<Survey> {
+  const advisories = result.advisories ?? await tools.github.securityAdvisories(tools.target.advisoriesFrom ?? tools.target.repo);
+  rememberAdvisories(tools.durable.ledger, shift.id, advisories);
+  await compareAdvisories(tools, shift, epoch, result.changes, advisories, signal);
+  return { ...result, advisories, changes: result.changes.map(change => payload(tools.durable.ledger.requireItem(`${shift.id}/${change.name}`)).change) };
+}
 export function changeItems(tools: Tools, shift: string, open = false): WorkItem[] {
   const ledger = tools.durable.ledger;
   return (open ? ledger.openItems(shift) : ledger.items(shift)).filter(item => /^c-[a-f\d]{10}$/u.test(item.name));
@@ -32,7 +42,7 @@ async function fetchBase(tools: Tools, shift: string): Promise<{ base: string; t
 }
 export async function survey(tools: Tools, shift: Shift, epoch = 'survey', signal?: AbortSignal): Promise<Survey> {
   const item = tools.durable.ledger.addItem({ shift: shift.id, name: epoch, title: 'Survey and baseline', payload: null });
-  if (item.closed !== null) return value<Survey>(item.payload);
+  if (item.closed !== null) return comparedSurvey(tools, shift, epoch, value<Survey>(item.payload), signal);
   const result = await tools.durable.runSteps({ item: item.key, epoch, ...(signal ? { signal } : {}), steps: [
     { id: 'fetch', run: async () => {
       const fetched = await fetchBase(tools, shift.id);
@@ -47,6 +57,7 @@ export async function survey(tools: Tools, shift: Shift, epoch = 'survey', signa
       return json({ ...listed, changes: listed.changes.map(change => ({ ...change, tagsKnown,
         releasedIn: tagsKnown ? change.releasedIn : 'unknown' })) });
     } },
+    { id: 'advisories', run: async () => json(await tools.github.securityAdvisories(tools.target.advisoriesFrom ?? tools.target.repo)) },
     { id: 'baseline', run: async prior => {
       const base = value<{ base: string }>(prior.fetch).base;
       const prepared = await tools.workspace.prepare(base);
@@ -61,13 +72,13 @@ export async function survey(tools: Tools, shift: Shift, epoch = 'survey', signa
       const baseline = value<{ path: string }>(prior.baseline).path;
       for (const change of listed.changes) {
         const added = tools.durable.ledger.addItem({ shift: shift.id, name: change.name, title: change.title,
-          payload: json({ change, base, baseline }) });
+          payload: json({ change, base, baseline, advisoriesPending: true }) });
         if (change.packages && added.closed === null) {
           const decision = { outcome: 'not_checked' as const, sentence: 'Not checked: this undo changes installed packages.', blockedBy: [] };
           tools.durable.ledger.closeItem(added.key, decision.outcome, decision.sentence, closureEvent(change, decision, shift.mode === 'drill'));
         }
       }
-      const result = json({ base, baseline, ...listed });
+      const result = json({ base, baseline, ...listed, advisories: prior.advisories });
       tools.durable.ledger.updateItem(item.key, { payload: result });
       return result;
     } },
@@ -76,7 +87,7 @@ export async function survey(tools: Tools, shift: Shift, epoch = 'survey', signa
   if (result.status === 'unavailable') throw new Unavailable(result.evidence, result.retryAfterMs);
   if (result.status !== 'succeeded') throw new Error(`Survey could not finish: ${reasonOf(result.evidence)}`);
   tools.durable.ledger.closeItem(item.key, 'not_checked', 'Survey and baseline completed.');
-  return value<Survey>(result.results.enqueue);
+  return comparedSurvey(tools, shift, epoch, value<Survey>(result.results.enqueue), signal);
 }
 export function mixControls(order: readonly string[], controls: ReadonlySet<string>): string[] {
   const hard = order.filter(name => !controls.has(name));
@@ -151,7 +162,7 @@ export function probeProgress(probes: readonly (string | undefined)[], total: nu
 }
 export async function probeAndRank(tools: Tools, shift: Shift, epoch: string, steps: Steps, signal?: AbortSignal,
   onResult?: (error: string | null) => boolean): Promise<void> {
-  const items = changeItems(tools, shift.id, true);
+  const items = changeItems(tools, shift.id, true).filter(item => !payload(item).advisoriesPending);
   const probes: (string | undefined)[] = [];
   let ran = 0;
   for (const item of items) {
@@ -169,6 +180,7 @@ export async function probeAndRank(tools: Tools, shift: Shift, epoch: string, st
   const result = await tools.durable.runSteps({ item: item.key, epoch: 'rank', ...(signal ? { signal } : {}), steps: [{ id: 'rank', run: async () => {
     const inputs: RankInput[] = [];
     for (const candidate of changeItems(tools, shift.id, true)) {
+      if (payload(candidate).advisoriesPending) continue;
       if (!initialSurvey(epoch) && payload(candidate).base !== value<Survey>(tools.durable.ledger.requireItem(`${shift.id}/${epoch}`).payload).base) continue;
       inputs.push(rankInput(await factsFor(await contextFor(candidate, tools, signal), 'unknown')));
     }

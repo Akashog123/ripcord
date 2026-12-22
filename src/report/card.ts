@@ -15,7 +15,9 @@ export const outcomes = {
 };
 export function cardTitle(card: Card, facts: CardFacts): Text {
   const pending = facts.ended === null && facts.pendingCards?.some(item => item.name === card.name);
-  return line`${facts.mode === 'drill' ? 'DRILL: ' : ''}${pending ? 'No result yet' : outcomes[card.outcome]}: ${reference(card)}`;
+  const title = card.outcome === 'brings_back' && (card.flawFrom === 'crew' || card.flawFrom === 'date')
+    ? card.sentence.replace(/\.$/u, '') : outcomes[card.outcome];
+  return line`${facts.mode === 'drill' ? 'DRILL: ' : ''}${pending ? 'No result yet' : title}: ${reference(card)}`;
 }
 export function reason(card: Card): Text {
   const last = card.attempts.at(-1);
@@ -203,7 +205,7 @@ function cardCommand(card: Card, facts: CardFacts): Text | null {
 export function cardSections(card: Card, facts: CardFacts): CardSections {
   const kept = card.kept.map(path => line`${path}`);
   return {
-    answer: [answerSentence(card), ...(card.flaw === null ? [] : [line`Known flaw: ${flawText(card.flaw)}`])],
+    answer: [answerSentence(card), ...(card.flaw === null ? [] : [line`Known flaw: ${flawText(card.flaw, card.flawFrom)}`])],
     command: cardCommand(card, facts),
     tests: testLines(card),
     read: readLines(card),

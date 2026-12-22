@@ -24,7 +24,11 @@ Code decides. Every line below is a check with stored evidence, and all of them 
    Tests that already fail on the base commit are listed, never hidden.
 5. **Not refuted:** an independent Omega agent looked for a concrete loss and found none. It can only reject.
 6. **SonarQube** analysed the pull request at exactly this commit, and its quality gate is OK.
-7. **No known flaw comes back:** the change is not the fix of a published security advisory.
+7. **No known flaw comes back:** the change is not the fix of a published security advisory. Read the target's
+   published advisories, compare them with the changes using the advisory reader and checker, and prove each match
+   against a changed source line. Also treat a direct, non-merge commit within 14 days before publication as a likely
+   fix when at least half the listed changes have pull request numbers. Keep message and added-code evidence too.
+   An unreadable advisory list stops the survey; an advisory the crew could not compare is named in the report.
 
 This is evidence from the repository's own checks. It is not a promise that production is safe, and no text may
 say so. Never write "proven", "guaranteed" or "safe".
@@ -48,7 +52,7 @@ is closed again after the check.
 | `ready` | Tested rollback | all seven checks hold |
 | `unwitnessed` | Rollback, but no test shows a difference | equal to Git's exact reverse patch, checks 4 to 7 hold, no test notices |
 | `tangled` | Undo these first | the last attempt is red only in tests that later changes wrote; they are named |
-| `brings_back` | Do not undo: a known flaw comes back | the change names an advisory (GHSA or CVE) or matches a configured pattern; or SonarQube reports a bug or vulnerability in the last attempt |
+| `brings_back` | Do not undo: a known flaw comes back; for `crew`, this change fixed a published flaw; for `date`, this looks like a security fix | message or code evidence, a proved crew match to a published advisory, the direct-commit date rule, or a SonarQube bug or vulnerability in the last attempt; the pull request stays a draft |
 | `gave_up` | We could not do it | attempts ran out for any other reason; the last reason is kept |
 | `not_checked` | Not checked | the night ended, a service was down, a step crashed five times, or the undo changes packages |
 
@@ -56,8 +60,9 @@ Every change that was in scope gets exactly one outcome. The report also says ho
 
 ## The night
 
-1. **Survey** (code): fetch, pin the base commit, list the recent changes (spec 03). Measure the baseline. Open the
-   canary.
+1. **Survey** (code): fetch, pin the base commit, list the recent changes (spec 03) and read published advisories
+   from `advisoriesFrom` (default `repo`). Measure the baseline. Before probes, compare advisories in their own
+   durable item, with one saved step per GHSA id. Do the same for changes found later in the night. Open the canary.
 2. **Probe** (code, every change): let Git try, and say clean, conflict or gone. This takes under a second for each
    change, so every change has a first fact within minutes.
 3. **Rank** (Omega crew): order the changes with those facts. Newest first when the model is down. Code mixes in one

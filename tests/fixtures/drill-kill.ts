@@ -4,6 +4,7 @@ import { expect } from 'vitest';
 import { countText } from '../../src/durable/count.js';
 import { Ledger } from '../../src/durable/ledger.js';
 import { clock } from '../../src/report/time.js';
+import { html as escapeHtml } from '../../src/report/text.js';
 import { object } from '../../src/report/collect-journal.js';
 import { restartFacts } from '../../src/report/collect-history.js';
 import { stepNames } from '../../src/cli/presentation.js';
@@ -33,6 +34,7 @@ export async function resumesAfterKill(killAt: number): Promise<void> {
     expect(restarts[0]?.kept).toBe(before.length);
     const resumeIndex = events.findIndex(event => event.kind === 'resumed');
     const killedStep = events.slice(0, resumeIndex).findLast(event => event.kind === 'started');
+    if (killAt === 6) expect(killedStep?.item).toMatch(/\/advisories-survey$/u);
     const step = object(killedStep?.data).step;
     if (typeof step !== 'string') throw new Error('Killed drill has no interrupted step');
     expect(restarts[0]?.interrupted).toContainEqual({ item: killedStep?.item ?? null, step });
@@ -49,7 +51,7 @@ export async function resumesAfterKill(killAt: number): Promise<void> {
     const html = await readFile(join(root, 'morning-report.html'), 'utf8');
     expect(html).toContain('1 restart');
     expect(html).toContain(killed);
-    expect(html).toContain(stepWords);
+    expect(html).toContain(escapeHtml(stepWords));
     expect(html).toContain('class="restart"');
     expect(html).not.toContain('no restarts');
     await assertComplete(cwd, resumed.stdout);

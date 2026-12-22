@@ -21,7 +21,7 @@ export interface TestsTaskInput {
   permissions?: { tests: { file: string; name: string }[]; shared: SharedLine[]; rule: string };
 }
 export interface PullRequestBodyInput {
-  change: TaskChange; noticed: readonly { file: string; name: string }[];
+  change: TaskChange & Partial<Pick<Change, 'flawFrom'>>; noticed: readonly { file: string; name: string }[];
   noticedCount: number; attempt: number; base: string; sessionId: string; flaw: string | null; recounted?: readonly Recounted[];
 }
 export interface HeartbeatInput {
@@ -107,7 +107,7 @@ export function pullRequestBody(input: PullRequestBodyInput): string {
     `## Undo ${markdown(changeLabel(input.change))}: ${markdown(input.change.title)}`,
     'This is a rollback prepared by Ripcord against the base below. Repository checks are evidence, not a promise about production.',
     'Do not merge this pull request by hand. Use `ripcord undo` so Ripcord checks the head, the quality gate and today’s main again before a person confirms.',
-    ...(input.flaw === null ? [] : [`Known flaw that comes back: ${markdown(flawText(input.flaw))}. This pull request must remain a draft.`]),
+    ...(input.flaw === null ? [] : [`Known flaw that comes back: ${markdown(flawText(input.flaw, input.change.flawFrom))}. This pull request must remain a draft.`]),
     `## Tests that notice (${String(input.noticedCount)})`,
     noticed.length ? noticed.join('\n') : 'No test notices this undo.',
     ...(omitted > 0 ? [`${countText(omitted, 'more test is', 'more tests are')} listed in the stored evidence.`] : []),

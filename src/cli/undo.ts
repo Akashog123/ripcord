@@ -4,12 +4,13 @@ import { CommandError, terminalText } from './terminal.js';
 import { Unavailable } from '../durable/errors.js';
 import { duration, localTime } from './presentation.js';
 import { temporaryFailure } from './night-checks.js';
+import { checkUndoAdvisories, type AdvisoryServices } from './undo-advisories.js';
 
 export class MergeDifference extends Error {
   constructor(names: string[]) { super(`The merge differs from the baseline: ${names.slice(0, 3).join('; ')}`); }
 }
 
-export interface UndoServices {
+export interface UndoServices extends AdvisoryServices {
   pull(number: number): Promise<{ state: string; headRefOid: string; baseRefName: string }>;
   gate(number: number, commit: string): Promise<string>;
   main(): Promise<string>;
@@ -29,7 +30,8 @@ async function confirmation(card: Card, yes: boolean, terminal: Terminal): Promi
   if (card.outcome === 'brings_back') {
     check(terminal, 'Advisory recorded', card.flaw !== null, 'No advisory text is stored; inspect the card before merging.');
     if (!terminal.interactive) throw new CommandError('The advisory must be typed on a terminal; run this command in a terminal without redirecting input.', 3);
-    check(terminal, 'Advisory confirmation', await terminal.question(`Type the advisory ${card.flaw ?? ''}: `) === card.flaw,
+    const ids = (card.flaw ?? '').split(' or ');
+    check(terminal, 'Advisory confirmation', ids.includes(await terminal.question(`Type the advisory ${terminalText(card.flaw ?? '')}: `)),
       'The advisory did not match; inspect the card and run npx ripcord undo again.');
   }
   if (yes && card.outcome !== 'brings_back') return;
@@ -106,6 +108,7 @@ export async function undoCard(card: Card, base: string, branch: string, yes: bo
   terminal.write(`Fork main at base: ${main === base ? 'ok' : 'moved, checking merge'}`);
   if (main !== base) await checkMovedMain(card, main, services, terminal);
   if (canary !== 'rejected') terminal.write('SonarQube did not reject the planted bug that night, so its OK says little.');
+  await checkUndoAdvisories(card, yes, services, terminal);
   await confirmation(card, yes, terminal);
   check(terminal, 'Fork main recheck', await services.main() === main,
     'Fork main moved during confirmation; run the same command again to check the new merge.');
