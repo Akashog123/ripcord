@@ -1,0 +1,39 @@
+export type Outcome = 'ready' | 'unwitnessed' | 'tangled' | 'brings_back' | 'gave_up' | 'not_checked';
+export interface CommitRef { commit: string; title: string; pr: number | null }
+export interface Card {
+  name: string; pr: number | null; title: string; author: string; merged: string; commit: string;
+  outcome: Outcome; sentence: string; flaw: string | null; releasedIn: string | null;
+  control: boolean;
+  kept: string[]; unstable: number;
+  notRestored: { file: string; line: number; text: string }[];
+  olderLost: { file: string; line: number; text: string }[];
+  outside: string[];
+  gitDiff: { file: string; line: number; text: string; side: 'git' | 'ours' }[];
+  git: { state: 'clean' | 'conflict' | 'gone'; conflicts: string[] };
+  attempts: { number: number; result: 'passed' | 'failed' | 'stopped'; step: string | null; why: string | null; minutes: number }[];
+  tirion: { sessions: string[]; toolCalls: number; refused: number; minutes: number; micros: number; unknownCalls: number; estimated: boolean; words: string } | null;
+  trace: { left: number; added: { file: string; line: number; text: string }[]; dropped: (CommitRef & { lines: number })[]; sameAsGit: boolean | null } | null;
+  noticed: { file: string; name: string }[];
+  suite: { passed: number; failed: number; knownRed: number; skipped: number } | null;
+  // collectFacts must map crew.inspector.withdrawn to Card.inspector.withdrawn (missing becomes null), even for verdict no_objection.
+  inspector: { withdrawn: string | null; verdict: 'no_objection' | 'objection' | 'ignored' | 'unproven_objection' | 'withdrawn'; text: string | null; sawWholeDiff: boolean } | null;
+  sonar: { gate: 'OK' | 'ERROR' | 'WARN' | 'NONE'; newLines: number | null; issues: { rule: string; message: string; file: string; line: number | null }[]; url: string } | null;
+  blockedBy: CommitRef[]; pull: { number: number; url: string; draft: boolean } | null; branch: string | null; final: string | null;
+  lessonsUsed: string[]; traceId: string | null; testedAt: string | null; checkMinutes: number | null;
+}
+export interface ReportFacts {
+  mode: 'live' | 'drill'; shift: string; repo: string; base: string; baseTitle: string;
+  writtenAt?: string;
+  changes?: (CommitRef & { name: string })[];
+  started: string; ended: string | null; plannedEnd: string; workedMinutes: number; idleMinutes: number;
+  restarts: { at: string; downMinutes: number; item: string | null; step: string | null }[];
+  scope: { taken: number; left: Record<string, number> };
+  baseline: { tests: number; files: number; checks: { name: string; state: 'green' | 'red' }[]; knownRed: { file: string; name: string }[]; unstable: { file: string; name: string }[]; excluded: { file: string; reason: string }[] } | null;
+  canary: { result: 'rejected' | 'not_rejected' | 'unknown'; pull: string | null; conditions: string[] };
+  spend: { tirionMicros: number; omegaMicros: number; unknownCalls: number; estimated: boolean; note: string };
+  sonarFound: number; gateErrors: number;
+  headline: string; sentence: string;
+  cards: Card[]; lessons: { text: string; from: string; usedBy: string[] }[];
+  confessions: { at: string; text: string }[];
+  outages: { service: string; minutes: number }[];
+}

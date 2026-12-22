@@ -1,0 +1,81 @@
+import type { Card, ReportFacts } from './types.js';
+import type { Summary } from './summarize.js';
+import { lessonLine, reportedTime, sonarSentence, warningLines } from './wording.js';
+import { checkingCard } from './card.js';
+import { knownChanges, narrative, reference } from './names.js';
+import { confessions, type Confessions } from './confessions.js';
+import { duration, money, plural, utc } from './text.js';
+import { commit, line, type Text } from './presentation.js';
+
+export interface Link { label: Text; url: string }
+export type Cell = Text | Link;
+export interface Section { title: string; lines: Text[]; confessions?: Confessions }
+export function controlSentence(s: Summary): Text {
+  const verb = s.controlUnknown === 1 ? 'was' : 'were';
+  const extra = s.controlUnknown === 0 ? line`` : line` ${s.controlUnknown} more ${verb} not compared.`;
+  const compared = s.compared === 0 ? line`No rollback was compared with Git's own undo.`
+    : line`Tirion matched Git's exact undo in ${s.matches} of ${plural(s.controls, 'case')} where Git could do it alone.`;
+  return line`${compared}${extra}`;
+}
+function canaryValue(f: ReportFacts): string {
+  if (f.canary.result === 'rejected') return 'rejected our planted bug, as it should';
+  return f.canary.result === 'not_rejected' ? 'let our planted bug through: nothing below is called ready' : 'not checked yet';
+}
+export interface Vital { label: string; value: Text }
+export function vitalSigns(f: ReportFacts, s: Summary): Vital[] {
+  return [
+    { label: 'Worked', value: line`${duration(s.workedMinutes)}` }, { label: 'Idle', value: line`${duration(s.idleMinutes)}` },
+    { label: 'Restarts', value: line`${s.restarts}` }, { label: 'Changes looked at', value: line`${s.total}` }, { label: 'Left out', value: line`${s.leftOut}` },
+    { label: 'Spend', value: line`${money(f.spend.tirionMicros + f.spend.omegaMicros, f.spend)}` },
+    { label: 'Base', value: line`${commit(f.base)} ${f.baseTitle}` },
+    { label: 'Shift', value: line`${f.shift} (${f.repo})` }, { label: 'SonarQube test', value: line`${canaryValue(f)}` },
+  ];
+}
+export function numberLines(s: Summary): Text[] {
+  return [sonarSentence(s)];
+}
+export function numberRows(s: Summary): Text[][] {
+  const rows = [
+    [line`needs other undos first`, line`${s.outcomes.tangled}`], [line`brings back a flaw`, line`${s.outcomes.brings_back}`],
+    [line`no test would notice`, line`${s.outcomes.unwitnessed}`], [line`gave up`, line`${s.outcomes.gave_up}`],
+    [line`not checked`, line`${s.outcomes.not_checked}`],
+  ];
+  if (s.pending > 0) rows.push([line`no result yet`, line`${s.pending}`]);
+  return s.canaryBlocked ? rows : [[line`ready`, line`${s.outcomes.ready}`], ...rows];
+}
+function gitAlone(card: Card): Text {
+  if (card.git.state === 'conflict') return line`could not`;
+  if (card.git.state !== 'clean') return line`unknown`;
+  if (card.trace?.sameAsGit == null) return line`could; comparison unknown`;
+  return line`${card.trace.sameAsGit ? 'could, and we got the same' : 'could, and we differ'}`;
+}
+function firstTest(card: Card): Text {
+  const test = card.noticed[0];
+  if (test === undefined) return line`unknown`;
+  const more = card.noticed.length > 1 ? ' and ' + String(card.noticed.length - 1) + ' more' : '';
+  return line`${test.file}: ${test.name}${more}`;
+}
+export function readyRows(f: ReportFacts): Cell[][] {
+  return f.cards.filter((card) => card.outcome === 'ready').map((card) => [
+    card.pull === null ? reference(card) : { label: reference(card), url: card.pull.url }, gitAlone(card),
+    firstTest(card),
+    line`ripcord undo ${card.name}`,
+  ]);
+}
+export function sections(f: ReportFacts, s: Summary): Section[] {
+  return [
+    { title: 'Do not pull these', lines: warningLines(f) },
+    { title: 'No test would notice', lines: f.cards.filter((c) => c.outcome === 'unwitnessed').map((c) => line`${reference(c)}. ${narrative(c.sentence, knownChanges(f))}`) },
+    { title: '3:40 AM confessions', lines: [], confessions: confessions(f, s) },
+    { title: 'What the crew learned', lines: f.lessons.map((lesson) => lessonLine(lesson, f)) },
+  ];
+}
+export function checking(f: ReportFacts): Text[] {
+  const folder = f.mode === 'drill' ? '.ripcord/drill/' + f.shift + '/night-shift.log' : 'runs/night-shift.log';
+  const instruction = f.canary.result === 'rejected' ? 'Repeat a check: ripcord show <change>, then ripcord undo <change>. The latter checks again before asking a person to merge.' : 'Use ripcord show <change> to inspect the evidence. Undo commands are withheld until the canary is rejected.';
+  return [line`${instruction}`, line`Pinned base commit: ${commit(f.base)}. Each card names the final commit and trace id when they were recorded.`,
+    reportedTime(f), ...f.cards.map(checkingCard), line`Started ${utc(f.started)}; ended ${utc(f.ended)}; planned end ${utc(f.plannedEnd)}.`,
+    line`Spend note: ${f.spend.note}`, ...f.canary.conditions.map((condition) => line`Canary: ${condition}`),
+    line`Log: ${folder} (shift ${f.shift}). Consult the shift journal and the trace named on each card; no file existence was checked by this report.`,
+    line`External effects, data migrations and published events are outside these checks. Installed package changes are not attempted. Nothing is merged by this report.`];
+}

@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import { renderCard, renderHtml, renderMarkdown, summarize } from '../src/report/index.js';
+import { namedText } from '../src/report/names.js';
+import { plainText } from '../src/report/presentation.js';
+import { emptyNight, fullNight, makeCard } from './fixtures/report-night.js';
+
+describe('report facts regressions', () => {
+  it('escapes terminal line injection and bidi controls without breaking joined emoji on the web', () => {
+    const value = 'name\nDRILL forged\u001b[31m\t\u202e👩‍💻';
+    const card = makeCard(1, 'ready', { noticed: [{ file: 'test.ts', name: value }] });
+    const facts = { ...fullNight(), mode: 'drill' as const, cards: [card] };
+    const terminal = renderCard(card, facts);
+    expect(terminal).toContain('name\\nDRILL forged\\u001b[31m\t\\u202e');
+    expect(terminal).not.toContain('\u001b');
+    expect(terminal.trimEnd().split('\n').every((line) => line.startsWith('DRILL '))).toBe(true);
+    for (const text of [renderHtml(facts), renderMarkdown(facts)]) {
+      expect(text).not.toContain('&#8238;');
+      expect(text).toContain('u202e');
+    }
+    expect(renderHtml(facts)).toContain('👩&#8205;💻');
+    expect(renderMarkdown(facts)).toContain('👩‍💻');
+  });
+  it('keeps forbidden dependencies as dependencies, with flaws first', () => {
+    const flaw = makeCard(2, 'brings_back', { flaw: 'CVE-2026-12345' });
+    const parent = makeCard(1, 'tangled', { blockedBy: [flaw] });
+    const text = renderMarkdown({ ...fullNight(), cards: [parent, flaw] });
+    expect(text).toContain('cannot be undone alone. It needs #7382 Example change 2 undone first. That brings back CVE-2026-12345, so keep both.');
+    const section = text.split('## Do not pull these')[1] ?? '';
+    expect(section.indexOf('CVE-2026-12345 comes back')).toBeLessThan(section.indexOf('cannot be undone alone'));
+    expect(renderCard(parent, fullNight())).toContain('Cannot be undone alone: #7381 Example change 1');
+    expect(text).not.toContain('Undo these first');
+  });
+  it('uses current skip reasons and attributes unchecked agent words', () => {
+    const facts = fullNight();
+    const card = makeCard(1, 'not_checked', { sentence: 'Current skip reason.', attempts: [{ number: 1, result: 'failed', step: 'suite', why: 'Older failure.', minutes: 1 }], tirion: facts.cards[0]?.tirion ?? null });
+    const report = renderMarkdown({ ...facts, cards: [card] });
+    expect(report).toContain('- Current skip reason: #7381 Example change 1.');
+    const confessions = report.split('## 3:40 AM confessions')[1]?.split('## What the crew learned')[0] ?? '';
+    expect(confessions).not.toContain('Kept the later route prefix');
+    expect(report).toContain('Tirion\'s words, not checked by us:');
+    expect(report).not.toContain('No later attempt was recorded.');
+    expect(report).toContain('when they were recorded.');
+    expect(report).toContain('Log: runs/night-shift.log');
+  });
+  it('shows empty comparison sides and withdrawn objections explicitly', () => {
+    const card = makeCard(1, 'ready', { control: true, trace: { left: 0, added: [], dropped: [], sameAsGit: false }, inspector: { verdict: 'no_objection', withdrawn: 'The line is still there.', text: null, sawWholeDiff: true } });
+    const facts = { ...fullNight(), cards: [card] };
+    expect(renderCard(card, facts)).toContain('This rollback has: nothing.');
+    expect(renderCard(card, facts)).toContain('The inspector first objected, then took it back: The line is still there.');
+    expect(renderMarkdown(facts)).toContain('The inspector first objected, then took it back:');
+  });
+  it('shows unfinished time and pending results without inventing completion', () => {
+    const facts = { ...emptyNight(), ended: null, writtenAt: '2026-12-22T03:12:00+05:30', scope: { taken: 17, left: {} } };
+    for (const text of [renderMarkdown(facts), renderHtml(facts)]) {
+      expect(text).toContain('This night had not ended when this report was written, at 03:12.');
+      expect(text).toContain('17 changes were taken but have no result yet.');
+      expect(text).toContain('no result yet');
+      expect(text).toContain('2026-12-22T03:12:00');
+    }
+    expect(renderMarkdown(facts)).toContain('03:12:00+05:30');
+    expect(renderHtml(facts)).toContain('03:12:00+05:30');
+  });
+  it('does not count unattempted controls in the comparison denominator', () => {
+    const cards = [makeCard(1, 'ready', { control: true, trace: { left: 0, added: [], dropped: [], sameAsGit: true } }),
+      ...[2, 3, 4, 5].map((index) => makeCard(index, 'not_checked', { control: true }))];
+    const facts = { ...fullNight(), cards };
+    expect(summarize(facts)).toMatchObject({ controls: 1, matches: 1, controlUnknown: 4 });
+    expect(renderMarkdown(facts)).toContain('in 1 of 1 case where Git could do it alone. 4 more were not compared.');
+    expect(renderHtml(facts)).toContain('<strong>1 of 1</strong>');
+  });
+  it('only replaces known standalone hexadecimal names', () => {
+    const card = makeCard(1, 'ready');
+    for (const text of ['src/c-parser.ts', 'src/' + card.name, card.name + '.ts', 'a' + card.name, card.name + '-x', 'c-0123456789']) {
+      expect(plainText(namedText(text, [card]))).toBe(text);
+    }
+    expect(plainText(namedText('(' + card.name + ')', [card]))).toBe('(#7381 Example change 1)');
+    const uppercase = { ...card, name: 'c-ABCDEF1234' };
+    expect(plainText(namedText('(c-ABCDEF1234)', [uppercase]))).toBe('(#7381 Example change 1)');
+    const facts = { ...fullNight(), cards: [], changes: [card], confessions: [{ at: fullNight().started, text: card.name + ': kept for another night.' }] };
+    expect(renderMarkdown(facts)).toContain('#7381 Example change 1: kept for another night.');
+  });
+  it('uses judged and unanswered Sonar counts without inventing a rejection', () => {
+    const judged = [1, 2].map((index) => makeCard(index, 'ready', { sonar: { gate: 'OK', newLines: 0, issues: [], url: '' } }));
+    const unanswered = makeCard(3, 'not_checked', { sonar: { gate: 'NONE', newLines: null, issues: [], url: '' } });
+    const facts = { ...fullNight(), cards: [...judged, unanswered] };
+    expect(summarize(facts)).toMatchObject({ sonarJudged: 2, sonarRejected: 0, sonarUnknown: 1 });
+    for (const text of [renderMarkdown(facts), renderHtml(facts)]) {
+      expect(text).toContain('SonarQube judged 2 rollbacks and rejected none.');
+      expect(text).toContain('1 change has no SonarQube result.');
+    }
+  });
+  it('counts attempted abandoned controls but not untouched ones', () => {
+    const compared = makeCard(1, 'ready', { control: true, trace: { left: 0, added: [], dropped: [], sameAsGit: true } });
+    const gaveUp = makeCard(2, 'gave_up', { control: true, attempts: [{ number: 1, result: 'failed', step: 'trace', why: 'Cannot finish', minutes: 1 }] });
+    const untouched = makeCard(3, 'not_checked', { control: true });
+    const facts = { ...fullNight(), cards: [compared, gaveUp, untouched] };
+    expect(summarize(facts)).toMatchObject({ matches: 1, controls: 2, compared: 1, controlUnknown: 1 });
+    expect(renderMarkdown(facts)).toContain('in 1 of 2 cases where Git could do it alone. 1 more was not compared.');
+    expect(renderHtml(facts)).toContain('<strong>1 of 2</strong>');
+  });
+  it('limits empty-side claims to the displayed comparison preview', () => {
+    const card = makeCard(1, 'ready', { control: true, trace: { left: 0, added: [], dropped: [], sameAsGit: false }, gitDiff: [
+      ...Array.from({ length: 20 }, (_, index) => ({ file: 'file.ts', line: index + 1, text: 'git line', side: 'git' as const })),
+      { file: 'file.ts', line: 21, text: 'ours hidden', side: 'ours' },
+    ] });
+    const text = renderCard(card, fullNight());
+    expect(text).toContain('This rollback has: nothing in the first 20 lines.');
+    expect(text).toContain('More differences are recorded; showing the first 20 lines.');
+    expect(text).not.toContain('ours hidden');
+  });
+  it.each([
+    ['rejected', 'rejected our planted bug, as it should'],
+    ['not_rejected', 'let our planted bug through: nothing below is called ready'],
+    ['unknown', 'not checked yet'],
+  ] as const)('explains the SonarQube planted bug result: %s', (result, value) => {
+    const facts = { ...fullNight(), canary: { result, pull: null, conditions: [] } };
+    expect(renderMarkdown(facts)).toContain('| SonarQube test | ' + value + ' |');
+    expect(renderHtml(facts)).toContain('<dt>SonarQube test</dt><dd>' + value + '</dd>');
+  });
+  it('shows one mistake line per change and avoids duplicate top warnings', () => {
+    const report = renderMarkdown(fullNight());
+    const mistakes = report.split('**What we got wrong**')[1]?.split('**What we could not do**')[0] ?? '';
+    for (const number of [7381, 7384, 7385, 7386]) expect(Array.from(mistakes.matchAll(new RegExp('#' + String(number), 'gu')))).toHaveLength(1);
+    const top = report.split('| Fact | Value |')[0] ?? '';
+    expect(top).toContain('# 2 tested rollbacks waiting for a person');
+    expect(top).toContain('Git alone could not do 1 of them.');
+    expect(top).toContain('**Do not undo #7385 (CVE-2026-12345 comes back). #7384 needs #7401 undone first.**');
+    expect(top.indexOf('Do not undo')).toBeLessThan(top.indexOf("Tirion matched Git's exact undo"));
+    expect(top).not.toContain('Keep these on main');
+    expect(report).toContain('Learned from the first attempt at #7381, used in the second.');
+    expect(renderHtml(fullNight())).toContain('white-space:nowrap');
+    expect(fullNight().shift).toMatch(/^\d{4}-\d{2}-\d{2}-\d{4}$/u);
+  });
+  it('counts earlier Sonar rejections and unanswered requests separately', () => {
+    const repaired = makeCard(1, 'ready', { sonar: { gate: 'OK', newLines: 1, issues: [], url: '' }, attempts: [
+      { number: 1, result: 'failed', step: 'sonar', why: 'Gate red', minutes: 1 },
+      { number: 2, result: 'passed', step: 'sonar', why: null, minutes: 1 },
+    ] });
+    const rejected = makeCard(2, 'gave_up', { sonar: { gate: 'ERROR', newLines: 1, issues: [], url: '' } });
+    const missing = makeCard(3, 'not_checked', { attempts: [{ number: 1, result: 'stopped', step: 'sonar', why: null, minutes: 1 }] });
+    const facts = { ...fullNight(), cards: [repaired, rejected, missing] };
+    expect(summarize(facts)).toMatchObject({ sonarRejected: 2, sonarRepaired: 1, sonarUnknown: 1 });
+    expect(renderMarkdown(facts)).toContain('SonarQube rejected 2 rollbacks; 1 of them passed on a later attempt.');
+    expect(renderMarkdown(facts)).toContain('1 change has no SonarQube result.');
+    expect(renderMarkdown(emptyNight())).toContain('No rollback reached SonarQube.');
+  });
+});
