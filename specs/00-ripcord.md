@@ -57,14 +57,19 @@ Every change that was in scope gets exactly one outcome. The report also says ho
 
 1. **Survey** (code): fetch, pin the base commit, list the recent changes (spec 03). Measure the baseline. Open the
    canary.
-2. **Probe** (code, every change): let Git try, and say clean or conflict. When clean, run the witness on Git's
-   result. After this first hour every change already has facts, even if the night ends early.
+2. **Probe** (code, every change): let Git try, and say clean, conflict or gone. This takes under a second for each
+   change, so every change has a first fact within minutes.
 3. **Rank** (Omega crew): order the changes with those facts. Newest first when the model is down. Code mixes in one
    control change after every two hard ones, so that both numbers exist early.
 4. **Undo** (Omega task tree, one per change): `write-<n>`, then `prove-<n>`, at most `MAX_ATTEMPTS_PER_CHANGE` times.
 5. **Watch:** when the queue is empty and time is left, fetch again every `POLL_COOLDOWN_SECONDS` and take newly
    merged changes. Idle time is logged as idle.
 6. **Report** at the end, and after every closed change, so that a killed night still has one.
+
+A shift lasts until its planned end, also when nothing is left to do. A service that is away at the start is tried again;
+it never ends the night. Ctrl+C and `kill -9` only stop the program: the same command goes on with the same shift.
+A pull request whose change did not end `ready` is closed with the reason, or stays a draft when it brings back a flaw or no
+test would notice it.
 
 ## One change, step by step
 
@@ -78,7 +83,7 @@ in the hub, kept under `refs/ripcord/...`; a step result holds its id. Each chec
 **`probe`**
 1. `revert`: Git's own undo in a new folder. Clean: save the commit `git-undo`, with the test files undone as well.
    Conflict: save the list of files.
-2. `witness` (only when clean): runs A and B (spec 03) on `git-undo`.
+2. `witness` (only when clean, and only when the change is taken up): runs A and B (spec 03) on `git-undo`.
 
 **`write-<n>`** (`solve` of the task tree)
 1. `plan`: the Planner's brief. Later attempts get the evidence of the last failure and matching lessons.

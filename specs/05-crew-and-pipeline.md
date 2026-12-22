@@ -64,10 +64,12 @@ opened, in a `finally`.
 - Survey and baseline are steps of an epoch of their own (item `<shift id>/survey`), so that a restart does not repeat
   them. So are the canary (`canary`), the probes and the ranking (`rank`).
 - `WORKERS` changes at the same time. The suite queue allows one suite at a time, whoever asks.
-- Stop taking new items when the planned end is near: less time left than the longest finished item took. At the end,
-  open items become `not_checked`.
+- Stop taking new items when less time is left than a change usually takes (median, at most 20 minutes). At the planned
+  end, open items become `not_checked`.
 - A heartbeat event every 5 minutes: time left, open and closed items, spend, what each worker is doing, memory free.
-- `SIGINT` and `SIGTERM`: abort, wait for the running steps, write the report, release the lock.
+- `SIGINT` and `SIGTERM`: abort, wait for the running steps, write the report, release the lock. The shift stays open, and
+  the next start goes on with it.
+- An outage during the survey is waited out, with growing pauses.
 - An unexpected error in one item closes that item as `not_checked` with the reason, and the night goes on. The same error
   in three items one after the other stops the shift with a clear message.
 
