@@ -11,7 +11,7 @@ test('uses all defaults without consulting process.env', () => {
   expect(loadConfig({}, cwd)).toEqual({
     omegaModel: 'openai:gpt-6.1-terra', omegaInspectorModel: 'openai:gpt-6.1-sol',
     omegaBaseUrl: undefined, omegaApiKey: undefined, sonarToken: undefined, sonarOrg: undefined,
-    sonarHostUrl: 'https://sonarcloud.io', targetFile: resolve(cwd, 'ripcord.target.json'),
+    sonarHostUrl: undefined, targetFile: resolve(cwd, 'ripcord.target.json'),
     targetRepoPath: resolve(cwd, 'target-workspace'), shiftDurationHours: 6.2, pollCooldownSeconds: 180,
     maxAttemptsPerChange: 3, maxUsdBudget: 15, workers: 2, tirionBin: 'tirion', tirionTimeoutSeconds: 600,
     tirionEnvPass: [], reportWebhookUrl: undefined, secrets: [],

@@ -21,7 +21,7 @@ const schema = z.object({
   OMEGA_API_KEY: nonEmpty.optional(),
   SONAR_TOKEN: nonEmpty.optional(),
   SONAR_ORG: nonEmpty.optional(),
-  SONAR_HOST_URL: z.string().refine(isSonarUrl).default('https://sonarcloud.io'),
+  SONAR_HOST_URL: z.string().refine(isSonarUrl).optional(),
   TARGET_FILE: nonEmpty.default('./ripcord.target.json'),
   TARGET_REPO_PATH: nonEmpty.default('./target-workspace'),
   SHIFT_DURATION_HOURS: z.coerce.number().gt(0).max(24).default(6.2),
@@ -42,7 +42,7 @@ export interface Config {
   readonly omegaApiKey: string | undefined;
   readonly sonarToken: string | undefined;
   readonly sonarOrg: string | undefined;
-  readonly sonarHostUrl: string;
+  readonly sonarHostUrl: string | undefined;
   readonly targetFile: string;
   readonly targetRepoPath: string;
   readonly shiftDurationHours: number;

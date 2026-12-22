@@ -1,6 +1,27 @@
 import { expect, test } from 'vitest';
 import { fileRoles, parseTarget } from '../src/target/target.js';
 import { targetInput } from './fixtures/repo.js';
+import { resolveSonarHost } from '../src/sonar/host.js';
+import { loadConfig } from '../src/config.js';
+
+test.each(['https://sonarcloud.io', 'https://sonarqube.us', 'https://sonarqube.au'])
+('accepts the exact SonarQube Cloud region %s', sonarHost => {
+  const target = parseTarget({ ...targetInput, sonarHost });
+  expect(target.sonarHost).toBe(sonarHost);
+  expect(resolveSonarHost(loadConfig({}, '.').sonarHostUrl, target.sonarHost)).toBe(sonarHost);
+  expect(resolveSonarHost(loadConfig({ SONAR_HOST_URL: 'http://localhost:9000' }, '.').sonarHostUrl,
+    target.sonarHost)).toBe('http://localhost:9000');
+});
+
+test.each(['https://sonarqube.us.evil.invalid', 'https://evil.invalid', 'http:' + '//sonarqube.us',
+  'https://sonarqube.us/', 'https://sonarqube.us:443', 'https://user@sonarqube.us', 'https://sonarqube.au/path', '', null])
+('refuses a non-allowlisted target Sonar address %s', sonarHost => {
+  expect(() => parseTarget({ ...targetInput, sonarHost })).toThrow();
+});
+
+test('defaults to the original region only when both settings are absent', () => {
+  expect(resolveSonarHost(loadConfig({}, '.').sonarHostUrl, parseTarget(targetInput).sonarHost)).toBe('https://sonarcloud.io');
+});
 
 test('File roles give tests precedence over source and keep other files separate', () => {
   expect(fileRoles(['README.md', 'src/a.mjs', 'src/test.mjs', 'src/a.mjs'],

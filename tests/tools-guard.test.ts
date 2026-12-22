@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { baseEnv, rawOutput, runProcess } from '../src/process/run-process.js';
@@ -78,10 +78,12 @@ const cases: [string, object | string, boolean][] = [
 describe('Tirion guard', () => {
   it.each(cases)('%s', async (_name, input, allowed) => {
     const folder = await temporary();
+    const localGuard = join(folder, 'guard.mjs');
+    await copyFile(guard, localGuard);
     const policy = join(folder, 'policy.json');
     const log = join(folder, 'guard.jsonl');
     await writeFile(policy, JSON.stringify({ shell: 'posix', root: folder, edit: ['b.js'], log }));
-    const result = await runProcess({ command: process.execPath, args: [guard, policy], cwd: folder,
+    const result = await runProcess({ command: process.execPath, args: [localGuard], cwd: folder,
       env: baseEnv(process.env), timeoutMs: 3000, redact: rawOutput, input: typeof input === 'string' ? input : JSON.stringify(input) });
     expect(result.exitCode).toBe(0);
     expect(result.stdout === '').toBe(allowed);
@@ -89,29 +91,53 @@ describe('Tirion guard', () => {
     if (!allowed) expect(result.stdout).toMatch(/list|repository|malformed|Permission|payload/u);
   });
 
+  it.each(['valid', 'missing', 'broken', 'invalid'])('ignores a more generous policy argument with a %s local policy', async state => {
+    const folder = await temporary();
+    const localGuard = join(folder, 'guard.mjs');
+    await copyFile(guard, localGuard);
+    const policy = { shell: 'posix', root: folder, edit: ['b.js'], log: join(folder, 'log') };
+    const generous = join(folder, 'generous.json');
+    await writeFile(generous, JSON.stringify({ ...policy, edit: ['a.js'] }));
+    if (state !== 'missing') {
+      let contents = '{}';
+      if (state === 'valid') contents = JSON.stringify(policy);
+      if (state === 'broken') contents = '{';
+      await writeFile(join(folder, 'policy.json'), contents);
+    }
+    const result = await runProcess({ command: process.execPath, args: [localGuard, generous], cwd: folder,
+      env: baseEnv(process.env), timeoutMs: 3000, redact: rawOutput,
+      input: JSON.stringify(event('Edit', { file_path: 'a.js' })) });
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ decision: 'deny' });
+  });
+
   it('allows only the exact eslint program and in-repository file arguments', async () => {
     const folder = await temporary();
     const program = join(folder, 'node_modules', 'eslint', 'bin', 'eslint.js').replaceAll('\\', '/');
+    const localGuard = join(folder, 'guard.mjs');
+    await copyFile(guard, localGuard);
     const policy = join(folder, 'policy.json');
     await writeFile(policy, JSON.stringify({ shell: 'posix', root: folder, edit: ['a', 'b'], programs: [program], log: join(folder, 'log') }));
     const commands: [string, boolean][] = [[`node "${program}" .`, true], [`node "${program}" b.js`, true],
       [`node "${program}" ../outside`, false], ['node other/eslint.js .', false], [`node "${program}" --fix .`, false]];
     for (const [command, allowed] of commands) {
-      const result = await runProcess({ command: process.execPath, args: [guard, policy], cwd: folder,
+      const result = await runProcess({ command: process.execPath, args: [localGuard], cwd: folder,
         env: baseEnv(process.env), timeoutMs: 3000, redact: rawOutput, input: JSON.stringify(event('shell', { command })) });
       expect(result.stdout === '').toBe(allowed);
       if (!allowed) expect(result.stdout).toContain('This command is not on the list. These work:');
     }
-    const denied = await runProcess({ command: process.execPath, args: [guard, policy], cwd: folder,
+    const denied = await runProcess({ command: process.execPath, args: [localGuard], cwd: folder,
       env: baseEnv(process.env), timeoutMs: 3000, redact: rawOutput, input: JSON.stringify(event('write_file', { path: 'c' })) });
     expect(denied.stdout).toContain('This file is not on the list. You may edit: a, b.');
   });
 
   it('compares Windows paths without case and accepts only the listed absolute path', async () => {
     const folder = await temporary();
+    const localGuard = join(folder, 'guard.mjs');
+    await copyFile(guard, localGuard);
     const policy = join(folder, 'policy.json');
     await writeFile(policy, JSON.stringify({ shell: 'posix', root: 'F:/example/repo', edit: ['b.js'], log: join(folder, 'log') }));
-    const result = await runProcess({ command: process.execPath, args: [guard, policy], cwd: folder,
+    const result = await runProcess({ command: process.execPath, args: [localGuard], cwd: folder,
       env: baseEnv(process.env), timeoutMs: 3000, redact: rawOutput,
       input: JSON.stringify(event('Edit', { file_path: 'f:\\EXAMPLE\\REPO\\B.JS' })) });
     expect(result.stdout).toBe('');

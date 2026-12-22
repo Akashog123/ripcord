@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { matchesGlob } from 'node:path';
 import { z } from 'zod';
+import { sonarCloudHosts } from '../sonar/host.js';
 
 const glob = z.string().min(1).refine(value => !value.includes('\\') && !value.startsWith('/')
   && !/^[A-Za-z]:/u.test(value) && !value.split(/[/{}(),|]/u).includes('..'), 'Glob must stay in the repository');
@@ -33,6 +34,7 @@ const schema = z.object({
   days: z.number().positive().default(30),
   limit: z.number().int().positive().default(100),
   sonarProject: z.string().min(1),
+  sonarHost: z.enum(sonarCloudHosts).optional(),
 }).strict().transform(value => ({ ...value, cloneUrl: value.cloneUrl ?? `https://github.com/${value.repo}.git` }));
 
 export type Target = z.infer<typeof schema>;
