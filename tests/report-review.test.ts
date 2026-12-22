@@ -5,7 +5,11 @@ import { fullNight, makeCard } from './fixtures/report-night.js';
 
 describe('independent review regressions', () => {
   it.each(['not_rejected', 'unknown'] as const)('withholds every ready announcement when the canary is %s', (result) => {
-    const card = makeCard(1, 'ready', { sentence: 'This tested rollback is ready.' });
+    const card = makeCard(1, 'ready', {
+      sentence: 'This tested rollback is ready.', final: 'e'.repeat(40),
+      pull: { number: 9999, url: '', draft: false },
+      attempts: [{ number: 1, result: 'passed', step: 'sonar', why: null, minutes: 1 }],
+    });
     const facts = { ...fullNight(), cards: [card], canary: { result, pull: null, conditions: [] } };
     const before = structuredClone(facts);
     for (const output of [renderMarkdown(facts), renderHtml(facts), renderCard(card, facts)]) {

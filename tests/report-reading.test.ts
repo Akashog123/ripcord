@@ -27,8 +27,8 @@ describe('plain morning reading regressions', () => {
   it('groups unchecked changes with the same reason on one line', () => {
     const cards = [1, 2].map((index) => makeCard(index, 'not_checked', { sentence: 'Changes installed packages.' }));
     const text = renderMarkdown({ ...emptyNight(), cards }).split('## The numbers')[0] ?? '';
-    expect(text).toContain('- Changes installed packages: 2 changes: #7381 Example change 1, #7382 Example change 2.');
-    expect(text.match(/^- Changes installed packages: 2 changes:/gmu)).toHaveLength(1);
+    expect(text).toContain('- Changes installed packages (2 changes): #7381 Example change 1, #7382 Example change 2.');
+    expect(text.match(/^- Changes installed packages \(2 changes\):/gmu)).toHaveLength(1);
   });
 
   it('ends a shortened unchecked list after the technical-details pointer', () => {

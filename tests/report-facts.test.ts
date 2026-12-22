@@ -72,7 +72,7 @@ describe('report facts regressions', () => {
     const facts = fullNight();
     const card = makeCard(1, 'not_checked', { sentence: 'Current skip reason.', attempts: [{ number: 1, result: 'failed', step: 'suite', why: 'Older failure.', minutes: 1 }], tirion: facts.cards[0]?.tirion ?? null });
     const report = renderMarkdown({ ...facts, cards: [card] });
-    expect(report).toContain('- Not checked (Current skip reason): #7381 Example change 1.');
+    expect(report).toContain('- Current skip reason (1 change): #7381 Example change 1.');
     const confessions = report.split('## 3:40 AM confessions')[1]?.split('## What the crew learned')[0] ?? '';
     expect(confessions).not.toContain('Kept the later route prefix');
     expect(report).toContain('Tirion\'s words, not checked by us:');

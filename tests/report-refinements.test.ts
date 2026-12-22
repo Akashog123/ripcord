@@ -73,7 +73,7 @@ describe('report refinements for short and long nights', () => {
   });
 
   it('uses unambiguous original PR numbers, not rollback PR numbers, in all commands', () => {
-    const card = makeCard(1, 'ready', { pull: { number: 9999, url: '', draft: false } });
+    const card = makeCard(1, 'ready', { final: 'e'.repeat(40), pull: { number: 9999, url: '', draft: false } });
     const facts = { ...fullNight(), cards: [card] };
     for (const output of [renderCard(card, facts), renderHtml(facts), renderMarkdown(facts)]) {
       expect(output).toContain('npx ripcord undo 7381');
@@ -181,7 +181,7 @@ describe('report refinements for short and long nights', () => {
 
   it('names a different per-card base and uses it in the copyable diff and full evidence', () => {
     const base = 'b'.repeat(40), final = 'e'.repeat(40);
-    const card = makeCard(1, 'ready', { base, final });
+    const card = makeCard(1, 'ready', { base, final, pull: { number: 9999, url: '', draft: false } });
     const facts = { ...fullNight(), cards: [card] };
     expect(renderCard(card, facts)).toContain('Checks use base: bbbbbbbbbb.');
     expect(renderCard(card, facts)).toContain("This differs from the night's base: dddddddddd.");

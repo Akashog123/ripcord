@@ -94,7 +94,7 @@ function restorableRows(block: TestBlock | undefined, data: PreservationOrigins,
   }).map(row => ({ text: key(row.text), line: row.line }));
 }
 
-interface Row { text: string; parent: number | undefined; optional: boolean }
+interface Row { text: string; parentText?: string; parent: number | undefined; optional: boolean }
 interface Removed { text: string; line: number }
 
 function remember(states: Map<number, number>, today: number, removed: number): void {
@@ -119,7 +119,7 @@ function advance(text: string, today: Row[], states: Map<number, number>, byText
     if (cursor === undefined) continue;
     const row = today[index];
     if (row?.optional) remember(states, index + 1, cursor);
-    if (row?.text === text) remember(next, index + 1, cursor);
+    if (row?.text === text || row?.parentText === text) remember(next, index + 1, cursor);
     const [lower, upper] = limits[index] ?? [0, Infinity];
     const choices = byText.get(text) ?? [];
     const restored = choices[firstRestored(choices, 0, Math.max(lower, cursor))];
@@ -167,9 +167,12 @@ function replacementScope(parent: TestBlock, current: TestBlock[], next: Readonl
 }
 
 export function preservesFile(parent: string, candidate: string, data: PreservationOrigins): boolean {
-  const origins = new Map(data.parent.map(row => [origin(row), row.line]));
-  const today = data.today.filter(row => row.text.trim()).map(row => ({ text: key(row.text),
-    parent: origins.get(origin(row)), optional: data.own.has(origin(row)) }));
+  const origins = new Map(data.parent.map(row => [origin(row), row]));
+  const today = data.today.filter(row => row.text.trim()).map(row => {
+    const previous = origins.get(origin(row));
+    return { text: key(row.text), ...(previous ? { parentText: key(previous.text) } : {}),
+      parent: previous?.line, optional: data.own.has(origin(row)) };
+  });
   const rows = candidate.split('\n').filter(row => row.trim());
   const parts = guardParts(parent);
   const current = guardParts(data.today.map(row => row.text).join('\n'));

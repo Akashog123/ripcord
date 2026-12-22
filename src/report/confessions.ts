@@ -110,7 +110,7 @@ export function uncheckedGroups(f: ReportFacts): { heading: Text; cards: Card[] 
     const clean = why.replace(/^Not checked[:.]?\s*/iu, '').replace(/[.!?]$/u, '')
       .replace(/^the night ended before its turn$/iu, 'The night ended before their turn');
     const reason = clean.charAt(0).toUpperCase() + clean.slice(1);
-    return { heading: line`${namedText(reason, f.cards)}: ${plural(cards.length, 'change')}`, cards };
+    return { heading: line`${namedText(reason, f.cards)} (${plural(cards.length, 'change')})`, cards };
   });
 }
 function unchecked(f: ReportFacts): Text[] {

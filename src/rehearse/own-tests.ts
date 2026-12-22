@@ -173,7 +173,10 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
   const plans = await planTests({ hub, base, change });
   for (const plan of plans.filter(plan => touched.includes(plan.file))) {
     const { file, original } = plan;
-    reviewed = true;
+    if (plan.action !== 'edit' && await versionObject(hub, after, file) === plan.object) {
+      recounted.push(...await plannedRecounts(hub, base, after, file));
+      continue;
+    }
     const current = await readVersion(hub, base, file);
     const today = current ?? plan.content ?? '';
     const next = await readVersion(hub, after, file) ?? '';
@@ -197,9 +200,9 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
     const candidate = normalized.join('\n');
     problems.push(...completenessProblems(file, ownPatch, candidate, data),
       ...missingParentTests(file, parent, changed, candidate));
-    const planned = plan.action !== 'edit' && await versionObject(hub, after, file) === plan.object;
+    reviewed = true;
     const ordered = preservesFile(parent, candidate, data);
-    if (!planned && !ordered && !removableNewFile(parentVersion, changed, today, candidate)) {
+    if (!ordered && !removableNewFile(parentVersion, changed, today, candidate)) {
       const strict = strictParts(today, records);
       problems.push(...protectBlocks(file, today, candidate, parent, changed, data, strict, file !== original));
       const parts = guardParts(today);
@@ -207,7 +210,6 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
         .flatMap(block => partLines(block, today)));
       problems.push(...await foreignEdits(hub, base, after, file, lines, own, counted, protectedOnly));
     }
-    if (planned) recounted.push(...await plannedRecounts(hub, base, after, file));
     const restored = await restoredRecounts(hub, change, file, original, patch, lines, own);
     recounted.push(...counted, ...restored.filter(line => !counted.some(row => row.line === line.line)));
     added.push(...additions(file, patch));

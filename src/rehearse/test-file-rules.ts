@@ -31,13 +31,17 @@ function counts(rows: readonly string[]): Map<string, number> {
 
 function requiredRows(patch: string, data: PreservationOrigins): string[] {
   const present = new Set(data.today.map(origin));
+  const retained = new Set(data.changed.map(origin));
   const parent = new Map(data.parent.map(row => [row.line, row]));
   const changed = new Map(data.changed.map(row => [row.line, row]));
   const survives = (row: BlameLine | undefined): boolean => !!row && present.has(origin(row));
   return editHunks(patch).flatMap(hunk => {
     const required = hunk.after.length ? hunk.after.every((_, i) => survives(changed.get(hunk.next + i)))
       : survives(parent.get(hunk.old - 1)) && survives(parent.get(hunk.old + hunk.before.length));
-    return required ? hunk.before.filter(meaningful) : [];
+    return required ? hunk.before.filter((text, i) => {
+      const row = parent.get(hunk.old + i);
+      return meaningful(text) && !!row && !retained.has(origin(row));
+    }) : [];
   });
 }
 

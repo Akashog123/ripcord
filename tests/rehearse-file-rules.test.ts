@@ -1,5 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import { checkTests } from '../src/rehearse/own-tests.js';
+import { preservesFile } from '../src/rehearse/test-preservation.js';
+import { completenessProblems } from '../src/rehearse/test-file-rules.js';
+import type { BlameLine } from '../src/rehearse/git-data.js';
 import { oldTest, source, withRepo } from './fixtures/repo.js';
 
 vi.setConfig({ testTimeout: 90_000 });
@@ -93,4 +96,34 @@ test('An existing foreign duplicate cannot supply the required older assertion',
   const changed = block('value', own + older);
   const today = block('value', own + older + later);
   expect((await review(parent, changed, today, block('value', older + later))).length).toBeGreaterThan(0);
+});
+
+test('Reindentation inside serializer options does not require an older rounding row twice', async () => {
+  const options = (rows: string): string => block('options', `  const options = {\n${rows}  };\n  check(options);\n`);
+  const parent = options("    serializerOpts: {\n      rounding: 'ceil'\n    }\n");
+  const changed = options("    schemaController: {\n      serializerOptions: {\n        rounding: 'ceil'\n      }\n    }\n");
+  const extra = block('later', later);
+  expect(await review(parent, changed, changed + extra, parent + extra + '\n')).toEqual([]);
+  expect((await review(parent, changed, changed + extra,
+    options('    serializerOpts: {\n    }\n') + extra + '\n')).length).toBeGreaterThan(0);
+});
+
+const row = (text: string): BlameLine => ({ text, line: 1, original: 1, commit: 'parent', title: '', time: 0 });
+const originalRow = "test('value', () => {})";
+const indentedRow = "test('value', () => { })";
+
+test.each([originalRow, indentedRow, "test('value', () => { check(); })"])(
+  'A retained origin permits only its current or exact parent row: %s', async candidate => {
+    const data = { parent: [row(originalRow)], changed: [row(indentedRow)], today: [row(indentedRow)], own: new Set<string>() };
+    const accepted = candidate === originalRow || candidate === indentedRow;
+    expect(preservesFile(originalRow, candidate, data)).toBe(accepted);
+    const extra = block('later', later);
+    expect((await review(originalRow + '\n', indentedRow + '\n', indentedRow + '\n' + extra,
+      candidate + '\n' + extra + '\n')).length === 0).toBe(accepted);
+  });
+
+test('Completeness excludes a removed diff row whose exact origin survived the change', () => {
+  const data = { parent: [row(originalRow)], changed: [row(indentedRow)], today: [row(indentedRow)], own: new Set<string>() };
+  const patch = `@@ -1 +1 @@\n-${originalRow}\n+${indentedRow}\n`;
+  expect(completenessProblems('test/a.mjs', patch, originalRow, data)).toEqual([]);
 });

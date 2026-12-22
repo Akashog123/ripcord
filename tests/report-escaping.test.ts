@@ -13,6 +13,7 @@ describe('repository text boundaries', () => {
       trace: { left: 0, added: [{ file: hostile, line: 1, text: hostile }], dropped: [{ commit: hostile, title: hostile, pr: null, lines: 1 }], sameAsGit: false },
       inspector: { withdrawn: null, verdict: 'ignored', text: hostile, sawWholeDiff: false },
       sonar: { gate: 'ERROR', newLines: null, issues: [{ rule: hostile, message: hostile, file: hostile, line: null }], url: 'javascript:alert(1)' },
+      final: 'e'.repeat(40),
       pull: { number: 1, url: 'https://github.com.evil.invalid/" onclick="bad', draft: false },
     });
     const facts = { ...fullNight(), cards: [card], baseTitle: hostile, sentence: hostile, confessions: [{ kind: 'step-result', item: card.name, at: 'invalid', text: hostile }] };

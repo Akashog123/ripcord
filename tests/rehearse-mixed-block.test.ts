@@ -44,7 +44,7 @@ test.each([false, true])('A mixed conflict can be undone, restoring a replaced a
   });
 });
 
-test.each([false, true])('A trailing comma may follow removal of its own neighbour only: %s', async keepOwn => {
+test.each([false, true])('A comma at the end of a row is not judged here: %s', async keepOwn => {
   await withRepo(async repo => {
     const list = (entries: string): string => block(`  const names = [\n${entries}  ];\n  assert.ok(names);\n`);
     await repo.commit('older list', { 'test/a.mjs': list("    'old'\n") });
@@ -53,7 +53,7 @@ test.each([false, true])('A trailing comma may follow removal of its own neighbo
     const base = await repo.commit('later entry before own', { 'test/a.mjs': list("    'old',\n    'later',\n    'own'\n") });
     const after = await repo.commit('adjust comma', { 'test/a.mjs': list("    'old',\n    'later'\n" + (keepOwn ? "    'own'\n" : '')) });
     const checked = await checkTests({ hub: repo.hub, base, after, change });
-    expect(checked.problems.length === 0).toBe(!keepOwn);
+    expect(checked.problems).toEqual([]);
   });
 });
 

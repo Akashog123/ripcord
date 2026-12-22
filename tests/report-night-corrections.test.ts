@@ -16,15 +16,15 @@ it('groups technical unchecked rows by counted reason and uses the same short gr
   const facts = { ...emptyNight(), cards, scope: { taken: 114, left: {} } };
   for (const format of ['markdown', 'html'] as const) {
     const text = reportTechnical(facts, format);
-    expect(text.match(/The night ended before their turn: 110 changes/gu)).toHaveLength(1);
-    expect(text.match(/The night ended before all checks finished: 4 changes/gu)).toHaveLength(1);
+    expect(text.match(/The night ended before their turn \(110 changes\)/gu)).toHaveLength(1);
+    expect(text.match(/The night ended before all checks finished \(4 changes\)/gu)).toHaveLength(1);
     expect(text).not.toContain('Not checked: the night ended');
     for (const card of cards) expect(text).toContain(card.title);
   }
   const short = confessionDetails(facts, summarize(facts)).find(group => group.title === 'What we did not check');
   expect(short?.lines.map(value => plainText(value))).toEqual([
-    expect.stringContaining('The night ended before their turn: 110 changes: #7381'),
-    expect.stringContaining('The night ended before all checks finished: 4 changes:'),
+    expect.stringContaining('The night ended before their turn (110 changes): #7381'),
+    expect.stringContaining('The night ended before all checks finished (4 changes):'),
   ]);
   expect(short?.lines.map(value => plainText(value)).join('\n')).toContain('and 105 more, listed under "Not checked" in the technical details.');
 });

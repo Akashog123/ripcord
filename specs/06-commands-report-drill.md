@@ -117,7 +117,7 @@ Order of the report:
    Otherwise, entries of kind `file` say `the test file <file> did not end as it does today`, with
    `(and N more)` for other such files. An unclear result without file entries says
    `could not get a clear test result`, also replacing stored `Witness is unclear` shorthand.
-   Group unchecked changes by reason with a count, for example `The night ended before their turn: 110 changes`.
+   Group unchecked changes by reason with a count, for example `The night ended before their turn (110 changes)`.
    The short list names at most five per reason and the number of others. Technical details use the same headings,
    then one row per change without repeating its reason. Cards keep the individual stored sentence:
    `Not checked: the night ended before its turn.` or, for started changes,
