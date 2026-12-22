@@ -49,6 +49,24 @@ it('counts exclusions from the newest completed survey, not the sum or an unfini
   });
 });
 
+it.each([false, true])('uses the newest survey counts, skipping a closed survey with no result: empty counts %s', emptyCounts => {
+  return withDirectory(async root => {
+    const world = await nightWorld(root);
+    try {
+      const ledger = world.durable.ledger;
+      ledger.startShift({ id: 'night', mode: 'live', baseCommit: 'a'.repeat(40),
+        plannedEnd: new Date(world.clock.now().getTime() + 3_600_000) });
+      const complete = ledger.addItem({ shift: 'night', name: 'survey', title: 'Completed survey', payload: { excluded: { old: 3, 'no-tests': 2 } } });
+      ledger.closeItem(complete.key, 'ready', 'Survey finished.');
+      world.advance(1000);
+      const later = ledger.addItem({ shift: 'night', name: 'survey-2', title: 'Later survey', payload: emptyCounts ? { excluded: {} } : null });
+      ledger.closeItem(later.key, emptyCounts ? 'ready' : 'not_checked', emptyCounts ? 'Survey finished.' : 'The night ended.');
+      const facts = await collectFacts({ ...world.durable, evidence: world.tools.evidence, git: world.tools.hub.git, shift: 'night' });
+      expect(facts.scope.left).toEqual(emptyCounts ? {} : { old: 3, 'no-tests': 2 });
+    } finally { await world.close(); }
+  });
+});
+
 it('does not deny a recovered step crash when the program never restarted', () => {
   const facts = { ...checkedNight(), confessions: [{ at: '2026-05-02T01:00:00Z', kind: 'crashed', item: 'night/c-a', text: 'The suite crashed, then recovered.' }] };
   expect(confessions(facts, summarize(facts)).empty.map(value => plainText(value)).join(' ')).not.toContain('crashes');

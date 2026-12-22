@@ -156,20 +156,21 @@ export class Ledger {
     this.run('UPDATE work_item SET not_before=NULL,reason=NULL WHERE key=? AND closed IS NULL', key);
     return this.requireItem(key);
   }
-  closeItem(key: string, outcome: string, reason: string): void {
+  closeItem(key: string, outcome: string, reason: string, outcomeEvent?: Pick<EventInput, 'level' | 'message' | 'data'>): void {
     if (!this.options.outcomes.includes(outcome)) throw new Error('Unknown outcome');
-    const event = this.transaction(() => {
+    const events = this.transaction(() => {
       const item = this.requireItem(key);
       if (item.closed !== null) {
-        if (item.outcome === outcome) return;
-        return this.insertEvent({ shift: item.shift, item: key, level: 'WARN', kind: 'already-closed',
+        if (item.outcome === outcome) return [];
+        return [this.insertEvent({ shift: item.shift, item: key, level: 'WARN', kind: 'already-closed',
           message: `Already closed as ${item.outcome ?? '-'}; requested ${outcome}`,
-          data: { outcome: item.outcome, requestedOutcome: outcome } });
+          data: { outcome: item.outcome, requestedOutcome: outcome } })];
       }
       this.run('UPDATE work_item SET outcome=?,reason=?,closed=? WHERE key=?', outcome, this.redact(reason), this.now(), key);
-      return this.insertEvent({ shift: item.shift, item: key, level: 'INFO', kind: 'closed', message: reason, data: { outcome } });
+      const closed = this.insertEvent({ shift: item.shift, item: key, level: 'INFO', kind: 'closed', message: reason, data: { outcome } });
+      return outcomeEvent ? [closed, this.insertEvent({ ...outcomeEvent, shift: item.shift, item: key, kind: 'outcome' })] : [closed];
     });
-    if (event) this.notify(event);
+    for (const event of events) this.notify(event);
   }
   private insertEvent(input: EventInput): DurableEvent {
     const time = this.now();

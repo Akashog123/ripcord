@@ -64,8 +64,7 @@ export async function survey(tools: Tools, shift: Shift, epoch = 'survey', signa
           payload: json({ change, base, baseline }) });
         if (change.packages && added.closed === null) {
           const decision = { outcome: 'not_checked' as const, sentence: 'Not checked: this undo changes installed packages.', blockedBy: [] };
-          tools.durable.ledger.closeItem(added.key, decision.outcome, decision.sentence);
-          tools.durable.ledger.appendEvent({ shift: shift.id, item: added.key, kind: 'outcome', level: 'INFO',
+          tools.durable.ledger.closeItem(added.key, decision.outcome, decision.sentence, { level: 'INFO',
             data: { word: 'SKIPPED' }, message: outcomeLine(change, decision, shift.mode === 'drill') });
         }
       }

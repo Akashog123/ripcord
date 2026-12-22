@@ -114,7 +114,8 @@ export async function checkTests({ hub, base, after, change }: PlanOptions & { a
     const candidate = normalized.join('\n');
     reviewed = true;
     if (!removableNewFile(parentVersion, changed, today, candidate, data)) {
-      problems.push(...preservationProblems(file, parent, candidate, data), ...fileRuleProblems(file, ownPatch, candidate, data));
+      const remaining = await blame(hub, after, file);
+      problems.push(...preservationProblems(file, parent, candidate, data), ...fileRuleProblems(file, ownPatch, candidate, { ...data, remaining }));
     }
     const restored = await restoredRecounts(hub, change, file, original, patch, lines, own);
     recounted.push(...counted, ...restored.filter(line => !counted.some(row => row.line === line.line)));

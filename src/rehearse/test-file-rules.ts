@@ -49,13 +49,14 @@ function requirements(patch: string, data: PreservationOrigins): Requirement[] {
   const changed = new Map(data.changed.map(row => [row.line, row]));
   const tests = testSpans(data.parent.map(row => row.text).join('\n'));
   const today = declarations(data.today.map(row => row.text).join('\n'));
+  const afterChange = declarations(data.changed.map(row => row.text).join('\n'));
   const survives = (line: number): boolean => {
     const row = changed.get(line);
     return !!row && live.has(origin(row));
   };
   const needed = (row: BlameLine): boolean => {
     const inside = tests.findLast(test => row.line >= test.line && row.line <= test.endLine);
-    return !inside || present(inside, today);
+    return !inside || !present(inside, afterChange) || present(inside, today);
   };
   return editHunks(patch).map(hunk => {
     const rows = hunk.before.flatMap((text, index) => {
@@ -107,10 +108,18 @@ function completeness(file: string, candidate: string, data: PreservationOrigins
   const omitted = omittedTestRows(candidate, data);
   const restored = restoredLaterRows(data, required.flatMap(hunk => hunk.rows), omitted);
   const credited = new Set(restored.values());
-  const foreign = counts(data.today.filter(row => !data.own.has(origin(row)) && !credited.has(row.line) && !omitted.has(row.line)).map(row => row.text));
-  const actual = counts(candidate.split('\n'));
+  const candidateRows = candidate.split('\n');
+  const remaining = (data.remaining ?? []).map(row => ({ ...row, text: candidateRows[row.line - 1] ?? row.text }));
+  const ownRestored = restoredLaterRows({ ...data, today: remaining },
+    required.flatMap(hunk => hunk.rows).filter(row => !restored.has(row.line)), new Set(), true);
+  const ownCredited = new Set(ownRestored.values());
+  const foreign = counts([
+    ...data.today.filter(row => !data.own.has(origin(row)) && !credited.has(row.line) && !omitted.has(row.line)),
+    ...remaining.filter(row => data.own.has(origin(row)) && !ownCredited.has(row.line)),
+  ].map(row => row.text));
+  const actual = counts(candidateRows);
   const available = new Map([...actual].map(([text, count]) => [text, Math.max(0, count - (foreign.get(text) ?? 0))]));
-  return unfulfilled(creditRestorations(required, restored, available), available).map(hunk => {
+  return unfulfilled(creditRestorations(required, new Map([...restored, ...ownRestored]), available), available).map(hunk => {
     const missing = hunk.rows.find(row => !available.get(textKey(row.text))) ?? hunk.rows[0];
     return `${file}: "${textKey(missing?.text ?? '')}" stood here before this change and was not put back.`;
   });

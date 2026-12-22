@@ -156,6 +156,7 @@ lines. Also report owned numeric lines restored exactly to their parent text, ev
 
 ### Limits
 When a change reached main twice, once directly and once inside a merged branch, `git blame` can name the other commit; its rows then count as someone else's, and the rollback is refused.
+When a later author edits a one-line test that the change had renamed and rewritten, neither version is asked for.
 
 ## Tests
 - Recorded reporter output for nested failures, a skipped test, a todo test, a crash, a hang, tests that print fake

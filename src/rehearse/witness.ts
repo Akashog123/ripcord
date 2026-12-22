@@ -9,7 +9,8 @@ import { compare, recountedBaseline, type Baseline, type Comparison, type Differ
 import { failureSignature, testKey, type TestRecord } from './events.js';
 import { blame, introduced, origin, readVersion } from './git-data.js';
 import { runSuite, type SuiteResult } from './suite.js';
-import { declarationKey, declaredTests } from './test-blocks.js';
+import { declarationKey, declaredTests, type Declaration } from './test-blocks.js';
+import { omittedTestRows, type PreservationOrigins } from './test-preservation.js';
 import { declarationIndex, matchingDeclaration } from './test-matching.js';
 import { followFiles } from './trace-files.js';
 import { attributeDamage } from './witness-author.js';
@@ -80,6 +81,22 @@ async function measure(commit: string, options: WitnessOptions, files?: readonly
   } finally { await options.hub.close(folder); }
 }
 
+function removedOwnSuites(candidate: string, data: PreservationOrigins): Declaration[] {
+  const parent = new Set(declaredTests(data.parent.map(row => row.text).join('\n')).map(declarationKey));
+  const next = new Set(declaredTests(candidate).map(declarationKey));
+  return [data.changed, data.today].flatMap(rows => {
+    const text = rows.map(row => row.text).join('\n');
+    const owned = new Set(rows.filter(row => data.own.has(origin(row))).map(row => row.line));
+    return declaredTests(text).filter(test => test.suite && !parent.has(declarationKey(test))
+      && !next.has(declarationKey(test)) && owned.has(text.slice(0, test.start).split('\n').length));
+  });
+}
+
+function unwrappedTest(test: Declaration, suites: Declaration[], titles: ReadonlySet<string>): boolean {
+  return titles.has(test.name) && suites.some(suite => test.parents[suite.parents.length] === suite.name
+    && suite.parents.every((name, index) => test.parents[index] === name));
+}
+
 export async function removedTests(options: {
   hub: Hub; base: string; final: string; change: Change; baseline: Baseline;
 }): Promise<string[]> {
@@ -89,16 +106,22 @@ export async function removedTests(options: {
     const file = current ?? original;
     const after = await readVersion(options.hub, options.final, file);
     if (after === null) { removed.push(file); continue; }
-    const next = new Set(declaredTests(after).map(declarationKey));
+    const declarations = declaredTests(after);
+    const next = new Set(declarations.map(declarationKey));
+    const titles = new Set(declarations.filter(test => !test.suite).map(test => test.name));
     const before = declarationIndex(await readVersion(options.hub, options.base, file) ?? '');
     const parent = await blame(options.hub, options.change.parent, original);
     const changed = await blame(options.hub, options.change.commit, original);
     const own = introduced(parent, changed);
     const today = await blame(options.hub, options.base, file);
+    const data = { parent, changed, today, own };
+    const omitted = omittedTestRows(after, data);
+    const suites = removedOwnSuites(after, data);
+    const allowed = new Set(today.filter(row => omitted.has(row.line) || own.has(origin(row))).map(row => row.line));
     for (const test of options.baseline.files.find(entry => entry.file === file)?.tests ?? []) {
       const declaration = matchingDeclaration(before, test);
       const present = declaration && next.has(declarationKey(declaration));
-      if (!present && today.some(line => line.line === test.line && own.has(origin(line)))) {
+      if (!present && (allowed.has(test.line ?? -1) || (declaration && unwrappedTest(declaration, suites, titles)))) {
         removed.push(`${file}:${testKey(test)}`);
       }
     }

@@ -44,6 +44,7 @@ export interface ReportFacts {
   sonarFound: number; gateErrors: number;
   headline: string; sentence: string; collectedHeadline?: boolean;
   cards: Card[]; lessons: { text: string; from: string; usedBy: string[] }[];
+  crashes?: { steps: number; recovered: number };
   confessions: { at: string; text: string; kind: string; item: string | null }[];
   outages: { service: string; minutes: number | null; from?: string; to?: string }[];
 }

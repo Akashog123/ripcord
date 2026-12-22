@@ -2,10 +2,12 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { stepNames } from '../src/cli/presentation.js';
+import { identifiedSteps } from '../src/cli/night-steps.js';
+import { Unavailable } from '../src/durable/index.js';
 import { statusLines } from '../src/cli/status.js';
 import { CrewCallBudgetRefused } from '../src/durable/errors.js';
 import { unfinishedReason, untouchedReason } from '../src/durable/untouched.js';
-import { closeChange, fallbackClosure, PullChanged, recordClosure } from '../src/pipeline/change.js';
+import { closeChange, fallbackClosure, finishPull, postpone, PullChanged, recordClosure } from '../src/pipeline/change.js';
 import { closeAtEnd, closingWindow } from '../src/pipeline/finalize.js';
 import { branchName } from '../src/pipeline/names.js';
 import { decideOutcome } from '../src/pipeline/outcome.js';
@@ -13,6 +15,9 @@ import { runShift } from '../src/pipeline/shift.js';
 import { contextFor, evidenceName, factsFor } from '../src/pipeline/state.js';
 import { probeSteps, proveSteps, writeSteps } from '../src/pipeline/steps.js';
 import { collectFacts } from '../src/report/collect.js';
+import { confessions } from '../src/report/confessions.js';
+import { plainText } from '../src/report/presentation.js';
+import { summarize } from '../src/report/summarize.js';
 import { restartFacts, workingMinutes } from '../src/report/collect-history.js';
 import { renderHtml, renderMarkdown } from '../src/report/index.js';
 import { nightWorld } from './fixtures/night-world.js';
@@ -60,6 +65,42 @@ it('does not create a replacement request when retaining a draft races with a pe
       const result = await closeChange(context, facts, { outcome: 'unwitnessed', sentence: 'No test notices.', blockedBy: [] });
       expect(result.decision).toMatchObject({ outcome: 'not_checked', sentence: `Not checked: a person closed pull request #${String(pull.number)} during the night.` });
       expect(world.durable.ledger.events(0, { kind: 'crashed' })).toHaveLength(0);
+      expect(create).not.toHaveBeenCalled();
+    } finally { await world.close(); }
+  });
+});
+
+it.each([
+  ['MERGED', 'missing'], ['CLOSED', 'missing'], ['MERGED', 'creation race'], ['CLOSED', 'creation race'],
+  ['MERGED', 'no final'], ['CLOSED', 'no final'],
+] as const)('reports a person leaving a retained request %s without creating a replacement: %s', async (state, phase) => {
+  await withDirectory(async root => {
+    const world = await nightWorld(root);
+    try {
+      const item = await world.addItem();
+      const context = await contextFor(item, world.tools);
+      const facts = { ...readyFacts(), change: context.change };
+      if (!facts.pull || !facts.final) throw new Error('Missing fixture pull');
+      const pull = { ...facts.pull, headRefName: branchName(context.change.commit), headRefOid: facts.final, isDraft: false };
+      if (phase === 'no final') facts.final = null;
+      const race = phase === 'creation race';
+      world.tools.github.openPullRequests = vi.fn().mockResolvedValue(race ? [pull] : []);
+      world.tools.github.pullRequest = vi.fn().mockResolvedValue({ ...pull, state });
+      const close = vi.spyOn(world.tools.github, 'closePullRequest');
+      const reopen = vi.spyOn(world.tools.github, 'reopenPullRequest');
+      const create = vi.fn();
+      world.tools.github.ensurePullRequest = vi.fn<typeof world.tools.github.ensurePullRequest>(async options => {
+        await options.beforeCreate?.();
+        create();
+        return pull;
+      });
+      const operation = finishPull(context, { outcome: state === 'MERGED' ? 'unwitnessed' : 'brings_back', sentence: 'Keep the draft.', blockedBy: [] }, facts);
+      await expect(operation).rejects.toBeInstanceOf(PullChanged);
+      await expect(operation).rejects.toThrow(`Not checked: a person ${state === 'MERGED' ? 'merged' : 'closed'} pull request #${String(pull.number)} during the night.`);
+      expect(world.tools.github.pullRequest).toHaveBeenCalledExactlyOnceWith(pull.number);
+      expect(world.tools.github.ensurePullRequest).toHaveBeenCalledTimes(race ? 1 : 0);
+      expect(close).not.toHaveBeenCalled();
+      expect(reopen).not.toHaveBeenCalled();
       expect(create).not.toHaveBeenCalled();
     } finally { await world.close(); }
   });
@@ -153,6 +194,80 @@ it('counts a failed overload operation once and never gives internal work imagin
         expect(text).toContain('The model server was overloaded 2 times');
         expect(text).not.toContain('Those changes waited');
         expect(text).not.toContain('the others waited');
+      }
+    } finally { await world.close(); }
+  });
+});
+
+it('counts the CLI and durable overload reports once, including closure while the change waits', async () => {
+  await withDirectory(async root => {
+    const message = 'The model server is overloaded';
+    const world = await nightWorld(root, { onStep: (_name, step) => { if (step === 'rewrite') throw new Unavailable(message); } });
+    try {
+      const item = await world.addItem();
+      const context = await contextFor(item, world.tools);
+      const result = await world.durable.runSteps({ item: item.key, epoch: 'write-1', steps: identifiedSteps(world.steps).writeSteps({ ...context, attempt: 1, feedback: undefined }, 1) });
+      expect(result.status).toBe('unavailable');
+      expect(world.durable.ledger.events(0, { item: item.key, kind: 'unavailable' }).map(event => event.level)).toEqual(['WARN', 'INFO']);
+      const waiting = await postpone(context, message);
+      const collect = () => collectFacts({ ...world.durable, evidence: world.tools.evidence, git: world.tools.hub.git, shift: item.shift });
+      const before = await collect();
+      const final = { ...waiting.facts, ended: true };
+      await closeAtEnd(context, final, decideOutcome(final), closingWindow(world.tools));
+      const after = await collect();
+      for (const kind of ['closed', 'outcome']) expect(world.durable.ledger.events(0, { item: item.key, kind })[0]?.message).toContain(message);
+      for (const facts of [before, after]) {
+        expect(facts.confessions.filter(entry => /overload/u.test(entry.text))).toHaveLength(1);
+        for (const render of [renderMarkdown, renderHtml]) {
+          const text = render(facts);
+          expect(text).toContain('The model server was overloaded once');
+          expect(text.match(/The model server was overloaded/gu)).toHaveLength(1);
+          expect(text).not.toContain('were tried again');
+        }
+      }
+    } finally { await world.close(); }
+  });
+});
+
+it.each(['INFO', 'WARN', 'ERROR'] as const)('does not deny a %s step crash when there was no restart', async level => {
+  await withDirectory(async root => {
+    const world = await nightWorld(root);
+    try {
+      const item = await world.addItem();
+      const collect = () => collectFacts({ ...world.durable, evidence: world.tools.evidence, git: world.tools.hub.git, shift: item.shift });
+      const before = await collect();
+      expect(confessions(before, summarize(before)).empty.map(value => plainText(value)).join(' ')).toContain('crashes');
+      world.durable.ledger.appendEvent({ shift: item.shift, item: item.key, kind: 'crashed', level,
+        message: 'write-1/rewrite crashed', data: { epoch: 'write-1', step: 'rewrite' } });
+      const facts = await collect();
+      expect(facts.restarts).toEqual([]);
+      expect(facts.crashes).toEqual({ steps: 1, recovered: 0 });
+      expect(confessions(facts, summarize(facts)).empty.map(value => plainText(value)).join(' ')).not.toContain('crashes');
+      for (const render of [renderMarkdown, renderHtml]) expect(render(facts)).toContain('1 step crashed; no successful retry was recorded.');
+    } finally { await world.close(); }
+  });
+});
+
+it('groups steps that crashed and succeeded after retries, without claiming that no crash happened', async () => {
+  await withDirectory(async root => {
+    const world = await nightWorld(root);
+    try {
+      const item = await world.addItem();
+      const calls = new Map<string, number>();
+      await world.durable.runSteps({ item: item.key, epoch: 'write-1', steps: ['rewrite', 'tests'].map(id => ({ id, run: () => {
+        const count = (calls.get(id) ?? 0) + 1; calls.set(id, count);
+        if (count <= (id === 'rewrite' ? 2 : 1)) throw new Error('Transient step failure');
+        return null;
+      } })) });
+      const facts = await collectFacts({ ...world.durable, evidence: world.tools.evidence, git: world.tools.hub.git, shift: item.shift });
+      expect(world.durable.ledger.events(0, { kind: 'crashed' }).map(event => event.level)).toEqual(['INFO', 'INFO', 'INFO']);
+      expect(facts.crashes).toEqual({ steps: 2, recovered: 2 });
+      expect(facts.restarts).toEqual([]);
+      expect(confessions(facts, summarize(facts)).empty.map(value => plainText(value)).join(' ')).not.toContain('crashes');
+      for (const render of [renderMarkdown, renderHtml]) {
+        const text = render(facts);
+        expect(text.match(/2 steps crashed, were run again and succeeded\./gu)).toHaveLength(1);
+        expect(text).not.toContain('Transient step failure');
       }
     } finally { await world.close(); }
   });

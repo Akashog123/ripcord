@@ -98,7 +98,7 @@ Order of the report:
    Group repeated events with a count and first and last times, or `at 16:59` when both are the same minute.
    Group all model overloads of the night together, including events without a change, without a change-name prefix:
    `The model server was overloaded 5 times at 16:59. Those changes waited and were tried again.`
-   Count one failed operation once, not its duplicate step-result, postponement and error messages.
+   Count one refused operation once: use only durable step `unavailable` events at INFO level and ranking and headline warnings, not CLI annotations, closure reasons or other repeated messages.
    Ranking and headline overloads count too but do not claim changes waited. Omit that sentence when no real change was affected;
    say `the others waited` only when other affected changes exist. Keep the retry claim conditional on recorded later starts. At most 12 entries, then a count pointing to the log.
    Say which kinds of trouble were checked and absent, not which empty group headings exist.
@@ -109,7 +109,9 @@ Order of the report:
    `between two steps` when none was interrupted. List at most three interrupted steps, then `and N more`.
    Give each restart its own phrase, at most five; list further restarts in technical details with the same words,
    timing and kept-step counts.
-   A recorded step crash counts as a crash even without a program restart. Claim an overloaded change was tried again
+   Check the complete event history before claiming no crashes: there must be no `crashed` event of any level and no restart.
+   Group crashed steps in one line under What we got wrong, counting distinct item, epoch and step combinations; say which were run again and succeeded only with a later matching `finished` or `adopted` event.
+   Claim an overloaded change was tried again
    only with a later recorded start for that change; otherwise say it was not tried again before the end.
    Scope exclusions come from the newest finished survey, not the sum of repeated full-window surveys.
    Failed attempts belong under What we got wrong only when the change ended ready. Wrong inspector objections

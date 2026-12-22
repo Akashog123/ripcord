@@ -48,7 +48,15 @@ function mistakes(f: ReportFacts): Text[] {
     const unique = parts.filter((part, index) => parts.findIndex(other => plainText(other) === plainText(part)) === index);
     return unique.length === 0 ? [] : [line`${reference(card)}: ${joinText(unique, ' ')}`];
   });
-  return [...lines, ...eventLines(overloads, f), ...eventLines(f.confessions.filter((entry) => !used.has(entry)), f)];
+  return [...lines, ...crashNotes(f), ...eventLines(overloads, f), ...eventLines(f.confessions.filter((entry) => !used.has(entry)), f)];
+}
+function crashNotes(f: ReportFacts): Text[] {
+  const crashes = f.crashes;
+  if (!crashes?.steps) return [];
+  const steps = plural(crashes.steps, 'step');
+  if (crashes.recovered === crashes.steps) return [line`${steps} crashed, ${crashes.steps === 1 ? 'was' : 'were'} run again and succeeded.`];
+  if (crashes.recovered > 0) return [line`${steps} crashed; ${crashes.recovered} ${crashes.recovered === 1 ? 'was' : 'were'} run again and succeeded.`];
+  return [line`${steps} crashed; no successful retry was recorded.`];
 }
 function eventLines(events: ReportFacts['confessions'], f: ReportFacts): Text[] {
   const groups = new Map<string, typeof events>();
@@ -65,7 +73,7 @@ function eventLines(events: ReportFacts['confessions'], f: ReportFacts): Text[] 
     const span = reportTime(first.at, f.utcOffsetMinutes) === reportTime(last.at, f.utcOffsetMinutes)
       ? line`at ${clock(first.at, f.utcOffsetMinutes)}`
       : line`between ${clock(first.at, f.utcOffsetMinutes)} and ${clock(last.at, f.utcOffsetMinutes)}`;
-    const times = line`${plural(entries.length, 'time')} ${span}`;
+    const times = line`${entries.length === 1 ? 'once' : plural(entries.length, 'time')} ${span}`;
     return key === 'model-overload' ? line`The model server was overloaded ${times}. ${overloadRetries(entries, f)}`
       : line`${sentence(narrative(humanReason(first.text), knownChanges(f)))} Repeated ${times}.`;
   });
@@ -196,7 +204,7 @@ export function confessions(f: ReportFacts, s: Summary): Confessions {
   const groups = confessionDetails(f, s);
   const absent: string[] = [];
   if (f.cards.length > 0 && f.cards.every((card) => card.inspector !== null && card.inspector.verdict === 'no_objection' && card.inspector.withdrawn === null)) absent.push('wrong objections');
-  if (f.restarts.length === 0 && !f.confessions.some(entry => entry.kind === 'crashed')) absent.push('crashes');
+  if (f.restarts.length === 0 && !f.crashes?.steps && !f.confessions.some(entry => entry.kind === 'crashed')) absent.push('crashes');
   if (f.outages.length === 0) absent.push('outages');
   if (f.baseline?.excluded.length === 0) absent.push('excluded files');
   let remaining = 12;

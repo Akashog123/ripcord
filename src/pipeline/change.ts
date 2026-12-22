@@ -154,8 +154,7 @@ export async function fallbackClosure(context: ItemContext, facts: ItemFacts, de
 }
 export function recordClosure(context: ItemContext, facts: ItemFacts, decision: OutcomeDecision): ChangeResult {
   const { tools, item } = context;
-  tools.durable.ledger.closeItem(item.key, decision.outcome, decision.sentence);
-  tools.durable.ledger.appendEvent({ shift: item.shift, item: item.key, level: 'INFO', kind: 'outcome',
+  tools.durable.ledger.closeItem(item.key, decision.outcome, decision.sentence, { level: 'INFO',
     data: { word: outcomeWord(decision.outcome) },
     message: outcomeLine(context.change, decision, context.shift.mode === 'drill')
       + (decision.outcome === 'ready' && facts.pull ? ' ' + facts.pull.url : '') });
@@ -191,6 +190,19 @@ async function closingPull(context: ItemContext, decision: OutcomeDecision, fact
     throw error;
   }
 }
+async function checkClosedPull(tools: Tools, number: number): Promise<void> {
+  const pull = await tools.github.pullRequest?.(number);
+  if (pull?.state === 'MERGED') throw new PullChanged(`Not checked: a person merged pull request #${String(number)} during the night.`);
+  if (pull?.state === 'CLOSED') throw new PullChanged(`Not checked: a person closed pull request #${String(number)} during the night.`);
+}
+async function closingRequest(context: ItemContext, keepDraft: boolean, facts?: ItemFacts) {
+  const { tools, change } = context;
+  const pulls = await tools.github.openPullRequests();
+  const stored = facts?.pull;
+  if (keepDraft && stored && !pulls.some(pull => pull.number === stored.number)) await checkClosedPull(tools, stored.number);
+  return pulls.find(pull => pull.headRefName === branchName(change.commit)
+    && pull.baseRefName === tools.target.baseBranch && !pull.isCrossRepository);
+}
 export async function finishPull(context: ItemContext, decision: OutcomeDecision, facts?: ItemFacts): Promise<void> {
   if (decision.outcome === 'ready') return confirmReadyPull(context, facts ?? await factsFor(context, 'unknown'));
   const { tools, change } = context;
@@ -201,14 +213,17 @@ export async function finishPull(context: ItemContext, decision: OutcomeDecision
     const commit = await tools.hub.kept(keptName(context.shift.id, change.commit, 'final', attempt));
     if (commit) finals.push(commit);
   }
-  if (!finals.length) return;
-  const pull = (await tools.github.openPullRequests()).find(pull => pull.headRefName === branchName(change.commit)
-    && pull.baseRefName === tools.target.baseBranch && !pull.isCrossRepository);
+  const keepDraft = ['unwitnessed', 'brings_back'].includes(decision.outcome);
+  if (!finals.length && (!keepDraft || !facts?.pull)) return;
+  const pull = await closingRequest(context, keepDraft, facts);
   if (!pull || !finals.includes(pull.headRefOid)) return;
-  if (['unwitnessed', 'brings_back'].includes(decision.outcome)) {
+  if (keepDraft) {
     if (!pull.isDraft) await tools.github.ensurePullRequest({ branch: pull.headRefName, base: pull.baseRefName,
       head: pull.headRefOid, draft: true, title: pullRequestTitle(change), body: `${decision.sentence}\n\n${pull.body ?? ''}`,
-      beforeCreate: () => { throw new PullChanged(`Not checked: a person closed pull request #${String(pull.number)} during the night.`); } });
+      beforeCreate: async () => {
+        await checkClosedPull(tools, pull.number);
+        throw new PullChanged(`Not checked: a person closed pull request #${String(pull.number)} during the night.`);
+      } });
     return;
   }
   await tools.github.closePullRequest(pull.number, `Ripcord closed this: ${decision.sentence}`);

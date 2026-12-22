@@ -224,6 +224,57 @@ describe('derived log and lessons', () => {
 });
 
 describe('ledger event listeners', () => {
+  it('rolls back a closure when its outcome insert fails and closes exactly once after reopening', async () => {
+    const file = join(await folder(), 'closure.db');
+    const outcome = { level: 'INFO' as const, message: 'Checked.', data: { word: 'READY' } };
+    const ledger = new Ledger(file, { outcomes: ['ready', 'not_checked'] });
+    const notified: DurableEvent[] = [];
+    ledger.onEvent(event => { notified.push(event); });
+    try {
+      ledger.startShift({ id: 's', mode: 'live', baseCommit: 'base', plannedEnd: '2030-01-01' });
+      ledger.addItem({ shift: 's', name: 'change', title: 'Change', payload: null });
+      ledger.database.exec("CREATE TRIGGER refuse_outcome BEFORE INSERT ON event WHEN NEW.kind='outcome' BEGIN SELECT RAISE(ABORT,'outcome refused'); END");
+      expect(() => { ledger.closeItem('s/change', 'ready', 'Checked.', outcome); }).toThrow('outcome refused');
+      expect(ledger.requireItem('s/change').closed).toBeNull();
+      expect(ledger.events()).toEqual([]);
+      expect(notified).toEqual([]);
+    } finally { ledger.close(); }
+    const reopened = new Ledger(file, { outcomes: ['ready', 'not_checked'] });
+    try {
+      expect(reopened.requireItem('s/change').closed).toBeNull();
+      reopened.database.exec('DROP TRIGGER refuse_outcome');
+      reopened.closeItem('s/change', 'ready', 'Checked.', outcome);
+      reopened.closeItem('s/change', 'ready', 'Repeated.', outcome);
+      reopened.closeItem('s/change', 'not_checked', 'Different.', outcome);
+      expect(reopened.requireItem('s/change')).toMatchObject({ outcome: 'ready', reason: 'Checked.' });
+      expect(reopened.requireItem('s/change').closed).not.toBeNull();
+      expect(reopened.events(0, { kind: 'closed' })).toHaveLength(1);
+      expect(reopened.events(0, { kind: 'outcome' })).toMatchObject([{ message: 'Checked.', data: { word: 'READY' } }]);
+    } finally { reopened.close(); }
+  });
+  it('commits both closure events before notifying listeners, closed first and outcome second', async () => {
+    const file = join(await folder(), 'closure-events.db');
+    const snapshots: { kind: string; stored: unknown[]; outcome: unknown }[] = [];
+    const ledger = new Ledger(file, { outcomes: ['ready'], redact: createRedactor(['secret-value']) });
+    try {
+      ledger.startShift({ id: 's', mode: 'live', baseCommit: 'base', plannedEnd: '2030-01-01' });
+      ledger.addItem({ shift: 's', name: 'change', title: 'Change', payload: null });
+      ledger.onEvent(event => {
+        ledger.assertOutsideTransaction();
+        const reader = new DatabaseSync(file);
+        try {
+          snapshots.push({ kind: event.kind, stored: reader.prepare('SELECT kind FROM event ORDER BY sequence').all().map(row => row.kind),
+            outcome: reader.prepare('SELECT outcome FROM work_item WHERE key=?').get('s/change')?.outcome });
+        } finally { reader.close(); }
+      });
+      ledger.closeItem('s/change', 'ready', 'secret-value', { level: 'INFO', message: 'secret-value', data: { text: 'secret-value' } });
+      expect(snapshots).toEqual([
+        { kind: 'closed', stored: ['closed', 'outcome'], outcome: 'ready' },
+        { kind: 'outcome', stored: ['closed', 'outcome'], outcome: 'ready' },
+      ]);
+      expect(ledger.events(0, { kind: 'outcome' })).toMatchObject([{ shift: 's', item: 's/change', message: '[redacted]', data: { text: '[redacted]' } }]);
+    } finally { ledger.close(); }
+  });
   it('notifies after event and closure commits, with redacted values', async () => {
     const file = join(await folder(), 'events.db');
     const snapshots: { event: DurableEvent; stored: unknown; closed: unknown }[] = [];

@@ -136,6 +136,7 @@ six hours when configured for that duration.
   end, unfinished items become `not_checked`. A change with no step or attempt of its own, apart from `probe/revert` and closing steps, says `Not checked: the night ended before its turn.` A started change says
   `Not checked: the night ended before all checks finished.` A started `probe/witness` counts, whether or not it finished.
   The same distinction applies after an expired restart.
+  Store each change's closure and outcome event in one ledger transaction. Notify listeners after commit, `closed` first and `outcome` second; closing an already closed item adds no outcome event.
   Keep one stored outcome event per change. The log and live view group the untouched changes in one line:
   `SKIPPED  110 changes: the night ended before their turn. The report lists them.` Started changes keep their own lines.
   Store that line as one `untouched-summary` event after the closing loop, counting all untouched outcomes in the shift, including those closed before a kill.

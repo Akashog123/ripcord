@@ -18,6 +18,15 @@ function rowKey(event: DurableEvent): string {
   const data = object(event.data);
   return JSON.stringify([event.item ?? null, data.epoch ?? null, data.step ?? null]);
 }
+export function crashFacts(events: DurableEvent[]): NonNullable<ReportFacts['crashes']> {
+  const crashed = new Map<string, boolean>();
+  for (const event of events) {
+    const key = rowKey(event);
+    if (event.kind === 'crashed') crashed.set(key, false);
+    if (['finished', 'adopted'].includes(event.kind) && crashed.has(key)) crashed.set(key, true);
+  }
+  return { steps: crashed.size, recovered: [...crashed.values()].filter(Boolean).length };
+}
 export function outageFacts(events: DurableEvent[], ended: string | null = null): ReportFacts['outages'] {
   const rows = events.filter(event => ended === null || Number.isNaN(Date.parse(event.time)) || Date.parse(event.time) <= Date.parse(ended));
   const pending = new Map<string, { service: string; at: string }>();

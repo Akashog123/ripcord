@@ -6,7 +6,7 @@ import { emptyFacts, payload } from '../pipeline/state.js';
 import type { Card, ReportFacts } from './types.js';
 import { collectedCard } from './collect-card.js';
 import { gateErrorCount, itemEvidence, object, storedValue, type Journal } from './collect-journal.js';
-import { changeSpans, lessonFacts, outageFacts, restartFacts, workingMinutes } from './collect-history.js';
+import { changeSpans, crashFacts, lessonFacts, outageFacts, restartFacts, workingMinutes } from './collect-history.js';
 import { templateHeadline } from '../crew/headline.js';
 import { summarize } from './summarize.js';
 import { collectedProgram, collectedVersions } from './collect-versions.js';
@@ -38,7 +38,10 @@ function recordedMinutes(events: DurableEvent[], kind: string, field: string, di
 function excludedCounts(items: WorkItem[]): Record<string, number> {
   const left: Record<string, number> = {};
   const newest = items.filter(item => /^survey(?:-|$)/u.test(item.name) && item.closed !== null)
-    .sort((a, b) => a.added.localeCompare(b.added) || a.name.localeCompare(b.name, undefined, { numeric: true })).at(-1);
+    .sort((a, b) => a.added.localeCompare(b.added) || a.name.localeCompare(b.name, undefined, { numeric: true })).findLast(item => {
+      const counts = object(item.payload).excluded;
+      return counts !== null && typeof counts === 'object' && !Array.isArray(counts);
+    });
   if (newest) {
     const item = newest;
     for (const [reason, count] of Object.entries(object(object(item.payload).excluded))) {
@@ -87,6 +90,13 @@ async function baselineEvidence(evidence: Pick<Evidence, 'read'>, path: unknown)
   catch { return null; }
 }
 
+function confessionEvent(event: DurableEvent): boolean {
+  if (event.kind === 'crashed') return false;
+  if (!/model.*overload/iu.test(event.message)) return event.level !== 'INFO';
+  if (event.kind !== 'unavailable') return event.level === 'WARN' && ['survey-warning', 'headline-fallback'].includes(event.kind);
+  const data = object(event.data);
+  return event.level === 'INFO' && typeof data.epoch === 'string' && typeof data.step === 'string';
+}
 export async function collectFacts(options: CollectOptions): Promise<ReportFacts> {
   const { ledger, journal, evidence, git } = options;
   const shift = typeof options.shift === 'string' ? ledger.requireShift(options.shift) : options.shift;
@@ -130,9 +140,8 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
     headline: 'The stored night', sentence: 'Only recorded checks appear below.', collectedHeadline: true, cards, pendingCards,
     changes: changes.map(item => ({ ...payload(item).change, name: item.name })),
     lessons: lessonFacts(options.lessonsFile, shift.id, [...cards, ...pendingCards], repo),
-    confessions: events.filter(event => /model.*overload/iu.test(event.message)
-      ? !['step-result', 'postponed', 'item-error', 'repeated-error'].includes(event.kind)
-      : event.level !== 'INFO')
+    crashes: crashFacts(events),
+    confessions: events.filter(confessionEvent)
       .map(event => ({ at: event.time, text: event.message, kind: event.kind, item: event.item ?? null })),
     outages: outageFacts(events, shift.ended),
   };

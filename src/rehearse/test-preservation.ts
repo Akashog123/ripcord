@@ -2,9 +2,9 @@ import { meaningful, origin, type BlameLine } from './git-data.js';
 import { declarationKey, declaredTests, testSpans } from './test-blocks.js';
 import { fileRows, rowMatches, type FileRow } from './test-rows.js';
 
-export interface PreservationOrigins { parent: BlameLine[]; changed: BlameLine[]; today: BlameLine[]; own: ReadonlySet<string> }
-interface Row extends FileRow { parentText: string | undefined; parent: number | undefined; optional: boolean }
-interface MatchData { today: Row[]; candidate: FileRow[]; removed: Map<string, FileRow[]>; limits: [number, number][] }
+export interface PreservationOrigins { parent: BlameLine[]; changed: BlameLine[]; today: BlameLine[]; own: ReadonlySet<string>; remaining?: BlameLine[] }
+interface Row extends FileRow { parentText: string | undefined; parent: number | undefined; optional: boolean; shift: number }
+interface MatchData { today: Row[]; candidate: FileRow[]; removed: Map<string, FileRow[]>; limits: [number, number][]; shifts: number[] }
 type Failure = { candidate: FileRow } | { missing: Row };
 
 function limits(rows: { parent: number | undefined }[]): [number, number][] {
@@ -23,16 +23,47 @@ function limits(rows: { parent: number | undefined }[]): [number, number][] {
   return result;
 }
 
+function depthShifts(rows: Row[]): number[] {
+  const shifts: number[] = [];
+  let nearest = 0;
+  for (let index = rows.length; index >= 0; index--) {
+    const row = rows[index];
+    if (row?.parent !== undefined) nearest = row.shift;
+    shifts[index] = nearest;
+  }
+  nearest = 0;
+  for (let index = 0; index <= rows.length; index++) {
+    shifts[index] = Math.max(shifts[index] ?? 0, nearest);
+    const row = rows[index];
+    if (row?.parent !== undefined) nearest = row.shift;
+  }
+  return shifts;
+}
+
+function introductionOrigins(data: PreservationOrigins, changed: ReadonlySet<string>): Set<string> {
+  const origins = new Set(data.parent.filter(row => meaningful(row.text)).map(origin));
+  const rows = new Map(data.parent.map(row => [row.line, row]));
+  const removed = testSpans(data.parent.map(row => row.text).join('\n')).filter(test => !changed.has(declarationKey(test)));
+  for (const test of removed) {
+    for (let line = test.line; line <= test.endLine; line++) {
+      const row = rows.get(line);
+      if (row) origins.add(origin(row));
+    }
+  }
+  return origins;
+}
+
 export function omittedTestRows(candidate: string, data: PreservationOrigins): Set<number> {
   const parent = new Set(declaredTests(data.parent.map(row => row.text).join('\n')).map(declarationKey));
   const next = new Set(declaredTests(candidate).map(declarationKey));
-  const origins = new Set(data.parent.map(origin));
+  const tests = testSpans(data.changed.map(row => row.text).join('\n'));
+  const origins = introductionOrigins(data, new Set(tests.map(declarationKey)));
   const changed = new Map(data.changed.map(row => [row.line, row]));
-  const introduced = new Set(testSpans(data.changed.map(row => row.text).join('\n')).filter(test => {
+  const introduced = new Set(tests.filter(test => {
     if (parent.has(declarationKey(test))) return false;
     for (let line = test.line; line <= test.endLine; line++) {
       const row = changed.get(line);
-      if (row && meaningful(row.text) && origins.has(origin(row))) return false;
+      if (row && origins.has(origin(row))) return false;
     }
     return true;
   }).map(declarationKey));
@@ -41,14 +72,14 @@ export function omittedTestRows(candidate: string, data: PreservationOrigins): S
     .flatMap(test => Array.from({ length: test.endLine - test.line + 1 }, (_, index) => test.line + index)));
 }
 
-export function restoredLaterRows(data: PreservationOrigins, removed: BlameLine[], omitted: ReadonlySet<number>): Map<number, number> {
+export function restoredLaterRows(data: PreservationOrigins, removed: BlameLine[], omitted: ReadonlySet<number>, onlyOwn = false): Map<number, number> {
   const parent = new Map(data.parent.map(row => [origin(row), row.line]));
   const original = new Set([...parent.keys(), ...data.changed.map(origin)]);
   const today = data.today.filter(row => row.text.trim() && !omitted.has(row.line));
   const bounds = limits(today.map(row => ({ parent: parent.get(origin(row)) })));
   const restored = new Map<number, number>();
   for (const [index, row] of today.entries()) {
-    if (original.has(origin(row))) continue;
+    if (onlyOwn ? !data.own.has(origin(row)) : original.has(origin(row))) continue;
     const [lower, upper] = bounds[index] ?? [0, Infinity];
     const previous = removed.find(old => old.line > lower && old.line < upper && !restored.has(old.line)
       && old.text.trim().replace(/,$/u, '').trimEnd() === row.text.trim().replace(/,$/u, '').trimEnd());
@@ -68,6 +99,7 @@ function prepare(parent: string, candidate: string, data: PreservationOrigins): 
     const old = previous && parentRows[previous.line - 1];
     return { ...shape, text: row.text.trim(), line: row.line, depth: Math.max(shape?.depth ?? 0, old?.depth ?? 0),
       code: shape?.code ?? false, closing: false, parentText: old?.text,
+      shift: Math.max(0, (shape?.depth ?? 0) - (old?.depth ?? 0)),
       parent: omitted.has(row.line) ? undefined : previous?.line, optional: omitted.has(row.line) || data.own.has(origin(row)) };
   });
   const retained = new Set(data.changed.map(origin));
@@ -80,7 +112,7 @@ function prepare(parent: string, candidate: string, data: PreservationOrigins): 
     entries.push(entry);
     removed.set(key, entries);
   }
-  return { today, candidate: fileRows(candidate).filter(row => row.text), removed, limits: limits(today) };
+  return { today, candidate: fileRows(candidate).filter(row => row.text), removed, limits: limits(today), shifts: depthShifts(today) };
 }
 
 function remember(states: Map<number, number>, today: number, removed: number): void {
@@ -98,19 +130,26 @@ function firstRestored(rows: FileRow[], lower: number): number {
   return start;
 }
 
-function restore(next: Map<number, number>, index: number, cursor: number, candidate: FileRow, data: MatchData): void {
+function withinDepth(row: FileRow, candidate: FileRow, shift = 0): boolean {
+  return candidate.depth <= row.depth + shift && (!row.code || candidate.code);
+}
+
+function restore(next: Map<number, number>, index: number, cursor: number, candidate: FileRow, data: MatchData, depth: boolean): void {
   const [lower, upper] = data.limits[index] ?? [0, Infinity];
   const choices = data.removed.get(candidate.text.replace(/,$/u, '').trimEnd()) ?? [];
   for (let at = firstRestored(choices, Math.max(lower, cursor)); at < choices.length; at++) {
     const row = choices[at];
     if (!row || row.line >= upper) break;
-    if (rowMatches(row.text, candidate)) { remember(next, index, row.line); break; }
+    if (rowMatches(row.text, candidate) && (!depth || withinDepth(row, candidate, data.shifts[index]))) {
+      remember(next, index, row.line);
+      break;
+    }
   }
 }
 
 function comparable(row: Row, candidate: FileRow, depth: boolean): boolean {
   const text = rowMatches(row.text, candidate) || (row.parentText !== undefined && rowMatches(row.parentText, candidate));
-  return text && (!depth || (candidate.depth <= row.depth && (!row.code || candidate.code)));
+  return text && (!depth || withinDepth(row, candidate));
 }
 
 function advance(candidate: FileRow, states: Map<number, number>, data: MatchData, depth: boolean): Map<number, number> {
@@ -122,7 +161,7 @@ function advance(candidate: FileRow, states: Map<number, number>, data: MatchDat
     if (row?.optional) remember(states, index + 1, cursor);
     if (row && comparable(row, candidate, depth)) remember(next, index + 1, cursor);
     // A smaller removed cursor dominates larger ones because every removed row is optional here.
-    restore(next, index, cursor, candidate, data);
+    restore(next, index, cursor, candidate, data, depth);
   }
   return next;
 }
