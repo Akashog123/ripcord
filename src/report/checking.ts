@@ -6,7 +6,7 @@ import { htmlText, markdownText } from './presentation.js';
 import { reportTime, reportTimestamp } from './time.js';
 
 export function checkingSteps(f: ReportFacts): Text[] {
-  const ready = f.cards.find((card) => card.outcome === 'ready');
+  const ready = f.cards.find((card) => card.outcome === 'ready' && card.final && card.pull);
   const name = ready === undefined ? '<change>' : commandTarget(ready, f);
   const diff = ready?.final == null ? line`No final rollback commit was recorded, so no diff command can be given.`
     : line`git diff ${commit(ready.base)} ${commit(ready.final)}`;

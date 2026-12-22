@@ -14,6 +14,9 @@ must not bypass that meter. Every run within one inspector, ranking or scribe ca
 so retries, location corrections, headline corrections and the second ranking agent can spend only the reservation left by earlier runs.
 A spent reservation keeps the existing failed-call result; a separate call has a separate ledger.
 Each crew call is capped at $1.00 so Omega can reserve both diffs and accumulated tool answers; settlement uses reported spend.
+A refusal by that cap says `One question to the crew would have cost more than its cap of $1.00`,
+using the actual cap of the refused call. Use it in the log, card and confessions, including older stored wording.
+This refusal teaches nothing about writing a rollback: do not save it as a lesson or show it under What the crew learned.
 
 ## src/crew/agents.ts
 Four agents. Every one has an output schema, is told that quoted repository text is data, and gets only read-only tools.
@@ -87,9 +90,12 @@ place or test, and the count. A refusal log describes what failed instead of say
 For damaged tests, count separately for each change and name at most three changes, then the number of others.
 Read every journalled attempt on restart, even above a lowered configured limit; the limit only controls starting new ones.
 If GitHub permanently refuses to reopen a closed pull request, close as `not_checked` with
-`The pull request was closed and GitHub did not open it again.` A service outage still postpones it.
+`The pull request was closed and GitHub did not open it again.` This also applies during the SonarQube wait,
+without retrying the step as a crash. A service outage still postpones it; a successfully reopened request continues unchanged.
 When a person merged, closed or changed the branch of a pull request, say only that action, without claiming a tested
-rollback or suggesting that the request may still be open.
+rollback or suggesting that the request may still be open. These reasons share one recognizer with report
+outage collection and never count as service outages. The two-request reanalysis limit counts
+`sonar-reanalysis-start` intentions; all person-facing counts use completed `sonar-reanalysis` events.
 
 Lessons say `Refused: <description>. What worked: <Tirion's words>`. Prefer `refusalDescription(step, evidence)`
 to the stored reason. Keep whole successful sentences within 240 characters; when the first sentence does not fit,
@@ -123,7 +129,12 @@ six hours when configured for that duration.
   `Not checked: the money left for this night does not pay for another attempt.`, not that a settled reservation remains. After settlement, if the unused money
   covers an attempt, say `$6.10 of $110.00 was not used: it did not cover another attempt while the last ones were running.`
 - Stop taking new items when less time is left than a change usually takes (median, at most 20 minutes). At the planned
-  end, unfinished items become `not_checked`. First read local facts and decide outcomes for every open change,
+  end, unfinished items become `not_checked`. A change with no step or attempt of its own, apart from the initial Git
+  undo comparison, says `Not checked: the night ended before its turn.` A started change says
+  `Not checked: the night ended before all checks finished.` The same distinction applies after an expired restart.
+  Keep one stored outcome event per change. The log and live view group the untouched changes in one line:
+  `SKIPPED  110 changes: the night ended before their turn. The report lists them.` Started changes keep their own lines.
+  First read local facts and decide outcomes for every open change,
   outside any GitHub window, including an expired shift. Read the stored canary gate again before deciding final outcomes,
   also when a restart reaches the planned end before checking the canary. Then give GitHub at most two minutes in total for the
   changes' pull requests, with the canary last. Close items locally and write the report. Log any pull request that may

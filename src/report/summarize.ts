@@ -18,7 +18,9 @@ function comparisonCounts(cards: Card[]) {
   const controls = cards.filter((card) => card.control);
   const compared = controls.filter((card) => card.trace?.sameAsGit != null);
   const abandoned = controls.filter((card) => card.trace?.sameAsGit == null && card.outcome === 'gave_up' && card.attempts.length > 0);
-  return { controls: compared.length + abandoned.length, compared: compared.length,
+  const unknown = controls.filter(card => !compared.includes(card) && !abandoned.includes(card));
+  return { controlUnfinished: unknown.filter(card => card.final === null).length,
+    controls: compared.length + abandoned.length, compared: compared.length,
     matches: compared.filter((card) => card.trace?.sameAsGit === true).length,
     controlUnknown: controls.length - compared.length - abandoned.length };
 }

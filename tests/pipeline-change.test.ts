@@ -70,6 +70,22 @@ it('retries a verdict, keeps its evidence and saves a lesson after success', asy
   } finally { await world.close(); }
 });
 
+it.each(['The crew call exceeded its reservation', 'One question to the crew would have cost more than its cap of $1.00'])('does not store a cap refusal as a rollback lesson: %s', async reason => {
+  const world = await nightWorld(await temporary());
+  try {
+    const item = await world.addItem();
+    const remember = vi.spyOn(world.tools.lessons, 'remember');
+    const original = world.steps.proveSteps;
+    world.steps.proveSteps = (context, attempt, written) => attempt === 1
+      ? [{ id: 'inspect', run: () => { throw new Verdict(reason); } }]
+      : original(context, attempt, written);
+    const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(result.decision?.outcome).toBe('ready');
+    expect(result.facts.attempts.map(attempt => attempt.result)).toEqual(['failed', 'passed']);
+    expect(remember).not.toHaveBeenCalled();
+  } finally { await world.close(); }
+});
+
 it.each([
   ['Restored direct logging while preserving later timeout and HTTP/2 fixes. The logger tests failed before the fix. Unfinished tail',
     'Restored direct logging while preserving later timeout and HTTP/2 fixes. The logger tests failed before the fix.'],

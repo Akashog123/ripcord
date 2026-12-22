@@ -104,7 +104,7 @@ describe('report facts regressions', () => {
       ...[2, 3, 4, 5].map((index) => makeCard(index, 'not_checked', { control: true }))];
     const facts = { ...fullNight(), cards };
     expect(summarize(facts)).toMatchObject({ controls: 1, matches: 1, controlUnknown: 4 });
-    expect(renderMarkdown(facts)).toContain('in 1 of 1 case where Git could do it alone. 4 more were not compared.');
+    expect(renderMarkdown(facts)).toContain('in 1 of 1 case where Git could do it alone. 4 more had no turn or no finished rollback, so there was nothing to compare.');
     expect(renderHtml(facts)).toContain('<strong>1 of 1</strong>');
   });
   it('only replaces known standalone hexadecimal names', () => {
@@ -134,7 +134,7 @@ describe('report facts regressions', () => {
     const untouched = makeCard(3, 'not_checked', { control: true });
     const facts = { ...fullNight(), cards: [compared, gaveUp, untouched] };
     expect(summarize(facts)).toMatchObject({ matches: 1, controls: 2, compared: 1, controlUnknown: 1 });
-    expect(renderMarkdown(facts)).toContain('in 1 of 2 cases where Git could do it alone. 1 more was not compared.');
+    expect(renderMarkdown(facts)).toContain('in 1 of 2 cases where Git could do it alone. 1 more had no turn or no finished rollback, so there was nothing to compare.');
     expect(renderHtml(facts)).toContain('<strong>1 of 2</strong>');
   });
   it('limits empty-side claims to the displayed comparison preview', () => {

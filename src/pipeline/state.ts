@@ -2,7 +2,7 @@ import { parseJson, redactJson, type Json } from '../durable/json.js';
 import { BudgetExceeded, type AttemptsResult, type Results, type WorkItem } from '../durable/index.js';
 import { keptName } from './names.js';
 import { account } from './accounting.js';
-import { reanalysisCount } from './sonar-analysis.js';
+import { completedReanalysisCount } from './sonar-analysis.js';
 import type { AttemptFacts, Baseline, Change, ItemFacts, PipelineContext, Tools } from './tools.js';
 
 export function json(value: unknown): Json;
@@ -52,8 +52,9 @@ export async function factsFor(context: Pick<PipelineContext, 'tools' | 'item' |
   const { tools, item, shift, change } = context;
   const facts = emptyFacts(change, canary);
   facts.base = payload(item).base;
-  facts.sonarReanalyses = reanalysisCount(tools, item.key);
+  facts.sonarReanalyses = completedReanalysisCount(tools, item.key);
   const records = await tools.durable.journal.list({ taskId: item.key });
+  facts.started = records.some(row => row.epochId !== 'probe' && !row.epochId.startsWith('close'));
   applyResults(facts, Object.fromEntries(records.filter(row => row.epochId === 'probe' && row.status === 'succeeded')
     .map(row => [row.stepId, row.result ?? null])), true);
   for (const attempt of recordedAttempts(records)) {

@@ -83,9 +83,9 @@ describe('morning report', () => {
       expect(text).toContain('8 min down across 2 restarts');
       expect(text).toContain('This night is still open.');
       expect(text).not.toContain('Ended unknown');
-      expect(text).toContain('(change not known)');
-      expect(text).toContain('step not known');
-      expect(text).toContain('step rewrite');
+      expect(text).toContain('between two steps');
+      expect(text).toContain('in the middle of #7381 (writing the rollback)');
+      expect(text).not.toContain('step not known');
       expect(text).not.toContain('while working on c-aaaaaaaaa1');
     }
     expect(summarize(facts).restarts).toBe(2);
@@ -93,7 +93,7 @@ describe('morning report', () => {
 
   it('preserves unknown downtime and names recorded crew trace files in both formats', () => {
     const facts = killedNight();
-    facts.restarts = [{ at: facts.started, downMinutes: null, item: null, step: null }];
+    facts.restarts = [{ at: facts.started, downMinutes: null, interrupted: [], kept: 0 }];
     facts.outages = [{ service: 'SonarQube', minutes: null }];
     facts.traces = [{ id: 'crew-id', file: '.ripcord/traces/night-start.json' }];
     expect(summarize(facts)).toMatchObject({ downtimeMinutes: null, outageMinutes: null });

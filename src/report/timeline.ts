@@ -25,11 +25,15 @@ export function cardAnchor(card: Card): string { return encodeURIComponent(card.
 function lastAlive(event: ReportFacts['restarts'][number]): string {
   return event.downMinutes === null ? event.at : new Date(Date.parse(event.at) - event.downMinutes * 60_000).toISOString();
 }
-function restartText(f: ReportFacts, event: ReportFacts['restarts'][number]): string {
+function restartTiming(f: ReportFacts, event: ReportFacts['restarts'][number]): string {
   const before = event.downMinutes === null ? 'last sign of life not recorded' : 'last sign of life ' + clock(lastAlive(event), f.utcOffsetMinutes);
   const stopped = event.stoppedByHand ? 'stopped by hand, ' : '';
   return stopped + before + ', back at ' + clock(event.at, f.utcOffsetMinutes)
     + ' (' + (event.downMinutes === null ? 'after an unknown time' : duration(event.downMinutes) + ' later') + ')';
+}
+export function restartText(f: ReportFacts, event: ReportFacts['restarts'][number]): string {
+  return restartTiming(f, event) + ', ' + plural(event.kept, 'finished step') + ' kept, '
+    + String(event.interrupted.length) + ' started again';
 }
 function outageTime(f: ReportFacts, at: string): string {
   return reportTime(at, f.utcOffsetMinutes).slice(0, 10) === reportTime(f.started, f.utcOffsetMinutes).slice(0, 10)
@@ -83,7 +87,7 @@ function svgRestarts(f: ReportFacts, x: (time: number) => string, height: number
     if (!Number.isFinite(time)) return '';
     const at = x(time);
     const label = restartText(f, event);
-    return `<g class="restart"><title>${html(label)}</title><line x1="${at}" x2="${at}" y1="28" y2="${String(height - 46)}"></line><text x="${at}" y="${String(height - 28 + index % 2 * 16)}">${html(label)}</text></g>`;
+    return `<g class="restart"><title>${html(label)}</title><line x1="${at}" x2="${at}" y1="28" y2="${String(height - 46)}"></line><text x="${at}" y="${String(height - 28 + index % 2 * 16)}">${html(restartTiming(f, event))}</text></g>`;
   }).join('');
 }
 export function htmlTimeline(f: ReportFacts): string {

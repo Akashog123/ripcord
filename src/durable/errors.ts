@@ -1,4 +1,5 @@
 import { parseJson, type Json } from './json.js';
+import { crewCapReason } from './crew-cap.js';
 
 function serializeEvidence(evidence: unknown): string {
   try {
@@ -26,8 +27,8 @@ export class BudgetExceeded extends Error {
 }
 
 export class CrewCallBudgetRefused extends Error {
-  constructor() {
-    super('the request to the crew costs more than the money set aside for one call');
+  constructor(capUsd?: number) {
+    super(crewCapReason(capUsd));
     this.name = 'CrewCallBudgetRefused';
   }
 }

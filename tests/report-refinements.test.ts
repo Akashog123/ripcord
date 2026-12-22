@@ -125,7 +125,7 @@ describe('report refinements for short and long nights', () => {
     expect(document).not.toContain('Light band: outage.');
     expect(document).toContain('no restarts');
     expect(document).not.toContain('0 restarts');
-    const restarted = renderHtml({ ...facts, restarts: [{ at: instant(10), downMinutes: 1, item: null, step: null }] });
+    const restarted = renderHtml({ ...facts, restarts: [{ at: instant(10), downMinutes: 1, interrupted: [], kept: 0 }] });
     expect(restarted).toContain('height="112"');
     expect(restarted).toContain('Vertical line: restart.');
   });

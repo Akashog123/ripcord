@@ -5,22 +5,14 @@ import type { DurableEvent, WorkItem } from '../durable/ledger.js';
 import type { Card, ReportFacts } from './types.js';
 import { object } from './collect-journal.js';
 import { serviceOf } from '../durable/service.js';
+import { isPullChangedReason } from '../pipeline/sonar-analysis.js';
 
 function minutes(start: string | undefined, end: string): number | null {
   const elapsed = Date.parse(end) - Date.parse(start ?? '');
   return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed / 60_000 : null;
 }
 export function restartFacts(events: DurableEvent[]): ReportFacts['restarts'] {
-  return events.flatMap((event, index) => {
-    if (event.kind !== 'resumed') return [];
-    const data = object(event.data);
-    const items = Array.isArray(data.items) ? data.items : [];
-    const active = items.length === 1 ? object(items[0]) : {};
-    return [{ at: event.time, downMinutes: minutes(events[index - 1]?.time, event.time),
-      ...(events[index - 1]?.kind === 'stopped-by-hand' ? { stoppedByHand: true } : {}),
-      item: typeof active.item === 'string' ? active.item : event.item ?? null,
-      step: typeof active.step === 'string' ? active.step : null }];
-  });
+  return workHistory(events).restarts;
 }
 function rowKey(event: DurableEvent): string {
   const data = object(event.data);
@@ -49,6 +41,7 @@ export function outageFacts(events: DurableEvent[], ended: string | null = null)
 function eventService(event: DurableEvent): string | null {
   const data = object(event.data);
   const reason = typeof data.reason === 'string' && data.reason ? data.reason : event.message;
+  if (isPullChangedReason(reason)) return null;
   return serviceOf(typeof data.step === 'string' ? data.step : '', reason);
 }
 function closedOutage(down: { service: string; at: string }, end: string): ReportFacts['outages'][number] {
@@ -90,22 +83,39 @@ function unionMinutes(spans: { start: number; end: number }[]): number {
 function addWorkSpan(spans: { start: number; end: number }[], start: string, end: string): void {
   if (minutes(start, end) !== null) spans.push({ start: Date.parse(start), end: Date.parse(end) });
 }
-function interruptWork(pending: Map<string, string>, spans: { start: number; end: number }[], end: string | undefined): void {
-  if (end) for (const start of pending.values()) addWorkSpan(spans, start, end);
-  pending.clear();
+function recordRestart(event: DurableEvent, previous: DurableEvent | undefined, pending: Map<string, DurableEvent>, kept: number): ReportFacts['restarts'][number] {
+  return { at: event.time, downMinutes: minutes(previous?.time, event.time), kept,
+    ...(previous?.kind === 'stopped-by-hand' ? { stoppedByHand: true } : {}),
+    interrupted: [...pending.values()].map(start => ({ item: start.item ?? null,
+      step: typeof object(start.data).step === 'string' ? String(object(start.data).step) : null })) };
+}
+function workHistory(events: DurableEvent[]) {
+  const pending = new Map<string, DurableEvent>();
+  const finished = new Set<string>();
+  const spans: { start: number; end: number }[] = [];
+  const restarts: ReportFacts['restarts'] = [];
+  for (const [index, event] of events.entries()) {
+    if (event.kind === 'resumed') {
+      const previous = events[index - 1];
+      restarts.push(recordRestart(event, previous, pending, finished.size));
+      if (previous) for (const start of pending.values()) addWorkSpan(spans, start.time, previous.time);
+      pending.clear();
+    }
+    trackStep(event, pending, finished, spans);
+  }
+  return { pending, spans, restarts };
+}
+function trackStep(event: DurableEvent, pending: Map<string, DurableEvent>, finished: Set<string>, spans: { start: number; end: number }[]): void {
+  const key = rowKey(event);
+  if (event.kind === 'started') pending.set(key, event);
+  if (!['finished', 'verdict', 'unavailable', 'crashed', 'poisoned', 'adopted'].includes(event.kind)) return;
+  const start = pending.get(key);
+  if (start) addWorkSpan(spans, start.time, event.time);
+  pending.delete(key);
+  if (['finished', 'adopted'].includes(event.kind)) finished.add(key);
 }
 export function workingMinutes(events: DurableEvent[]): number | null {
-  const pending = new Map<string, string>();
-  const spans: { start: number; end: number }[] = [];
-  for (const [index, event] of events.entries()) {
-    if (event.kind === 'resumed') interruptWork(pending, spans, events[index - 1]?.time);
-    const key = rowKey(event);
-    if (event.kind === 'started') pending.set(key, event.time);
-    if (!['finished', 'verdict', 'unavailable', 'crashed', 'poisoned', 'adopted'].includes(event.kind)) continue;
-    const start = pending.get(key);
-    if (start) addWorkSpan(spans, start, event.time);
-    pending.delete(key);
-  }
+  const { pending, spans } = workHistory(events);
   if (pending.size || !spans.length) return null;
   const measured = unionMinutes(spans);
   // Equal timestamps cannot resolve how long the recorded work took.

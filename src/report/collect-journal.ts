@@ -69,10 +69,12 @@ function attempts(rows: Record[], item: WorkItem): ItemFacts['attempts'] {
       rewrite: rewrite ? storedValue(rewrite.result) : null, final: final ? storedValue(object(final.result).commit) : null };
   });
 }
-export async function itemEvidence(item: WorkItem, rows: Record[], evidence: Pick<Evidence, 'read'>): Promise<ItemFacts> {
+export async function itemEvidence(item: WorkItem, rows: Record[], evidence: Pick<Evidence, 'read'>, unreadable: () => void = () => undefined): Promise<ItemFacts> {
   const closed = rows.find(row => row.epochId === closingEpoch(item.outcome ?? 'not_checked') && row.stepId === 'facts' && row.status === 'succeeded');
   const path = object(closed?.result).path;
-  const saved = await closingFacts(item, evidence, path);
+  let saved: ItemFacts | null = null;
+  try { saved = await closingFacts(item, evidence, path, rows.length > 0); }
+  catch { unreadable(); }
   const facts = saved ?? emptyFacts(payload(item).change, 'unknown');
   facts.attempts = attempts(rows, item);
   if (saved) return facts;
@@ -83,12 +85,12 @@ export async function itemEvidence(item: WorkItem, rows: Record[], evidence: Pic
   }
   return facts;
 }
-async function closingFacts(item: WorkItem, evidence: Pick<Evidence, 'read'>, path: unknown): Promise<ItemFacts | null> {
+async function closingFacts(item: WorkItem, evidence: Pick<Evidence, 'read'>, path: unknown, hasSteps: boolean): Promise<ItemFacts | null> {
   if (typeof path === 'string') return storedValue<ItemFacts>(await evidence.read(path));
   if (item.closed === null) return null;
   try { return storedValue<ItemFacts>(await evidence.read(evidenceName(item.shift, item.name, 'facts'))); }
   catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    if (!hasSteps && object(error).code === 'ENOENT') return null;
     throw error;
   }
 }

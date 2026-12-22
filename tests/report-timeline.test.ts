@@ -58,7 +58,7 @@ describe('the recorded night timeline', () => {
     const card = makeCard(1, 'ready');
     const facts = { ...fullNight(), started: instant(0), ended: instant(60), cards: [card],
       spans: [{ name: card.name, from: instant(5), to: instant(20) }],
-      restarts: [{ at: instant(15), downMinutes: 9 / 60, item: card.name, step: 'suite' }],
+      restarts: [{ at: instant(15), downMinutes: 9 / 60, interrupted: [{ item: card.name, step: 'suite' }], kept: 157 }],
       outages: [{ service: 'SonarQube', minutes: 12, from: instant(20), to: instant(32) }] };
     const document = renderHtml(facts), md = renderMarkdown(facts);
     expect(document).toContain('role="img" aria-label="1 finished change');
@@ -69,7 +69,9 @@ describe('the recorded night timeline', () => {
     expect(document).toContain('<g class="restart">');
     expect(document).toContain('last sign of life 00:14, back at 00:15 (9 s later)');
     expect(document).toContain('<rect class="outage"');
-    expect(md).toContain('last sign of life 00:14, back at 00:15 (9 s later); SonarQube was not reachable for 12 min');
+    expect(md).toContain('last sign of life 00:14, back at 00:15 (9 s later), 157 finished steps kept, 1 started again; SonarQube was not reachable for 12 min');
+    expect(document).toContain('<title>last sign of life 00:14, back at 00:15 (9 s later), 157 finished steps kept, 1 started again</title>');
+    expect(document).toContain('>last sign of life 00:14, back at 00:15 (9 s later)</text>');
     expect(md).toContain('| 2026-12-22 00:00 | 1 | 1 |');
     const blocked = renderHtml({ ...facts, canary: { ...facts.canary, result: 'unknown' as const } });
     expect(blocked).toContain('class="bar refused"');
@@ -80,7 +82,7 @@ describe('the recorded night timeline', () => {
     const card = makeCard(1, 'ready');
     const facts = { ...fullNight(), started: instant(0), ended: instant(60), cards: [card],
       spans: [{ name: card.name, from: instant(5), to: instant(20) }],
-      restarts: [{ at: instant(15), downMinutes: null, item: null, step: null }],
+      restarts: [{ at: instant(15), downMinutes: null, interrupted: [], kept: 0 }],
       outages: [{ service: 'Models', minutes: null, from: instant(20) }] };
     for (const output of [renderHtml(facts), renderMarkdown(facts)]) {
       expect(output).toContain('back at 00:15 (after an unknown time)');

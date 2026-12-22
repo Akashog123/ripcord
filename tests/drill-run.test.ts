@@ -32,6 +32,12 @@ it('finishes a mismatched drill with exit 1 and starts a new one next time', asy
     await writeFile(join(root, 'fixture.json'), JSON.stringify(fixture));
     const result = await drill(cwd);
     expect(result.exitCode, result.stdout + result.stderr).toBe(1);
+    for (const file of ['MORNING_REPORT.md', 'morning-report.html']) {
+      const report = await readFile(join(root, file), 'utf8');
+      expect(report).toContain('in the middle of fetching the base');
+      expect(report).toContain('0 finished steps kept, 1 started again');
+      expect(report).not.toContain('change not known');
+    }
     expect(result.stdout).toContain('9 of 10 outcomes as expected');
     expect(await readFile(join(root, '.finished'), 'utf8')).toBe('DRILL complete\n');
     await drill(cwd, ['--kill-at', '1']);

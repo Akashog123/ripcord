@@ -1,4 +1,5 @@
 import { attemptReason, humanReason } from './attempt-reason.js';
+import { restartContext } from './restarts.js';
 import type { Card, ReportFacts } from './types.js';
 import type { Summary } from './summarize.js';
 import { knownChanges, namedText, narrative, reference } from './names.js';
@@ -36,9 +37,10 @@ function inspectorNote(card: Card, f: ReportFacts): Text[] {
   return [line`The inspector's objection was ignored. ${text}`];
 }
 function mistakes(f: ReportFacts): Text[] {
-  const used = new Set<ReportFacts['confessions'][number]>();
+  const overloads = f.confessions.filter(entry => /model.*overload/iu.test(entry.text));
+  const used = new Set<ReportFacts['confessions'][number]>(overloads);
   const lines = f.cards.flatMap((card) => {
-    const notes = f.confessions.filter((entry) => entry.text.includes(card.name) || entry.item?.endsWith('/' + card.name));
+    const notes = f.confessions.filter((entry) => !used.has(entry) && (entry.text.includes(card.name) || entry.item?.endsWith('/' + card.name)));
     notes.forEach((entry) => used.add(entry));
     if (card.outcome === 'tangled') return [];
     const parts = [...failedAttempts(card, f), ...inspectorNote(card, f),
@@ -46,7 +48,7 @@ function mistakes(f: ReportFacts): Text[] {
     const unique = parts.filter((part, index) => parts.findIndex(other => plainText(other) === plainText(part)) === index);
     return unique.length === 0 ? [] : [line`${reference(card)}: ${joinText(unique, ' ')}`];
   });
-  return [...lines, ...eventLines(f.confessions.filter((entry) => !used.has(entry)), f)];
+  return [...lines, ...eventLines(overloads, f), ...eventLines(f.confessions.filter((entry) => !used.has(entry)), f)];
 }
 function eventLines(events: ReportFacts['confessions'], f: ReportFacts): Text[] {
   const groups = new Map<string, typeof events>();
@@ -58,16 +60,20 @@ function eventLines(events: ReportFacts['confessions'], f: ReportFacts): Text[] 
     const ordered = entries.toSorted((a, b) => a.at.localeCompare(b.at));
     const first = ordered[0];
     if (first === undefined) return line``;
-    if (entries.length === 1) return line`${reportTime(first.at, f.utcOffsetMinutes)}: ${sentence(narrative(humanReason(first.text), knownChanges(f)))}`;
+    if (entries.length === 1 && key !== 'model-overload') return line`${reportTime(first.at, f.utcOffsetMinutes)}: ${sentence(narrative(humanReason(first.text), knownChanges(f)))}`;
     const last = ordered.at(-1) ?? first;
-    const times = line`${entries.length} times between ${clock(first.at, f.utcOffsetMinutes)} and ${clock(last.at, f.utcOffsetMinutes)}`;
+    const span = reportTime(first.at, f.utcOffsetMinutes) === reportTime(last.at, f.utcOffsetMinutes)
+      ? line`at ${clock(first.at, f.utcOffsetMinutes)}`
+      : line`between ${clock(first.at, f.utcOffsetMinutes)} and ${clock(last.at, f.utcOffsetMinutes)}`;
+    const times = line`${plural(entries.length, 'time')} ${span}`;
     return key === 'model-overload' ? line`The model server was overloaded ${times}. ${overloadRetries(entries, f)}`
       : line`${sentence(narrative(humanReason(first.text), knownChanges(f)))} Repeated ${times}.`;
   });
 }
 function overloadRetries(entries: ReportFacts['confessions'], f: ReportFacts): string {
-  const retried = entries.filter(entry => entry.item !== null && f.starts?.some(start => start.item === entry.item && start.at > entry.at)).length;
-  if (retried === entries.length) return 'Those changes waited and were tried again.';
+  const changes = entries.filter(entry => entry.item !== null);
+  const retried = changes.filter(entry => f.starts?.some(start => start.item === entry.item && start.at > entry.at)).length;
+  if (retried > 0 && retried === changes.length) return 'Those changes waited and were tried again.';
   if (retried === 0) return 'Those changes waited and were not tried again before the end.';
   return 'Some changes were tried again; the others waited and were not tried again before the end.';
 }
@@ -94,19 +100,22 @@ function omitted(code: string, count: number): Text {
   const parts = code === 'branch-merge' ? mergeParts : '';
   return line`${subject} ${description} and ${verb} left out.${parts}`;
 }
-function unchecked(f: ReportFacts): Text[] {
+export function uncheckedGroups(f: ReportFacts): { heading: Text; cards: Card[] }[] {
   const groups = new Map<string, Card[]>();
   for (const card of f.cards.filter((card) => card.outcome === 'not_checked')) {
     const why = plainText(narrative(card.sentence, knownChanges(f)));
     groups.set(why, [...(groups.get(why) ?? []), card]);
   }
-  const lines = Array.from(groups, ([why, cards]) => {
-    const clean = why.replace(/^Not checked[:.]?\s*/iu, '').replace(/[.!?]$/u, '');
-    const label = /undo changes installed packages/iu.test(clean)
-      ? line`Not checked, because the undo changes installed packages`
-      : line`Not checked (${namedText(clean, f.cards)})`;
-    return line`${label}: ${joinText(cards.slice(0, 5).map(reference), ', ')}${cards.length > 5 ? ', and ' + String(cards.length - 5) + ' more, listed under "Not checked" in the technical details' : ''}.`;
+  return Array.from(groups, ([why, cards]) => {
+    const clean = why.replace(/^Not checked[:.]?\s*/iu, '').replace(/[.!?]$/u, '')
+      .replace(/^the night ended before its turn$/iu, 'The night ended before their turn');
+    const reason = clean.charAt(0).toUpperCase() + clean.slice(1);
+    return { heading: line`${namedText(reason, f.cards)}: ${plural(cards.length, 'change')}`, cards };
   });
+}
+function unchecked(f: ReportFacts): Text[] {
+  const lines = uncheckedGroups(f).map(({ heading, cards }) =>
+    line`${heading}: ${joinText(cards.slice(0, 5).map(reference), ', ')}${cards.length > 5 ? ', and ' + String(cards.length - 5) + ' more, listed under "Not checked" in the technical details' : ''}.`);
   const pending = Math.max(0, f.scope.taken - f.cards.length);
   if (f.ended === null && f.scope.taken === 0) lines.push(line`The list of changes was not complete when this report was written.`);
   if (pending > 0) lines.push(line`${plural(pending, 'change')} ${pending === 1 ? 'was' : 'were'} taken but ${pending === 1 ? 'has' : 'have'} no result yet.`);
@@ -155,11 +164,7 @@ function timeSpent(f: ReportFacts, s: Summary): Text[] {
   if (s.failedAttemptMinutes > 0) parts.push(line`${duration(s.failedAttemptMinutes)} on attempts that failed`);
   if (s.stoppedAttemptMinutes > 0) parts.push(line`${duration(s.stoppedAttemptMinutes)} on attempts that were cut off`);
   if (s.restarts > 0) {
-    const dates = joinText(f.restarts.slice(0, 5).map((restart) => {
-      const item = restart.item === null ? line` (change not known)` : line` while working on ${namedText(restart.item, f.cards)}`;
-      const step = line` (step ${restart.step ?? 'not known'})`;
-      return line`${reportTime(restart.at, f.utcOffsetMinutes)}${item}${step}`;
-    }), ', ');
+    const dates = joinText(f.restarts.slice(0, 5).map(restart => restartContext(f, restart)), '; ');
     let down = line``;
     if (s.downtimeMinutes === null) down = line`downtime not known across `;
     else if (s.downtimeMinutes > 0) down = line`${duration(s.downtimeMinutes)} down across `;

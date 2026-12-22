@@ -1,8 +1,9 @@
-import { confessionDetails, confessions } from './confessions.js';
+import { confessionDetails, confessions, uncheckedGroups } from './confessions.js';
 import { summarize } from './summarize.js';
-import { reference, narrative, knownChanges } from './names.js';
+import { reference } from './names.js';
 import { line } from './presentation.js';
-import { outageText } from './timeline.js';
+import { outageText, restartText } from './timeline.js';
+import { restartContext } from './restarts.js';
 import type { Card, ReportFacts } from './types.js';
 import type { CardFacts } from './normalize.js';
 import { cardSections, technicalGroups } from './card.js';
@@ -14,20 +15,17 @@ export function reportTechnical(f: ReportFacts, format: 'html' | 'markdown'): st
   const visible = new Set(confessions(f, summary).groups.flatMap(group => group.lines.map(value => plainText(value))));
   const unchecked = f.cards.filter(card => card.outcome === 'not_checked');
   const groups = [
-    { title: 'Not checked', lines: unchecked.length > 5 ? unchecked
-      .map(card => line`${reference(card)}: ${narrative(card.sentence, knownChanges(f))}`) : [] },
+    { title: 'Not checked', lines: unchecked.length > 5 ? uncheckedGroups(f)
+      .flatMap(({ heading, cards }) => [heading, ...cards.map(card => reference(card))]) : [] },
     { title: 'Outages', lines: f.outages.length > 3 ? f.outages.map(event => line`${outageText(f, event)}`) : [] },
-    { title: 'Restarts', lines: f.restarts.length > 5 ? f.restarts.map(event => line`${event.at}: ${namedRestart(event, f)}`) : [] },
-    ...confessionDetails(f, summary).map(group => ({ ...group, lines: group.lines.filter(value => !visible.has(plainText(value))) })),
+    { title: 'Restarts', lines: f.restarts.length > 5 ? f.restarts.map(event => line`${restartContext(f, event)}; ${restartText(f, event)}`) : [] },
+    ...confessionDetails(f, summary).filter(group => unchecked.length <= 5 || group.title !== 'What we did not check').map(group => ({ ...group, lines: group.lines.filter(value => !visible.has(plainText(value))) })),
   ].filter(group => group.lines.length > 0);
   if (groups.length === 0) return '';
   const body = groups.map(group => format === 'html'
     ? '<h3>' + html(group.title) + '</h3>' + group.lines.map(detail).join('')
     : '### ' + group.title + '\n\n' + group.lines.map(value => '- ' + markdownText(value)).join('\n')).join('\n\n');
   return '<details class="report-technical technical"><summary>Technical details</summary>\n\n' + body + '\n\n</details>';
-}
-function namedRestart(event: ReportFacts['restarts'][number], f: ReportFacts): Text {
-  return line`${narrative(event.item ?? 'change not recorded', knownChanges(f))}; ${event.step ?? 'step not recorded'}`;
 }
 function detail(value: Text): string {
   const quote = plainText(value).startsWith("Tirion's words");

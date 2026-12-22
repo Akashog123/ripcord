@@ -17,7 +17,7 @@ import { recordProgramStart, restoredBudget } from './night-start.js';
 import { recordFailure } from './night-errors.js';
 import { programVersions } from './program-versions.js';
 import { outcomes } from './stored.js';
-import { shiftArguments, type StartContext } from './supervisor.js';
+import { commandEnvironment, shiftArguments, type StartContext } from './supervisor.js';
 import { CommandError } from './terminal.js';
 
 export async function sendMessage(message: { type: 'shift'; id: string } | { type: 'ended'; code: number } | { type: 'alive' }): Promise<void> {
@@ -41,9 +41,7 @@ export function stopRequests(controller: AbortController): () => void {
 }
 function configuration(context: StartContext) {
   shiftArguments(context);
-  const env = { ...context.env,
-    ...(context.hours === undefined ? {} : { SHIFT_DURATION_HOURS: context.hours }),
-    ...(context.limit === undefined ? {} : { MAX_USD_BUDGET: context.limit }) };
+  const env = commandEnvironment(context);
   try {
     const config = loadConfig(env, context.paths.cwd);
     priceTableFor([config.omegaModel, config.omegaInspectorModel], config.priceTable);

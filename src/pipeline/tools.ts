@@ -59,7 +59,7 @@ export interface ItemFacts {
   gate: GateResult | null; trace: Trace | null; inspection: Inspection | null;
   final: string | null; writtenByTirion: boolean;
   status: 'pending' | 'verified' | 'exhausted' | 'poisoned' | 'unavailable';
-  unavailable: string | null; ended: boolean; budgetExceeded: boolean;
+  unavailable: string | null; ended: boolean; budgetExceeded: boolean; started?: boolean;
   canary: 'rejected' | 'not_rejected' | 'unknown';
   micros: number; minutes: number; lessonsUsed: string[]; testedAt: string | null; checkMinutes: number | null;
 }

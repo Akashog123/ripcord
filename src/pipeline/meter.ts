@@ -1,4 +1,5 @@
 import type { Crew } from '../crew/types.js';
+import { crewCapReason } from '../durable/crew-cap.js';
 import { OmegaSpendBudgetExceededError } from '@future-agi/omega-core';
 import { BudgetExceeded, CrewCallBudgetRefused, Verdict } from '../durable/index.js';
 import type { Tools } from './tools.js';
@@ -119,8 +120,9 @@ export function meteredTools(tools: Tools, item: string): Tools {
       try { return await operation(); }
       catch (error) {
         if (error instanceof OmegaSpendBudgetExceededError) {
-          if (crew.spentMicros() === before && crewSpend(crew).unknownCalls === unknown) throw new CrewCallBudgetRefused();
-          throw new Verdict('The crew call exceeded its reservation');
+          const capUsd = error.dimension === 'usd' ? error.limit : cap / 1_000_000;
+          if (crew.spentMicros() === before && crewSpend(crew).unknownCalls === unknown) throw new CrewCallBudgetRefused(capUsd);
+          throw new Verdict(crewCapReason(capUsd));
         }
         throw error;
       } finally {

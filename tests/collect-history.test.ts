@@ -12,12 +12,38 @@ function event(minute: number, kind: string, data: DurableEvent['data'] = null, 
   return { sequence: minute, time: new Date(Date.UTC(2030, 0, 1, 0, minute)).toISOString(), shift: 'night',
     level: 'INFO', kind, message: kind, ...(item ? { item } : {}), data };
 }
-it('uses the last heartbeat before a resume and only the recorded open item and step', () => {
-  expect(restartFacts([event(0, 'heartbeat'), event(5, 'resumed', { items: [{ item: 'night/c-aaaaaaaaa1', step: 'rewrite' }] })]))
-    .toEqual([{ at: event(5, '').time, downMinutes: 5, item: 'night/c-aaaaaaaaa1', step: 'rewrite' }]);
-  expect(restartFacts([event(10, 'resumed')])).toEqual([{ at: event(10, '').time, downMinutes: null, item: 'night/c-aaaaaaaaa1', step: null }]);
-  expect(restartFacts([event(0, 'heartbeat'), event(2, 'resumed', { items: [{ item: 'a' }, { item: 'b' }] }, '')])[0])
-    .toMatchObject({ downMinutes: 2, item: null, step: null });
+it('records two interrupted workers rather than stale open items in the resume payload', () => {
+  const row = { epoch: 'write-1', step: 'rewrite' };
+  expect(restartFacts([event(0, 'finished', { ...row, step: 'plan' }), event(1, 'started', row),
+    event(2, 'started', { ...row, step: 'tests' }, 'night/c-aaaaaaaaa2'), event(3, 'heartbeat'),
+    event(5, 'resumed', { items: [{ item: 'stale', step: 'plan' }] })]))
+    .toEqual([{ at: event(5, '').time, downMinutes: 2, kept: 1, interrupted: [
+      { item: 'night/c-aaaaaaaaa1', step: 'rewrite' }, { item: 'night/c-aaaaaaaaa2', step: 'tests' },
+    ] }]);
+});
+it('records one interrupted step and snapshots finished steps at each restart', () => {
+  const row = { epoch: 'write-1', step: 'rewrite' };
+  const rows = [event(0, 'finished', { ...row, step: 'plan' }), event(1, 'started', row),
+    event(3, 'heartbeat'), event(5, 'resumed'), event(6, 'started', row), event(7, 'finished', row),
+    event(8, 'adopted', row), event(9, 'resumed'), event(10, 'finished', { ...row, epoch: 'write-2' })];
+  expect(restartFacts(rows)).toEqual([
+    { at: event(5, '').time, downMinutes: 2, kept: 1, interrupted: [{ item: 'night/c-aaaaaaaaa1', step: 'rewrite' }] },
+    { at: event(9, '').time, downMinutes: 1, kept: 2, interrupted: [] },
+  ]);
+});
+it.each(['finished', 'verdict', 'unavailable', 'crashed', 'poisoned', 'adopted'])('does not interrupt a step ended by %s', kind => {
+  const row = { epoch: 'write-1', step: 'rewrite' };
+  expect(restartFacts([event(0, 'started', row), event(1, kind, row),
+    event(3, 'resumed', { items: [{ item: 'night/c-aaaaaaaaa1', step: 'rewrite' }] })]))
+    .toEqual([{ at: event(3, '').time, downMinutes: 2, kept: ['finished', 'adopted'].includes(kind) ? 1 : 0, interrupted: [] }]);
+});
+it('handles no prior events, steps without a change and stops by hand', () => {
+  expect(restartFacts([event(10, 'resumed')]))
+    .toEqual([{ at: event(10, '').time, downMinutes: null, kept: 0, interrupted: [] }]);
+  const row = { epoch: 'survey', step: 'baseline' };
+  expect(restartFacts([event(0, 'started', row, ''), event(1, 'stopped-by-hand'), event(3, 'resumed')]))
+    .toEqual([{ at: event(3, '').time, downMinutes: 2, stoppedByHand: true, kept: 0,
+      interrupted: [{ item: null, step: 'baseline' }] }]);
 });
 it('counts each outage from its first failure, uses structured service names and unions overlaps', () => {
   const row = { epoch: 'prove-1', step: 'sonar', service: 'SonarQube' };
@@ -31,6 +57,15 @@ it('counts each outage from its first failure, uses structured service names and
   expect(outageFacts([raw])).toEqual([{ service: 'GitHub', minutes: null, from: raw.time }]);
   expect(outageFacts([event(1, 'unavailable', row), event(8, 'finished', { ...row, step: 'publish' })]))
     .toEqual([{ service: 'SonarQube', minutes: null, from: event(1, '').time }]);
+});
+it('does not count a person merging, closing or pushing as a service outage', () => {
+  const actions = ['merged', 'closed', 'changed the branch of'].map((action, index) => event(index, 'unavailable', {
+    epoch: 'prove-1', step: 'sonar', reason: `Not checked: a person ${action} pull request #42 during the night.`,
+  }));
+  expect(outageFacts(actions)).toEqual([]);
+  const outage = event(4, 'unavailable', { epoch: 'prove-1', step: 'sonar', reason: 'SonarQube unavailable' }, 'night/other');
+  expect(outageFacts([...actions, outage])).toEqual([{ service: 'SonarQube', minutes: null, from: outage.time }]);
+  expect(outageFacts([event(5, 'unavailable', { step: 'sonar', reason: 'The pull request was closed and GitHub did not open it again.' })])).toEqual([]);
 });
 it('keeps gaps and open outages separate even for the same service', () => {
   const row = { epoch: 'prove-1', step: 'sonar', service: 'SonarQube' };

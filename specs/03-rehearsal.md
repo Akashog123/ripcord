@@ -98,6 +98,7 @@ of the change outside source and tests that equal today's version in the final c
 
 ## src/rehearse/trace.ts
 Only source files count for `left`, `dropped` and `added`; documents are not judged.
+For card losses, reserve surviving rows with the same blame origin and normalized text before matching the remaining rows by text. A removed copy belonging to the change cannot consume an older surviving copy's credit.
 Documents in `change.files.other` that pass `isDocument` are allowed and excluded from line judgments. Documents the change did not touch remain in `outside`.
 `traceOf({ hub, base, candidate, change })` compares `git blame -w` of the base commit and of the candidate commit:
 - `left`: lines of the undone change that are still in the candidate, with file, line and text. Blank lines and lines
@@ -132,15 +133,19 @@ and B, because the source is the same.
 `planTests({ hub, base, change })` says for each test file of the change: `restore` (nobody touched it since, so take the
 version before the change, or delete it when the change added it), `merged` (Git's undo of this file is clean), or `edit`
 (in conflict).
-`checkTests({ base, after, change, hub, baseline })` accepts a test file first when it equals its planned result: the
-parent version if nobody edited it later, otherwise Git's clean undo. Follow later renames without treating a later
-edit of a test body as part of the rename. For other files, protect each test and the text outside its children separately;
-ignore whitespace-only lines. A block without a line of the change (`git blame -w`) must otherwise stay the same.
-For mixed blocks and text outside tests, including helpers and loop-declared tests, candidate nonblank rows must follow today's rows in today's order, with only rows of the change optional, plus optional parent rows whose blame origins disappeared in the change. Restored rows keep parent order and their old places: the nearest preceding row with a known parent line must have a smaller parent line, and the nearest following one a larger line. Rows without parent origins impose no limit. Compare trimmed rows, including punctuation, using a set of possible positions rather than a first-match choice for repeated text. Keep only removed rows whose text occurs in the candidate. Check mixed blocks even when their names differ from the parent's. The comma and shared-line recount exceptions below still apply.
+`checkTests({ base, after, change, hub, baseline })` checks two whole-file rules. Ignore blank rows and trailing commas.
+
+**Rule A, order.** The candidate is today's file, in which rows of the change may be missing, and rows that the change removed stand again between the neighbours they had in the parent. Every other row of today is there, in order. Use blame origins for the bounds and a set of possible positions for repeated text. A later edit that only adds or removes a trailing comma preserves a row's ownership.
+
+**Rule B, completeness.** For each hunk of the change, let R be the removed parent rows and A the added rows. When every row of A still exists today by origin, every meaningful row of R must return. When A is empty, require R only if both direct parent neighbours survive today. When a later commit rewrote or removed an added row, that hunk asks for nothing. Count by text: the candidate must contain at least today's foreign count plus the required count. Normalize validated `recounted` edits as for Rule A, and ignore trailing commas. Report `<file>: "<row>" stood here before this change and was not put back.` Check this even for a planned exact undo and even when Rule A holds.
+
+A removed row requires its nearest less-indented parent opener when that opener was also removed, and its next meaningful parent row when that row is more indented and was removed. A restored condition or loop absent from today's block may enclose only its parent's more-indented rows. It cannot wrap a later assertion.
+
+When Rule A and these structural constraints hold, skip block preservation and foreign-line checks. Otherwise use the block rules and their messages: preserve foreign rows in order, borrowing removed rows only from that block's parent or matched earlier name. Text outside tests uses only the parent's outside rows. A block without a parent cannot borrow rows. Git's planned result remains accepted subject to Rule B and the parent-test inventory. A test that the change removed or renamed must be back in every candidate. Follow later file renames without granting ownership of later body edits. A newly added test file may be deleted when every test today was introduced by the change, even after later import edits.
 Decode literal titles; identify a computed title by its name expression's source text. A unique computed title does not
 make its neighbours strict. Duplicate computed titles and declarations made in loops or unmatched helpers use the
 line-based rule only for their own blocks. A test introduced by the change belongs to it through its last line and the
-following blank line, regardless of blame alignment or later edits inside that test. It may be removed whole, including later edits inside, unless it renamed an earlier test. When its declaration was introduced by the change and its current key is absent from the candidate, look at that place for a parent declaration absent from both the change and today. That earlier test must remain, and its candidate block is checked against today's block. A test
+following blank line, regardless of blame alignment or later edits inside that test. It may be removed whole, including later edits inside, unless it renamed an earlier test. When its declaration was introduced by the change, walk today's blocks and the parent's in order to match a parent declaration absent from both the change and today at that place. Use each parent declaration at most once, and match it only when a row of today's block still has an origin in that parent block. Wholly new replacement tests are not renames. That earlier test must remain, and its candidate block is checked against today's block even if every row of today's block belongs to the change. A test
 that existed before the change or was added later may not disappear. No new test may appear unless the change removed it.
 
 A shared line may be adjusted only when Git marked it inside this undo's conflict region and the change's own diff

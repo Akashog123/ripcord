@@ -198,7 +198,7 @@ function reanalysisLines(card: Card): Text[] {
 export interface CardSections { answer: Text[]; command: Text | null; tests: Text[]; read: Text[]; kept: Text[]; readGroups: ReadGroup[]; attempts: Text[]; technical: Text[] }
 function cardCommand(card: Card, facts: CardFacts): Text | null {
   if (facts.mode === 'drill') return line`drill only`;
-  return card.outcome === 'ready' ? line`npx ripcord undo ${commandTarget(card, facts)}` : null;
+  return card.outcome === 'ready' && card.final && card.pull ? line`npx ripcord undo ${commandTarget(card, facts)}` : null;
 }
 export function cardSections(card: Card, facts: CardFacts): CardSections {
   const kept = card.kept.map(path => line`${path}`);

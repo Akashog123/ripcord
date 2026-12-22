@@ -97,7 +97,8 @@ describe('two-minute report design', () => {
   });
 
   it('keeps punctuation outside the copyable undo command in the checking steps', () => {
-    const card = makeCard(1, 'ready');
+    const card = makeCard(1, 'ready', { final: 'a'.repeat(40),
+      pull: { number: 42, url: 'https://github.com/test/repo/pull/42', draft: false } });
     const facts = { ...fullNight(), cards: [card] };
     for (const output of [renderHtml(facts), renderMarkdown(facts)]) {
       expect(output).toContain('<code>npx ripcord undo ' + String(card.pr) + '</code> This checks everything again and asks before it merges.');

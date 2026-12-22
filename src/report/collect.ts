@@ -68,7 +68,12 @@ async function keptFiles(git: Git, item: WorkItem, card: Card): Promise<string[]
   return payload(item).change.files.other.filter(file => !changed.has(file));
 }
 async function evidenceCard(item: WorkItem, records: Awaited<ReturnType<Journal['list']>>, evidence: Pick<Evidence, 'read'>): Promise<Card> {
-  try { return collectedCard(item, await itemEvidence(item, records, evidence)); }
+  try {
+    const notes: string[] = [];
+    const card = collectedCard(item, await itemEvidence(item, records, evidence, () => { notes.push(' Its evidence could not be read.'); }));
+    card.sentence += notes.join('');
+    return card;
+  }
   catch {
     const card = collectedCard(item, emptyFacts(payload(item).change, 'unknown'));
     card.sentence += ' Its evidence could not be read.';
@@ -93,7 +98,7 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
     const records = await journal.list({ taskId: item.key });
     gateErrors += gateErrorCount(records);
     const card = await evidenceCard(item, records, evidence);
-    card.sonarReanalyses = Math.max(card.sonarReanalyses ?? 0, ledger.events(0, { item: item.key, kind: 'sonar-reanalysis-start' }).length);
+    card.sonarReanalyses = ledger.events(0, { item: item.key, kind: 'sonar-reanalysis' }).length;
     card.kept = await keptFiles(git, item, card);
     (item.closed === null ? pendingCards : cards).push(card);
   }

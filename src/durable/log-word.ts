@@ -1,4 +1,5 @@
 import type { DurableEvent } from './ledger.js';
+import { untouchedOutcome } from './untouched.js';
 
 const words: Readonly<Record<string, string>> = {
   'survey-complete': 'SURVEY', 'baseline-complete': 'BASE', 'canary-result': 'CANARY',
@@ -19,6 +20,7 @@ function eventWord(event: DurableEvent): string | undefined {
   return undefined;
 }
 export function logWord(event: DurableEvent, fallback?: string): string | undefined {
+  if (untouchedOutcome(event)) return undefined;
   if (['started', 'finished', 'skipped', 'adopted', 'verdict', 'unavailable', 'crashed', 'poisoned'].includes(event.kind)) return undefined;
   if (event.level !== 'INFO') return event.level;
   return eventWord(event) ?? words[event.kind] ?? fallback;

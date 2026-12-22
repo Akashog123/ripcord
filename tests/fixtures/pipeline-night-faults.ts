@@ -239,7 +239,7 @@ async function expiredShift(): Promise<void> {
     assert.equal(result.shift.id, 'new-night');
     assert.equal(result.items[0]?.outcome, 'ready');
     assert.notEqual(world.durable.ledger.requireShift('old-night').ended, null);
-    assert.equal(world.durable.ledger.requireItem(item.key).reason, 'the night ended while Ripcord was not running');
+    assert.equal(world.durable.ledger.requireItem(item.key).reason, 'Not checked: the night ended before its turn.');
     assert.ok(reports.includes('old-night'));
     assert.ok(reports.includes('new-night'));
     const log = await readFile(join(root, 'shift.log'), 'utf8');

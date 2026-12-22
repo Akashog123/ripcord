@@ -34,7 +34,9 @@ The output stays within 25 lines of 100 characters.
 Only the supervisor repairs the last ended night without a report, with `--shift`; a failed repair prints one
 line and does not prevent a new night. The crew does not search earlier nights for missing reports.
 
-Before a new night, preflight compares the meter's crew-call reservation with the price of 150,000 input and
+Before a new night, preflight and the crew load the same environment with `--limit` and `--hours` applied
+by one shared function. Without either flag its environment value is unchanged.
+Preflight compares the meter's crew-call reservation with the price of 150,000 input and
 8,000 output tokens on the dearer of the two configured models. Refuse a limit that cannot pay that question,
 show both computed amounts and the least total limit rounded up to whole dollars, or suggest fewer workers.
 If the price exceeds the fixed per-question cap, suggest cheaper models instead of an ineffective larger limit.
@@ -60,18 +62,27 @@ resources. Both come from the same facts object, which is built from the ledger,
 written by a model except the headline, which is checked. Git lookups are optional: a Git failure leaves
 files kept and the base title unknown rather than losing stored cards. The base line then shows only the
 commit. Aborts and errors other than Git failures still propagate.
+When a closed change's facts file is unreadable, recover its final commit, pull request, witness and gate
+from the journal as for an open change, and keep the unreadable-evidence note. Undo uses those same recovered
+facts. If either the final commit or request is still missing, withhold that change's undo command everywhere
+and explain which stored facts are missing. A person's pull request action is not a service outage.
 
 Order of the report:
 1. **RIPCORD, repository and night, headline and one sentence.** Count usable rollbacks, say how many Git alone could
    not do, and that nothing was merged. Four numbers follow immediately: ready, Git could not do, matches with Git,
    and spend with its estimate or lower-bound qualification. Then the warning about changes not to undo and the
-   comparison sentence, once. Missing canary approval withholds ready announcements and undo commands everywhere.
+   comparison sentence, once. When a missing comparison has no finished rollback, say
+   `55 more had no turn or no finished rollback, so there was nothing to compare.` Keep `55 more were not compared.`
+   for other reasons, and count the two reasons separately when both occur.
+   Missing canary approval withholds ready announcements and undo commands everywhere.
 2. **The night**, only with recorded `spans?: { name: string; from: string; to: string }[]`. A self-contained inline SVG
    packs overlapping intervals into the fewest worker rows. Blue filled bars mean ready, grey outlines other outcomes;
    each links to its card and names the change and outcome in a title. Full local hours, restart lines and dated outage
    bands accompany an accessible text description. Scroll the chart, not the page, to keep bars at least 3 px wide.
    Markdown has an hour-by-hour table of finishes, ready finishes and events instead. Restart rows use the last
-   sign of life as their hour and say `last sign of life 00:01, back at 02:01 (2 h later)`, not the time of a kill.
+   sign of life as their hour and say `last sign of life 16:43, back at 16:45 (2 min later), 157 finished steps kept, 2 started again`,
+   not the time of a kill. The SVG keeps the visible timing label short and puts the whole sentence in its title.
+   Finished steps are counted only up to that restart, by change, epoch and step, without counting replays twice.
    A recorded Ctrl+C stop says `stopped by hand`. Recovered nights count as restarts even after the planned end
    or during final reporting, so neither report claims no restarts or no crashes in those cases.
 3. **Pull these if you must:** Change (number and title, linked), Git alone, Tests that notice, Undo it. Below 640 px
@@ -81,8 +92,18 @@ Order of the report:
 5. **No test would notice:** `unwitnessed`, only when present.
 6. **3:40 AM confessions:** five conditional groups: What we got wrong, What we could not do, What we did not check,
    What was already broken, Where the time went. Use human descriptions of scope exclusions; unknown codes stay code.
-   Group repeated events with a count and first and last times. At most 12 entries, then a count pointing to the log.
+   Group repeated events with a count and first and last times, or `at 16:59` when both are the same minute.
+   Group all model overloads of the night together, including events without a change, without a change-name prefix:
+   `The model server was overloaded 5 times at 16:59. Those changes waited and were tried again.`
+   Keep the retry claim conditional on recorded later starts. At most 12 entries, then a count pointing to the log.
    Say which kinds of trouble were checked and absent, not which empty group headings exist.
+   Where the time went names interrupted work: `2 min down across 1 restart at 2026-12-22 16:45, in the middle of #7388 (writing the rollback) and #7367 (taking back the test edits) (times may overlap).`
+   An interrupted step has a start but no finished, verdict, unavailable, crashed, poisoned or adopted event before
+   the resume. Use this same event scan for measured working time, not the open items in the resume payload.
+   Use the live view's step words. Name only the step for survey, canary or final reporting work, and say
+   `between two steps` when none was interrupted. List at most three interrupted steps, then `and N more`.
+   Give each restart its own phrase, at most five; list further restarts in technical details with the same words,
+   timing and kept-step counts.
    A recorded step crash counts as a crash even without a program restart. Claim an overloaded change was tried again
    only with a later recorded start for that change; otherwise say it was not tried again before the end.
    Scope exclusions come from the newest finished survey, not the sum of repeated full-window surveys.
@@ -96,9 +117,17 @@ Order of the report:
    Otherwise, entries of kind `file` say `the test file <file> did not end as it does today`, with
    `(and N more)` for other such files. An unclear result without file entries says
    `could not get a clear test result`, also replacing stored `Witness is unclear` shorthand.
+   Group unchecked changes by reason with a count, for example `The night ended before their turn: 110 changes`.
+   The short list names at most five per reason and the number of others. Technical details use the same headings,
+   then one row per change without repeating its reason. Cards keep the individual stored sentence:
+   `Not checked: the night ended before its turn.` or, for started changes,
+   `Not checked: the night ended before all checks finished.` Outcomes and counts use those same decisions.
+   Crew call-cap refusals say `One question to the crew would have cost more than its cap of $1.00`,
+   with the actual cap. Older stored reservation wording gets the same explanation without inventing a cap.
 7. **What the crew learned:** lessons with the changes that used them, only when present. Lesson facts use plain
    `c-<10 hex>` change names, not shift keys or attempt labels. Name the source change and title first, then the stored
-   lesson, including older `Earlier attempt: ... Later attempt: ...` text. Add `The planner read it before #7217.` only
+   lesson, including older `Earlier attempt: ... Later attempt: ...` text. Exclude crew call-cap refusals from this section
+   and from new lessons: they say nothing about how to write a rollback. Add `The planner read it before #7217.` only
    when the lesson was supplied to the planner for another change; do not claim that it helped. Never print `Used by none`. Shortened unchecked lists put `, and N more, listed under "Not checked"
    in the technical details.` before the final full stop.
 8. **The numbers:** a short SonarQube paragraph, small outcome table and label/value vital signs. Include pending
@@ -107,7 +136,7 @@ Order of the report:
    Closed technical details group How it was made, What was checked, Where it is, The change. Quote Tirion's words as
    unchecked, preserve evidence, and name missing fields once. Explain older lines removed and inspector coverage.
    Use a trace's stored total for lines left, not its shortened sample. Preserve recounts and SonarQube reanalysis
-   counts in cards. Group new lines by file as code in both report formats and in show and undo, at most 12 rows
+   counts in cards, counting only completed `sonar-reanalysis` events, not requests to start one. Group new lines by file as code in both report formats and in show and undo, at most 12 rows
    followed by `and N more`.
 10. **How to check this report:** numbered show, real Git diff, log with shift, and undo commands, then evidence limits,
     recorded versions, and full commit ids in one folded table. Disallowed links are explained once at the end.

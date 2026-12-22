@@ -31,6 +31,19 @@ describe('GitHub fork adapter', () => {
     expect(log).not.toContain('"--body"');
   });
 
+  it.each(['existing', 'new'])('checks for a person action only immediately before creation: %s', async mode => {
+    const { github, state } = await fixture(mode);
+    const beforeCreate = vi.fn(() => Promise.reject(new Error('A person closed the request')));
+    if (mode === 'existing') {
+      await github.ensurePullRequest({ ...request, beforeCreate });
+      expect(beforeCreate).not.toHaveBeenCalled();
+    } else {
+      await expect(github.ensurePullRequest({ ...request, beforeCreate })).rejects.toThrow('A person closed the request');
+      expect(beforeCreate).toHaveBeenCalledOnce();
+    }
+    expect(await readFile(`${state}.log`, 'utf8')).not.toContain('"create"');
+  });
+
   it('does not accept a different head', async () => {
     const { github } = await fixture('mismatch');
     await expect(github.ensurePullRequest(request)).rejects.toThrow('head does not match');

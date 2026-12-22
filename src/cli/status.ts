@@ -9,6 +9,7 @@ import { liveShifts, openLedger } from './stored.js';
 import { duration, localDate, localTime, outcomeCount, stepNames, wrap } from './presentation.js';
 import { logWord } from '../pipeline/log.js';
 import { presentLog } from './night-log.js';
+import { groupedOutcomes } from '../durable/untouched.js';
 
 function fields(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -71,7 +72,7 @@ export function statusLines(ledger: Ledger, shift: Shift, now = new Date(), runn
   const name = `${localDate(shift.started)}-${localTime(shift.started).replace(':', '')}`;
   const header = wrap(`Night ${name} on ${typeof repo === 'string' ? repo : 'a repository not recorded'}, ${stateOf(shift, events, open.length, now, running)}`, 100);
   const workers = running && shift.ended === null ? open.map(item => worker(item, events, now)).filter((line): line is string => line !== null) : [];
-  const recent = events.flatMap(event => {
+  const recent = groupedOutcomes(events).flatMap(event => {
     const word = logWord(event);
     return word === undefined ? [] : [`  ${localTime(event.time)}  ${event.level === word ? word : event.level + '  ' + word}  ${event.message}`];
   }).slice(-5);

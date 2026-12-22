@@ -76,8 +76,8 @@ export const morningChecks = {
     const facts = { ...fullNight(), cards: [makeCard(1, 'not_checked', { sentence: 'Not checked: this undo changes installed packages.' }),
       makeCard(2, 'not_checked', { sentence: 'Service was down.' })], outages: [] };
     const lines = confessionDetails(facts, summarize(facts)).find(group => group.title === 'What we did not check')?.lines.map(value => plainText(value)) ?? [];
-    assert.ok(lines.includes('Not checked, because the undo changes installed packages: #7381 Example change 1.'));
-    assert.ok(lines.includes('Not checked (Service was down): #7382 Example change 2.'));
+    assert.ok(lines.includes('This undo changes installed packages: 1 change: #7381 Example change 1.'));
+    assert.ok(lines.includes('Service was down: 1 change: #7382 Example change 2.'));
     facts.confessions = Array.from({ length: 20 }, (_, index) => ({ kind: 'warning', item: null, at: facts.started, text: 'Problem ' + String(index) }));
     const result = confessions(facts, summarize(facts));
     assert.deepEqual(result.empty.map(value => plainText(value)), ['We also looked for crashes and outages, and found none.']);

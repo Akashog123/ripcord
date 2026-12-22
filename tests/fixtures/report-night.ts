@@ -110,7 +110,7 @@ export function emptyNight(): ReportFacts {
 }
 export function killedNight(): ReportFacts {
   return { ...fullNight(), ended: null, restarts: [
-    { at: '2026-05-02T00:41:39Z', downMinutes: 3, item: 'c-aaaaaaaaa1', step: 'rewrite' },
-    { at: '2026-05-02T02:12:59Z', downMinutes: 5, item: null, step: null },
+    { at: '2026-05-02T00:41:39Z', downMinutes: 3, interrupted: [{ item: 'c-aaaaaaaaa1', step: 'rewrite' }], kept: 10 },
+    { at: '2026-05-02T02:12:59Z', downMinutes: 5, interrupted: [], kept: 20 },
   ] };
 }

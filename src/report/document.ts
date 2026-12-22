@@ -1,4 +1,5 @@
 import type { Card, ReportFacts } from './types.js';
+import { isCrewCapReason } from '../durable/crew-cap.js';
 import type { Summary } from './summarize.js';
 import { lessonLine, reportedTime, sonarSentence, warningLines } from './wording.js';
 import { checkingCard } from './card.js';
@@ -11,8 +12,10 @@ export interface Link { label: Text; url: string }
 export type Cell = Text | Link;
 export interface Section { title: string; lines: Text[]; confessions?: Confessions }
 export function controlSentence(s: Summary): Text {
-  const verb = s.controlUnknown === 1 ? 'was' : 'were';
-  const extra = s.controlUnknown === 0 ? line`` : line` ${s.controlUnknown} more ${verb} not compared.`;
+  const unfinished = s.controlUnfinished === 0 ? line`` : line` ${s.controlUnfinished} more had no turn or no finished rollback, so there was nothing to compare.`;
+  const other = s.controlUnknown - s.controlUnfinished;
+  const verb = other === 1 ? 'was' : 'were';
+  const extra = line`${unfinished}${other === 0 ? '' : ' ' + String(other) + ' more ' + verb + ' not compared.'}`;
   if (s.compared === 0) return line`No rollback could be compared with Git's own undo this night.`;
   const compared = line`Tirion matched Git's exact undo in ${s.matches} of ${plural(s.controls, 'case')} where Git could do it alone.`;
   return line`${compared}${extra}`;
@@ -77,11 +80,16 @@ export function readyGroups(f: ReportFacts): { first: Card[]; more: Card[] } {
   const clean = ready.filter((card) => card.git.state === 'clean');
   return ready.length > 12 ? { first, more: clean } : { first: [...first, ...clean], more: [] };
 }
+function readyCommand(card: Card, f: ReportFacts): Text {
+  if (f.mode === 'drill') return line`drill only`;
+  if (!card.final || !card.pull) return line`Undo unavailable: stored final commit or pull request missing.`;
+  return line`npx ripcord undo ${commandTarget(card, f)}`;
+}
 export function readyRows(f: ReportFacts, cards = readyGroups(f).first): Cell[][] {
   return cards.map((card) => [
     f.mode === 'drill' || card.pull === null ? reference(card) : { label: reference(card), url: card.pull.url }, gitAlone(card),
     firstTest(card),
-    f.mode === 'drill' ? line`drill only` : line`npx ripcord undo ${commandTarget(card, f)}`,
+    readyCommand(card, f),
   ]);
 }
 export function sections(f: ReportFacts, s: Summary): Section[] {
@@ -89,7 +97,7 @@ export function sections(f: ReportFacts, s: Summary): Section[] {
     { title: 'Do not pull these', lines: warningLines(f) },
     { title: 'No test would notice', lines: f.cards.filter((c) => c.outcome === 'unwitnessed').map((c) => line`${reference(c)}. ${narrative(c.sentence, knownChanges(f))}`) },
     { title: '3:40 AM confessions', lines: [], confessions: confessions(f, s) },
-    { title: 'What the crew learned', lines: f.lessons.map((lesson) => lessonLine(lesson, f)) },
+    { title: 'What the crew learned', lines: f.lessons.filter(lesson => !isCrewCapReason(lesson.text)).map((lesson) => lessonLine(lesson, f)) },
   ].filter((section) => section.confessions !== undefined || section.lines.length > 0);
 }
 function checkingInstruction(f: ReportFacts): string {

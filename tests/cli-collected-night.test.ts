@@ -45,7 +45,7 @@ function overlap(night: CollectedNight): void {
         try {
           const live = await status(night);
           expect(live).toContain('running since');
-          expect(live).toContain('Tirion writes the rollback, attempt 1');
+          expect(live).toContain('writing the rollback, attempt 1');
           const running = await readFacts(night.paths);
           expect(running.ended).toBeNull();
           expect(running.pendingCards).toHaveLength(2);

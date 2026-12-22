@@ -1,8 +1,14 @@
+import { Unavailable } from '../durable/errors.js';
 import { MissingAnalysis } from '../sonar/client.js';
 import type { HistoricalPullRequest } from '../github/github.js';
 import type { AttemptContext, Tools } from './tools.js';
 
 export class PullChanged extends Error {}
+
+export const closedPullReason = 'The pull request was closed and GitHub did not open it again.';
+export function isPullChangedReason(reason: string): boolean {
+  return reason === closedPullReason || /^Not checked: a person (?:merged|closed|changed the branch of) pull request #\d+ (?:during the night|earlier, so this change is already rolled back)\.$/u.test(reason);
+}
 
 function personAction(number: number, action: string): PullChanged {
   return new PullChanged(`Not checked: a person ${action} pull request #${String(number)} during the night.`);
@@ -34,19 +40,33 @@ export async function checkPublishingPull(context: AttemptContext, branch: strin
     && !closedByRipcord(context, pull)) throw personAction(pull.number, 'closed');
 }
 
-async function checkCurrent(tools: Tools, number: number, head: string): Promise<void> {
+async function checkCurrent(tools: Tools, number: number, head: string) {
   const pull = await tools.github.pullRequest?.(number);
   if (!pull) return;
   if (pull.state === 'MERGED') throw personAction(number, 'merged');
   if (pull.headRefOid !== head || pull.baseRefName !== tools.target.baseBranch || pull.isCrossRepository) {
     throw personAction(number, 'changed the branch of');
   }
+  return pull;
+}
+
+export async function checkedAnalysis<T>(tools: Tools, number: number, head: string, operation: () => Promise<T>): Promise<T> {
+  try { return await operation(); }
+  catch (error) {
+    if (error instanceof PullChanged) throw error;
+    await checkCurrent(tools, number, head);
+    throw error;
+  }
 }
 
 async function checkedOperation(tools: Tools, number: number, head: string, operation: () => ReturnType<Tools['github']['reopenPullRequest']>) {
   await checkCurrent(tools, number, head);
   try { return await operation(); }
-  catch (error) { await checkCurrent(tools, number, head); throw error; }
+  catch (error) {
+    const pull = await checkCurrent(tools, number, head);
+    if (pull?.state === 'CLOSED' && !(error instanceof Unavailable)) throw new PullChanged(closedPullReason);
+    throw error;
+  }
 }
 
 export function reopenChecked(tools: Tools, number: number, head: string) {
@@ -59,7 +79,13 @@ interface AnalysisOptions {
 }
 
 export function reanalysisCount(tools: Tools, item: string, scope?: string): number {
-  return tools.durable.ledger.events(0, { item, kind: 'sonar-reanalysis-start' }).filter(event => {
+  return countReanalyses(tools, item, 'sonar-reanalysis-start', scope);
+}
+export function completedReanalysisCount(tools: Tools, item: string, scope?: string): number {
+  return countReanalyses(tools, item, 'sonar-reanalysis', scope);
+}
+function countReanalyses(tools: Tools, item: string, kind: string, scope?: string): number {
+  return tools.durable.ledger.events(0, { item, kind }).filter(event => {
     if (scope === undefined) return true;
     const data = event.data;
     return data !== null && typeof data === 'object' && !Array.isArray(data) && data.scope === scope;
@@ -76,10 +102,13 @@ export async function waitForAnalysis(options: AnalysisOptions): Promise<number>
     try {
       await tools.sonar.waitForPullRequest({ number, commit, timeoutMs: repeats === 0 ? 180_000 : 300_000,
         ...(signal === undefined ? {} : { signal }) });
-      return repeats;
+      return completedReanalysisCount(tools, item, scope);
     } catch (error) {
       signal?.throwIfAborted();
-      if (!(error instanceof MissingAnalysis) || repeats >= 2) throw error;
+      if (!(error instanceof MissingAnalysis) || repeats >= 2) {
+        await checkCurrent(tools, number, commit);
+        throw error;
+      }
     }
     tools.durable.ledger.appendEvent({ shift, item, kind: 'sonar-reanalysis-start', level: 'INFO',
       message: 'Requesting another analysis of the same commit.', data: { scope, commit, number } });

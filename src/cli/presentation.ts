@@ -45,7 +45,9 @@ export const outcomeNames: Readonly<Record<string, { singular: string; plural: s
 };
 export const stepNames: Readonly<Record<string, string>> = {
   baseline: 'checking the original suite', poll: 'looking for new changes', rank: 'choosing the next changes',
-  revert: 'Git prepares the undo', test: 'checking which tests notice the undo', plan: 'planning the rollback', rewrite: 'Tirion writes the rollback',
+  fetch: 'fetching the base', list: 'listing changes', enqueue: 'saving the list of changes',
+  commit: 'preparing the canary', close: 'closing the canary pull request', headline: 'writing the final report',
+  revert: 'Git prepares the undo', test: 'checking which tests notice the undo', plan: 'planning the rollback', rewrite: 'writing the rollback', tests: 'taking back the test edits',
   trace: 'checking that the original change is removed', suite: 'the full suite runs', checks: 'the target checks run', inspect: 'the independent inspector reads the rollback',
   sonar: 'waiting for SonarQube', gate: 'checking the SonarQube gate', publish: 'publishing the pull request', pull: 'updating the pull request', facts: 'saving the result',
 };

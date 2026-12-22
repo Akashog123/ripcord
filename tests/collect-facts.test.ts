@@ -153,7 +153,7 @@ it('collects journal outage intervals and a restart into both report formats', a
         { service: 'Models', minutes: 2, from: '2030-01-01T00:01:00.000Z', to: '2030-01-01T00:03:00.000Z' },
         { service: 'SonarQube', minutes: null, from: '2030-01-01T00:07:00.000Z' },
       ]);
-      expect(facts.restarts).toEqual([{ at: '2030-01-01T00:06:00.000Z', downMinutes: 2, item: item.key, step: null }]);
+      expect(facts.restarts).toEqual([{ at: '2030-01-01T00:06:00.000Z', downMinutes: 2, interrupted: [], kept: 1 }]);
       expect(facts.versions?.Tirion).toBe('recorded-2.3.4');
       for (const output of [renderMarkdown(facts), renderHtml(facts)]) {
         expect(output).toContain('The model server was not reachable for 2 min, 00:01 to 00:03.');

@@ -20,8 +20,23 @@ function take(counts: Map<string, number>, line: BlameLine): boolean {
 }
 
 export function missingLines(before: BlameLine[], after: BlameLine[]): BlameLine[] {
-  const available = tally(after);
-  return before.filter(line => !take(available, line));
+  const key = (line: BlameLine): string => `${origin(line)}:${normalized(line.text)}`;
+  const counts = (lines: BlameLine[]): Map<string, number> => {
+    const result = new Map<string, number>();
+    for (const line of lines) result.set(key(line), (result.get(key(line)) ?? 0) + 1);
+    return result;
+  };
+  const consume = (available: Map<string, number>, line: BlameLine): boolean => {
+    const count = available.get(key(line)) ?? 0;
+    if (!count) return false;
+    available.set(key(line), count - 1);
+    return true;
+  };
+  const previous = counts(before);
+  const current = counts(after);
+  const missing = before.filter(line => !consume(current, line));
+  const moved = tally(after.filter(line => !consume(previous, line)));
+  return missing.filter(line => !take(moved, line));
 }
 
 export async function laterRemovals(hub: Hub, change: string, base: string, file: string): Promise<BlameLine[]> {

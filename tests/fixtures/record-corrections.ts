@@ -41,7 +41,7 @@ function gap(): void {
   const card = makeCard(1, 'ready');
   const facts = { ...fullNight(), started: '2030-01-01T00:00:00Z', ended: '2030-01-01T03:00:00Z',
     cards: [card], spans: [{ name: card.name, from: '2030-01-01T00:00:00Z', to: '2030-01-01T00:01:00Z' }],
-    restarts: [{ at: '2030-01-01T02:01:00Z', downMinutes: 120, item: null, step: null }] };
+    restarts: [{ at: '2030-01-01T02:01:00Z', downMinutes: 120, interrupted: [], kept: 0 }] };
   assert.match(timelineHours(facts)[0]?.events.join(' ') ?? '', /last sign of life 00:01, back at 02:01 \(2 h later\)/u);
   assert.equal(timelineHours(facts)[2]?.events.length, 0);
   for (const output of [renderHtml(facts), renderMarkdown(facts)]) assert.doesNotMatch(output, /killed at/u);

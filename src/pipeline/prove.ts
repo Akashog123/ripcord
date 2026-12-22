@@ -4,7 +4,7 @@ import type { PullRequest } from '../github/github.js';
 import type { AttemptContext, GateResult, ProbeResult, RewriteResult, TestsResult, WitnessResult } from './tools.js';
 import { branchName, commitAuthor, keptName } from './names.js';
 import { changeLabel, pullRequestBody, pullRequestTitle } from './texts.js';
-import { checkPublishingPull, reopenChecked, waitForAnalysis } from './sonar-analysis.js';
+import { checkedAnalysis, checkPublishingPull, reopenChecked, waitForAnalysis } from './sonar-analysis.js';
 import { evidence, json, prior, witness } from './step-support.js';
 
 async function trace(context: AttemptContext, final: string, undo?: ProbeResult) {
@@ -74,7 +74,7 @@ async function publish(context: AttemptContext, final: string, rewritten: Rewrit
     title: pullRequestTitle(change), body: pullRequestBody({ change, base, noticed: measured.noticed,
       noticedCount: measured.noticedCount, attempt: context.attempt, sessionId: rewritten.sessionId, flaw: change.flaw,
       recounted: prior<TestsResult>(results, 'tests').recounted ?? [] }),
-    draft: change.flaw !== null });
+    draft: change.flaw !== null, beforeCreate: () => checkPublishingPull(context, branch) });
   if (pull.headRefOid !== final) throw new Unavailable('Published pull request does not match our commit');
   return pull;
 }
@@ -84,10 +84,13 @@ async function sonar(context: AttemptContext, final: string, pull: PullRequest, 
   const options = { number: pull.number, commit: final, ...(signal === undefined ? {} : { signal }) };
   const reanalyses = await waitForAnalysis({ ...options, tools, shift: context.shift.id, item: context.item.key,
     scope: `prove-${String(context.attempt)}:${final}`, label: `${changeLabel(context.change)} attempt ${String(context.attempt)}` });
-  const gate = await tools.sonar.gate(options);
-  const issues = await tools.sonar.issues(options);
-  const current = await tools.sonar.gate(options);
-  if (JSON.stringify(current) !== JSON.stringify(gate)) throw new Unavailable('SonarQube analysis changed while reading issues');
+  const { gate, issues } = await checkedAnalysis(tools, pull.number, final, async () => {
+    const gate = await tools.sonar.gate(options);
+    const issues = await tools.sonar.issues(options);
+    const current = await tools.sonar.gate(options);
+    if (JSON.stringify(current) !== JSON.stringify(gate)) throw new Unavailable('SonarQube analysis changed while reading issues');
+    return { gate, issues };
+  });
   const path = await evidence(context, `sonar-${String(context.attempt)}`, { commit: final, gate, issues });
   const open = await reopenChecked(tools, pull.number, final);
   const result = { commit: final, gate, issues, evidence: path, pull: open, reanalyses };

@@ -3,6 +3,7 @@ import { basename, resolve } from 'node:path';
 import { endLine, logLine, logMessage, logWord, shiftName, startLine } from './log.js';
 import { budgetReason, releaseUnusedAttemptReservations } from './meter.js';
 import type { Shift } from '../durable/index.js';
+import { untouchedOutcome, untouchedSummary } from '../durable/untouched.js';
 import { BudgetExceeded } from '../durable/index.js';
 import { checkCanary, finishCanary, storedGate } from './canary.js';
 import { decideOutcome } from './outcome.js';
@@ -74,7 +75,7 @@ function nightState(tools: Tools, options: RunShiftOptions, shift: Shift, signal
     failures: { message: '', count: 0 }, active: new Map(), lastProgress: tools.clock.now().getTime(),
     lastIdle: Math.floor(idleMs / 900_000) * 900_000, progress: Promise.resolve() };
 }
-async function finishItems(night: Night, expiredReason?: string): Promise<void> {
+async function finishItems(night: Night): Promise<void> {
   const { tools } = night;
   const closures: ((window: ReturnType<typeof closingWindow>) => Promise<void>)[] = [];
   for (const item of changeItems(tools, night.shift.id, true)) await guardClosure(tools, item, async () => {
@@ -85,12 +86,15 @@ async function finishItems(night: Night, expiredReason?: string): Promise<void> 
       facts.status = 'unavailable';
       facts.unavailable = facts.budgetExceeded ? 'the money left for this night does not pay for another attempt' : item.reason;
     }
-    const decision = expiredReason && facts.status !== 'verified'
-      ? { outcome: 'not_checked' as const, sentence: expiredReason, blockedBy: [] } : decideOutcome(facts);
+    const decision = decideOutcome(facts);
     closures.push(window => guardClosure(tools, item, () => closeAtEnd(context, facts, decision, window)));
   });
   const window = closingWindow(tools);
+  const before = tools.durable.ledger.events(0, { shift: night.shift.id, kind: 'outcome' }).length;
   for (const close of closures) await close(window);
+  const untouched = tools.durable.ledger.events(0, { shift: night.shift.id, kind: 'outcome' }).slice(before).filter(untouchedOutcome);
+  const last = untouched.at(-1);
+  if (last) tools.log.append(untouchedSummary(last, untouched.length), 'SKIPPED');
   try { await window.attempt(() => finishCanary(tools, night.shift)); }
   catch (error) { emit(night, 'canary-close-failed', `Canary pull request could not be closed: ${error instanceof Error ? error.message : String(error)}`, 'WARN'); }
 }
@@ -141,7 +145,14 @@ async function retire(tools: Tools, options: RunShiftOptions, shift: Shift, sign
   logLine(tools, shift.id, 'END', `Closing expired shift ${shift.id}: ${reason}.`);
   settleResumed(tools, shift);
   signal.throwIfAborted();
-  await finishItems(night, reason);
+  const unsubscribe = tools.durable.ledger.onEvent(event => {
+    if (event.shift !== shift.id) return;
+    const word = logWord(event);
+    if (word) tools.log.append({ ...event, message: logMessage(tools, event) }, word);
+    options.onEvent?.(event);
+  });
+  try { await finishItems(night); }
+  finally { unsubscribe(); }
   for (const item of tools.durable.ledger.openItems(shift.id)) tools.durable.ledger.closeItem(item.key, 'not_checked', reason);
   tools.durable.ledger.endShift(shift.id);
   await report(night);

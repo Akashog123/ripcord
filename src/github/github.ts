@@ -21,7 +21,7 @@ export interface GitHubOptions extends RetryOptions {
   redact: Redactor;
 }
 export interface PushOptions { hub: Pick<Hub, 'git'>; commit: string; branch: string; expected: string }
-export interface PullRequestOptions { branch: string; base: string; head: string; title: string; body: string; draft: boolean }
+export interface PullRequestOptions { branch: string; base: string; head: string; title: string; body: string; draft: boolean; beforeCreate?: () => Promise<void> }
 const viewedRequest = z.object({ number: z.number().int().positive(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), headRefOid: z.string(), headRefName: z.string(), url: z.url(), isDraft: z.boolean(), baseRefName: z.string(), isCrossRepository: z.boolean(), body: z.string().optional(), mergeCommit: z.object({ oid: z.string() }).nullable().optional() });
 const pullRequest = viewedRequest.extend({ state: z.literal('OPEN') });
 export type PullRequest = z.infer<typeof pullRequest>;
@@ -201,6 +201,7 @@ export class GitHub {
       await withRetry(async () => {
         const found = await this.find(options.branch);
         if (found) { await this.verified(found.number, options); return; }
+        await options.beforeCreate?.();
         await this.gh(['pr', 'create', '--head', options.branch, '--base', options.base, '--title', options.title, '--body-file', body, ...(options.draft ? ['--draft'] : [])], false);
       }, this.options);
     }

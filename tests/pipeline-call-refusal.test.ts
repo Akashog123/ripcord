@@ -6,7 +6,7 @@ import { runShift } from '../src/pipeline/shift.js';
 import { withRecoveryNight } from './fixtures/pipeline-recovery.js';
 import { inspectionInput, planInput } from './fixtures/crew-data.js';
 
-const sentence = 'Not checked: the request to the crew costs more than the money set aside for one call.';
+const sentence = 'Not checked: One question to the crew would have cost more than its cap of $0.10.';
 function refused(): OmegaSpendBudgetExceededError {
   return new OmegaSpendBudgetExceededError({ status: 'block', dimension: 'usd', limit: 0.1, projected: 1 });
 }
@@ -67,6 +67,8 @@ it.each(['plan', 'inspect'] as const)('keeps a billed %s refusal as a verdict', 
     const item = await world.addItem();
     const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
     expect(result.decision?.outcome).toBe('gave_up');
+    expect(result.decision?.sentence).toContain('One question to the crew would have cost more than its cap of $0.10');
+    expect(result.facts.attempts.every(attempt => attempt.why === 'One question to the crew would have cost more than its cap of $0.10')).toBe(true);
     expect(call).toHaveBeenCalledTimes(2);
     expect(await attemptState(world.durable.journal, item.key, 2)).toMatchObject({ next: 3, left: 0 });
     expect(world.durable.ledger.reservations(item.key, '').reduce((sum, slot) => sum + (slot.settled ?? 0), 0)).toBe(2);

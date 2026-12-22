@@ -36,7 +36,7 @@ export interface ReportFacts {
   started: string; ended: string | null; plannedEnd: string; workedMinutes: number | null; idleMinutes: number | null;
   traces?: { id: string; file: string }[];
   starts?: { at: string; item: string }[];
-  restarts: { at: string; downMinutes: number | null; item: string | null; step: string | null; stoppedByHand?: boolean }[];
+  restarts: { at: string; downMinutes: number | null; interrupted: { item: string | null; step: string | null }[]; kept: number; stoppedByHand?: boolean }[];
   scope: { taken: number; left: Record<string, number> };
   baseline: { tests: number; files: number; checks: { name: string; state: 'green' | 'red' }[]; knownRed: { file: string; name: string }[]; unstable: { file: string; name: string }[]; excluded: { file: string; reason: string }[] } | null;
   canary: { result: 'rejected' | 'not_rejected' | 'unknown'; pull: string | null; conditions: string[] };

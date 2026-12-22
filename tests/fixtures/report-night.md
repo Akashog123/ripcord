@@ -42,8 +42,8 @@ Do not undo #7385 Reject encoded traversal in static files: a known flaw comes b
 
 **What we did not check**
 
-- Not checked (The model service was down when the body-buffer check was due): #7387 Bound request body buffering.
-- Not checked, because the undo changes installed packages: aaaaaaaaa8 Update the MIME database.
+- The model service was down when the body-buffer check was due: 1 change: #7387 Bound request body buffering.
+- The MIME database undo changes installed packages: 1 change: aaaaaaaaa8 Update the MIME database.
 - 4 changes are older than the window and were left out.
 - 2 changes are above the limit for one night and were left out.
 

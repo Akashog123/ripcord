@@ -4,30 +4,44 @@ import { origin, type BlameLine } from './git-data.js';
 import { originalRecounted, type Recounted } from './test-permissions.js';
 import { declarationKey, declaredTests, guardParts, type Declaration, type TestBlock } from './test-blocks.js';
 
-export function matchingDeclaration(text: string, test: TestRecord): Declaration | undefined {
-  const declarations = declaredTests(text);
-  return declarations.find(entry => declarationKey(entry) === declarationKey(test))
-    ?? declarations.findLast(entry => entry.computed && text.slice(0, entry.start).split('\n').length === test.line);
+interface DeclarationIndex { byKey: Map<string, Declaration>; computedByLine: Map<number, Declaration> }
+
+export function declarationIndex(text: string, entries = declaredTests(text)): DeclarationIndex {
+  const byKey = new Map<string, Declaration>();
+  const computedByLine = new Map<number, Declaration>();
+  for (const entry of entries) {
+    byKey.set(declarationKey(entry), entry);
+    if (entry.computed) computedByLine.set(text.slice(0, entry.start).split('\n').length, entry);
+  }
+  return { byKey, computedByLine };
+}
+
+export function matchingDeclaration(source: string | DeclarationIndex, test: TestRecord): Declaration | undefined {
+  const index = typeof source === 'string' ? declarationIndex(source) : source;
+  return index.byKey.get(declarationKey(test)) ?? index.computedByLine.get(test.line ?? -1);
 }
 
 export function inventoryMatches(text: string, tests: readonly TestRecord[]): boolean {
   if (/\b(?:test|it)\s*\(\s*[^\s'"`]/u.test(text)) return false;
-  return tests.every(test => matchingDeclaration(text, test) !== undefined);
+  const index = declarationIndex(text);
+  return tests.every(test => matchingDeclaration(index, test) !== undefined);
 }
 
 export function strictParts(text: string, tests: readonly TestRecord[]): Set<string> {
   const entries = declaredTests(text);
+  const index = declarationIndex(text, entries);
+  const parents = new Map(entries.map(entry => [JSON.stringify([...entry.parents, entry.name]), entry]));
   const parts = guardParts(text);
   const strict = new Set<string>();
   for (const entry of entries) {
     if (entry.computed && entries.filter(other => other.name === entry.name
       && JSON.stringify(other.parents) === JSON.stringify(entry.parents)).length > 1) strict.add(declarationKey(entry));
     const prefix = text.slice(text.lastIndexOf('\n', entry.start - 1) + 1, entry.start);
-    const parent = entries.findLast(parent => JSON.stringify([...parent.parents, parent.name]) === JSON.stringify(entry.parents));
+    const parent = parents.get(JSON.stringify(entry.parents));
     const expectedDepth = parent ? parent.depth + 2 : 0;
     if (/\b(?:for|while)\b/u.test(prefix) || entry.depth !== expectedDepth) strict.add(declarationKey(entry));
   }
-  for (const test of tests.filter(test => !matchingDeclaration(text, test))) {
+  for (const test of tests.filter(test => !matchingDeclaration(index, test))) {
     const line = test.line;
     const part = line === null ? undefined : parts.blocks.findLast(block => line >= block.line
       && line <= text.slice(0, block.end).split('\n').length);

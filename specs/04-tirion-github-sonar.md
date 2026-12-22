@@ -59,8 +59,10 @@ Uses the `gh` program with argument arrays, so that no token passes through our 
   closing comment or its recorded reanalysis identifies the closure as its own.
 - `commitCommitter(commit)` reads the remote committer when the hub lacks the branch head. The exact change trailer
   alone is not ownership: the committer must also match `commitAuthor` before replacing a branch.
-- `ensurePullRequest({ branch, base, head, title, body, draft })`: look for the open pull request of this branch first. Update
-  its text when it is there, else create it. Then read it back: it must be open, and its head must be `head`, else throw.
+- `ensurePullRequest({ branch, base, head, title, body, draft, beforeCreate? })`: look for the open pull request of this branch first. Update
+  its text when it is there, else create it. After the branch push, run `beforeCreate` directly before each creation
+  to check again for a person's merge or closure. Do not run this check when only updating an open request.
+  Then read it back: it must be open, and its head must be `head`, else throw.
   This makes a repeat after a crash harmless.
 - `mergePullRequest({ number, head, base }): Promise<string>`, used only by `ripcord undo`, checks the head and base and
   merges once with `--match-head-commit`. It returns the confirmed merge commit. After a temporary merge failure, read
@@ -80,7 +82,9 @@ Plain `fetch` to the SonarQube Cloud REST API. A token is optional and is sent o
 - `waitForPullRequest({ number, commit, timeoutMs, signal })` polls until the analysed commit is exactly `commit`. After
   `timeoutMs` (default 10 minutes) it throws `Unavailable`. Before reopening or requesting reanalysis and after reading
   the gate, check the request again. A merged request or moved head stops the change with the same person-action reason
-  as the final ready check, without spending an attempt or retrying a crashed step.
+  as the final ready check, without spending an attempt or retrying a crashed step. Before passing on a gate,
+  issues or final analysis-wait failure, read the request again: a person's merge or moved head takes precedence
+  over an apparent SonarQube outage. An unchanged request keeps the original failure.
 - `gate({ number, commit })` returns the status `OK`, `ERROR`, `WARN` or `NONE`, the conditions, and `newLines`. It reads the
   analysed commit again after the details, and throws `Unavailable` when it changed. Only `OK` passes.
 - `issues({ number })` pages through all open issues of the pull request: key, rule, message, file, line, type or quality,

@@ -1,5 +1,6 @@
 import { currentFiles } from './paths.js';
-import { PullChanged } from './sonar-analysis.js';
+import { closedPullReason, isPullChangedReason, PullChanged } from './sonar-analysis.js';
+import { isCrewCapReason } from '../durable/crew-cap.js';
 export { PullChanged } from './sonar-analysis.js';
 import { UnfinishedTirion, unfinishedTirion } from './unfinished-runs.js';
 import { BudgetExceeded, Unavailable, Verdict, type Step, type WorkItem } from '../durable/index.js';
@@ -97,6 +98,7 @@ async function rememberLesson(context: ItemContext, facts: ItemFacts): Promise<v
   };
   const before = facts.attempts.at(-2);
   const refusal = refusalDescription(before?.step ?? '', before?.evidence) ?? before?.why ?? 'required checks failed';
+  if (isCrewCapReason(refusal)) return;
   const words = (facts.attempts.at(-1)?.rewrite?.words || 'All required checks passed.').replace(/\s+/gu, ' ').trim();
   const sentences = words.split(/(?<=[.!?]) /u).filter(sentence => /[.!?]$/u.test(sentence));
   let worked = '';
@@ -170,7 +172,7 @@ async function confirmReadyPull(context: ItemContext, facts: ItemFacts): Promise
       try { await tools.github.reopenPullRequest(pull.number, facts.final); }
       catch (error) {
         if (error instanceof Unavailable) throw error;
-        throw new PullChanged('The pull request was closed and GitHub did not open it again.');
+        throw new PullChanged(closedPullReason);
       }
     }
   } catch (error) {
@@ -220,7 +222,7 @@ async function execute(context: PipelineContext, options: UndoChangeOptions): Pr
     const unfinished = unfinishedTirion(tools, item.key, reasonOf(result.evidence));
     if (unfinished) throw unfinished;
     const reason = reasonOf(result.evidence);
-    if (/^Not checked: a person (?:merged|closed|changed the branch of) pull request #\d+ (?:during the night|earlier, so this change is already rolled back)\.$/u.test(reason)) {
+    if (isPullChangedReason(reason)) {
       return recordClosure(context, await factsFor(context, canary), { outcome: 'not_checked', sentence: reason, blockedBy: [] });
     }
     return postpone(context, reason, result.retryAfterMs);

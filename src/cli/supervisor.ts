@@ -26,6 +26,11 @@ export interface SupervisorOptions extends WatchOptions {
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
 }
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const;
+export function commandEnvironment(context: Pick<StartContext, 'env' | 'hours' | 'limit'>): NodeJS.ProcessEnv {
+  return { ...context.env,
+    ...(context.hours === undefined ? {} : { SHIFT_DURATION_HOURS: context.hours }),
+    ...(context.limit === undefined ? {} : { MAX_USD_BUDGET: context.limit }) };
+}
 export function shiftArguments(context: Pick<StartContext, 'hours' | 'limit' | 'until'>): string[] {
   const args: string[] = [];
   for (const [name, value] of [['hours', context.hours], ['limit', context.limit]] as const) {
@@ -230,7 +235,7 @@ export async function startSupervisor(context: StartContext, options: Supervisor
   }
   if (!stored) {
     await repairReport(context, options);
-    if (!await (options.preflight?.() ?? preflight(context.paths.cwd, context.env, context.terminal))) return 1;
+    if (!await (options.preflight?.() ?? preflight(context.paths.cwd, commandEnvironment(context), context.terminal))) return 1;
   }
   const end = stored?.end ?? context.until ?? new Date(now() + Number(context.hours ?? loadConfig(context.env, context.paths.cwd).shiftDurationHours) * 3_600_000).toISOString();
   context.terminal.write(`Working until ${localTime(end)}. Ctrl+C stops it, the same command goes on. Report: runs/MORNING_REPORT.md`);

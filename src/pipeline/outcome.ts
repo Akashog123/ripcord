@@ -1,4 +1,5 @@
 import { countText } from '../durable/count.js';
+import { unfinishedReason, untouchedReason } from '../durable/untouched.js';
 import type { CommitRef, Outcome } from '../report/types.js';
 import type { ItemFacts } from './tools.js';
 import { pullRequest } from '../changes/history.js';
@@ -65,7 +66,10 @@ function notChecked(facts: ItemFacts): OutcomeDecision | null {
   if (facts.status === 'poisoned') return decision('not_checked', 'Not checked: a step crashed five times.');
   if (facts.undo?.state === 'gone') return decision('not_checked', 'Nothing of the change is left on main.');
   if (facts.budgetExceeded) return decision('not_checked', 'The money left for this night does not pay for another attempt.');
-  if (facts.ended && facts.status === 'pending') return decision('not_checked', 'Not checked: the night ended before all checks finished.');
+  if (facts.ended && facts.status === 'pending') {
+    const started = facts.started ?? (facts.attempts.length > 0 || facts.lastStep !== null || facts.writtenByTirion);
+    return decision('not_checked', started ? unfinishedReason : untouchedReason);
+  }
   return null;
 }
 

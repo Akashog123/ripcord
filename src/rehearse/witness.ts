@@ -10,7 +10,7 @@ import { failureSignature, testKey, type TestRecord } from './events.js';
 import { blame, introduced, origin, readVersion } from './git-data.js';
 import { runSuite, type SuiteResult } from './suite.js';
 import { declarationKey, declaredTests } from './test-blocks.js';
-import { matchingDeclaration } from './test-matching.js';
+import { declarationIndex, matchingDeclaration } from './test-matching.js';
 import { followFiles } from './trace-files.js';
 import { attributeDamage } from './witness-author.js';
 import { checkTests } from './own-tests.js';
@@ -90,7 +90,7 @@ export async function removedTests(options: {
     const after = await readVersion(options.hub, options.final, file);
     if (after === null) { removed.push(file); continue; }
     const next = new Set(declaredTests(after).map(declarationKey));
-    const before = await readVersion(options.hub, options.base, file) ?? '';
+    const before = declarationIndex(await readVersion(options.hub, options.base, file) ?? '');
     const parent = await blame(options.hub, options.change.parent, original);
     const changed = await blame(options.hub, options.change.commit, original);
     const own = introduced(parent, changed);
