@@ -122,7 +122,7 @@ test.runIf(process.platform !== 'win32')('an abort after direct exit still ends 
   controller.abort();
   const output = await result;
   expect(output.aborted).toBe(true);
-  expect(terminateProcessTree).toHaveBeenCalledWith(pids.parent, expect.any(Object));
+  expect(terminateProcessTree).toHaveBeenCalledWith(pids.parent);
   expect(isAlive(pids.grandchild)).toBe(false);
 });
 
