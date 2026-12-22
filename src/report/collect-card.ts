@@ -24,7 +24,7 @@ export function collectedCard(item: WorkItem, facts: ItemFacts): Card {
     gitDiff: trace?.gitDiff ?? [], git: facts.undo ? { state: facts.undo.state, conflicts: [...facts.undo.conflicts.source, ...facts.undo.conflicts.tests, ...facts.undo.conflicts.other] } : { state: 'unknown', conflicts: [] },
     attempts: facts.attempts.map(({ number, result, step, why, evidence, minutes }) => ({ number, result, step,
       why: refusalDescription(step ?? '', evidence) ?? why, minutes })),
-    tirion: tirionOf(facts), trace: trace ? { left: trace.leftCount ?? trace.left.length, added: trace.added,
+    tirion: tirionOf(facts), trace: trace ? { left: trace.leftCount ?? trace.left.length, added: trace.added, addedCount: trace.addedCount ?? trace.added.length,
       dropped: trace.dropped.map(entry => ({ ...entry, pr: null })), sameAsGit: trace.sameAsGit } : null,
     recounted: facts.recounted ?? [], sonarReanalyses: facts.sonarReanalyses ?? 0,
     noticed: facts.witness?.noticed ?? [], noticedCount: facts.witness?.noticedCount ?? facts.witness?.noticed.length ?? 0, suite: facts.witness?.suite ?? null,

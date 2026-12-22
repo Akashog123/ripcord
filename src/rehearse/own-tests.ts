@@ -11,7 +11,7 @@ import type { Baseline } from './baseline.js';
 import { followFiles } from './trace-files.js';
 import { foreignEdits, partLines, strictParts } from './test-matching.js';
 import { editHunks, recountEdits, sharedTestLines, type Recounted } from './test-permissions.js';
-import { preserveMixedBlocks } from './test-preservation.js';
+import { preserveMixedBlocks, restoredNames, type PreservationOrigins } from './test-preservation.js';
 export type { Recounted } from './test-permissions.js';
 
 export interface TestPlan { file: string; original: string; object: string | null; action: 'restore' | 'merged' | 'edit'; from: string; delete: boolean; content: string | null }
@@ -43,7 +43,7 @@ export async function planTests({ hub, base, change }: PlanOptions): Promise<Tes
   } finally { await hub.close(folder); }
 }
 
-function owned(block: TestBlock, lines: BlameLine[], own: Set<string>): boolean {
+function owned(block: TestBlock, lines: BlameLine[], own: ReadonlySet<string>): boolean {
   if (!block.text.trim()) return false;
   const end = block.line + block.text.trimEnd().split('\n').length - 1;
   return lines.some(line => own.has(origin(line)) && (block.protectedLines
@@ -76,8 +76,21 @@ function introducedBlock(block: TestBlock, old: ReadonlySet<string>, changed: Re
   return !old.has(block.key) && changed.has(block.key) && (!renamed || changed.get(block.key) === block.text);
 }
 
+function matchRestored(file: string, blocks: TestBlock[], next: ReadonlyMap<string, TestBlock>,
+  parent: string, changed: string, data: PreservationOrigins, problems: string[]): Map<string, TestBlock> {
+  const result = new Map(next);
+  for (const [key, previous] of restoredNames(blocks, parent, changed, data)) {
+    if (next.has(key)) continue;
+    const replacement = next.get(previous.key);
+    if (replacement) result.set(key, replacement);
+    else problems.push(`${file}: test "${previous.name}" existed before this change and may not disappear.`);
+  }
+  return result;
+}
+
 function protectBlocks(file: string, today: string, after: string, parent: string, changed: string,
-  lines: BlameLine[], own: Set<string>, strict: ReadonlySet<string>, renamed: boolean): string[] {
+  data: PreservationOrigins, strict: ReadonlySet<string>, renamed: boolean): string[] {
+  const { today: lines, own } = data;
   const before = guardParts(today);
   const next = guardParts(after);
   const old = new Set(guardParts(parent).blocks.map(block => block.key));
@@ -85,8 +98,9 @@ function protectBlocks(file: string, today: string, after: string, parent: strin
   const nextMap = new Map(next.blocks.map(block => [block.key, block]));
   const beforeMap = new Map(before.blocks.map(block => [block.key, block]));
   const problems = inventoryProblems(file, today, after, parent, changed);
-  const allNext = new Map(nextMap).set(next.prefix.key, next.prefix);
-  problems.push(...preserveMixedBlocks(file, [before.prefix, ...before.blocks], allNext, parent, changed, lines, own));
+  const allNext = matchRestored(file, before.blocks, nextMap, parent, changed, data, problems);
+  allNext.set(next.prefix.key, next.prefix);
+  problems.push(...preserveMixedBlocks(file, [before.prefix, ...before.blocks], allNext, data));
   if (!strict.has('outside') && withoutBlank(before.prefix.text) !== withoutBlank(next.prefix.text) && !owned(before.prefix, lines, own)) {
     problems.push(`${file}:1: the text before the first test was changed but has no lines from this change.`);
   }
@@ -165,7 +179,9 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
     const next = await readVersion(hub, after, file) ?? '';
     const parent = await readVersion(hub, change.parent, original) ?? '';
     const changed = await readVersion(hub, change.commit, original) ?? '';
-    const own = introduced(await blame(hub, change.parent, original), await blame(hub, change.commit, original));
+    const parentLines = await blame(hub, change.parent, original);
+    const changedLines = await blame(hub, change.commit, original);
+    const own = introduced(parentLines, changedLines);
     const lines = current === null ? await blame(hub, change.parent, original) : await blame(hub, base, file);
     const records = baseline?.files.find(entry => entry.file === file)?.tests ?? [];
     const patch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', base, after, '--', file]);
@@ -174,7 +190,8 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
     const normalized = next.split('\n');
     for (const line of counted) normalized[line.line - 1] = line.old;
     const strict = strictParts(today, records);
-    problems.push(...protectBlocks(file, today, normalized.join('\n'), parent, changed, lines, own, strict, file !== original));
+    problems.push(...protectBlocks(file, today, normalized.join('\n'), parent, changed,
+      { parent: parentLines, changed: changedLines, today: lines, own }, strict, file !== original));
     const parts = guardParts(today);
     const protectedOnly = new Set([parts.prefix, ...parts.blocks].filter(block => strict.has(block.key))
       .flatMap(block => partLines(block, today)));

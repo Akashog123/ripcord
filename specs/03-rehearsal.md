@@ -103,10 +103,10 @@ Documents in `change.files.other` that pass `isDocument` are allowed and exclude
 - `left`: lines of the undone change that are still in the candidate, with file, line and text. Blank lines and lines
   with only brackets or punctuation do not count.
   Within one diff hunk, each removed row excuses one added row differing only by one trailing comma (ignoring spaces at the ends), both for retained change lines and for restored older lines in `notRestored` and `olderLost`.
-  An equal line from a later commit excuses a retained change line only when that later line itself survives in the candidate.
-  File headers occur before the first `@@` of each file; inside hunks, every row starting with `+` or `-` is source, including `++` and `--` in the first column. Line numbers start at the hunk header's old and new positions.
+  An equal line from a later commit excuses a retained change line only when that later line itself survives in the candidate and is an added row in the diff from the parent to the candidate.
+  File headers occur before the first `@@` of each file; inside hunks, every row starting with `+` or `-` is source, including patch rows `+++new;` and `---old;`. Line numbers start at the hunk header's old and new positions.
 - `dropped`: lines of other, newer commits that the candidate no longer has, counted by commit with its title.
-- `added`: lines that are neither on the base commit nor in the version before the change. This is new code.
+- `added`: lines that are neither on the base commit nor in the version before the change. This is new code. The stored step keeps twenty rows and their full number in `addedCount`; cards show twelve rows and count all remaining rows. Older stored results without the number use the length of their stored list.
 - `sameAsGit`: for a control change, whether every source file equals Git's own undo, and the diff when not.
 This also was tried on two real rollbacks: 0 lines left, and "1 line from #6810 dropped", which was true.
 
@@ -136,11 +136,11 @@ version before the change, or delete it when the change added it), `merged` (Git
 parent version if nobody edited it later, otherwise Git's clean undo. Follow later renames without treating a later
 edit of a test body as part of the rename. For other files, protect each test and the text outside its children separately;
 ignore whitespace-only lines. A block without a line of the change (`git blame -w`) must otherwise stay the same.
-For mixed blocks and text outside tests, including helpers and loop-declared tests, only lines of the change may be removed, and only lines the change removed may be added back. Compare every nonblank row, including punctuation, by counts, and keep the other rows in today's order. The comma and shared-line recount exceptions below still apply.
+For mixed blocks and text outside tests, including helpers and loop-declared tests, candidate nonblank rows must follow today's rows in today's order, with only rows of the change optional, plus optional parent rows whose blame origins disappeared in the change. Restored rows keep parent order and their old places: the nearest preceding row with a known parent line must have a smaller parent line, and the nearest following one a larger line. Rows without parent origins impose no limit. Compare trimmed rows, including punctuation, using a set of possible positions rather than a first-match choice for repeated text. Keep only removed rows whose text occurs in the candidate. Check mixed blocks even when their names differ from the parent's. The comma and shared-line recount exceptions below still apply.
 Decode literal titles; identify a computed title by its name expression's source text. A unique computed title does not
 make its neighbours strict. Duplicate computed titles and declarations made in loops or unmatched helpers use the
 line-based rule only for their own blocks. A test introduced by the change belongs to it through its last line and the
-following blank line, regardless of blame alignment or later edits inside that test. It may be removed whole. A test
+following blank line, regardless of blame alignment or later edits inside that test. It may be removed whole, including later edits inside, unless it renamed an earlier test. When its declaration was introduced by the change and its current key is absent from the candidate, look at that place for a parent declaration absent from both the change and today. That earlier test must remain, and its candidate block is checked against today's block. A test
 that existed before the change or was added later may not disappear. No new test may appear unless the change removed it.
 
 A shared line may be adjusted only when Git marked it inside this undo's conflict region and the change's own diff

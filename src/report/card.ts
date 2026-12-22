@@ -147,7 +147,8 @@ function newLines(card: Card): ReadGroup[] {
   }
   const groups: ReadGroup[] = Array.from(files, ([file, code]) => ({ title: `Read these lines in ${file}, new in this rollback:`, lines: [], code }));
   const last = groups.at(-1);
-  if (last && entries.length > 12) last.more = entries.length - 12;
+  const count = card.trace?.addedCount ?? entries.length;
+  if (last && count > 12) last.more = count - 12;
   return groups;
 }
 function readGroups(card: Card): ReadGroup[] {

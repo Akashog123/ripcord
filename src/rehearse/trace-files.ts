@@ -36,11 +36,15 @@ export async function diffLines(hub: Hub, git: string, ours: string, files: read
     const patch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--unified=0', git, ours, '--', file]);
     let left = 0;
     let right = 0;
+    let inHunk = false;
     for (const row of patch.split('\n')) {
       const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/u.exec(row);
-      if (header) { left = Number(header[1]); right = Number(header[2]); }
-      else if (row.startsWith('-') && !row.startsWith('---')) lines.push({ file, line: left++, text: row.slice(1), side: 'git' });
-      else if (row.startsWith('+') && !row.startsWith('+++')) lines.push({ file, line: right++, text: row.slice(1), side: 'ours' });
+      if (header) { left = Number(header[1]); right = Number(header[2]); inHunk = true; }
+      else if (row.startsWith('diff --git ')) inHunk = false;
+      else if (!inHunk) continue;
+      else if (row.startsWith('-')) lines.push({ file, line: left++, text: row.slice(1), side: 'git' });
+      else if (row.startsWith('+')) lines.push({ file, line: right++, text: row.slice(1), side: 'ours' });
+      else if (row.startsWith(' ')) { left++; right++; }
       if (lines.length === 20) return lines;
     }
   }

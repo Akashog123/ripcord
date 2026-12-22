@@ -50,6 +50,17 @@ describe('answer-first cards', () => {
     expect(renderHtml(facts)).toContain('.technical{font-size:.85rem;');
   });
 
+  it.each([35, undefined])('counts new rows beyond the preview, including legacy count %s', addedCount => {
+    const facts = fullNight();
+    const added = Array.from({ length: 20 }, (_, index) => ({ file: 'src/a.mjs', line: index + 1, text: `extra${String(index)}();` }));
+    const card = makeCard(9, 'ready', { trace: { left: 0, added, dropped: [], sameAsGit: false,
+      ...(addedCount === undefined ? {} : { addedCount }) } });
+    for (const report of [renderCard(card, facts), renderHtml({ ...facts, cards: [card] }), renderMarkdown({ ...facts, cards: [card] })]) {
+      expect(report).toContain(`and ${String((addedCount ?? 20) - 12)} more`);
+      expect(report).not.toContain('extra12();');
+    }
+  });
+
   it('does not offer an undo command for an outcome that is not ready', () => {
     const facts = fullNight();
     for (const card of facts.cards.filter((item) => item.outcome !== 'ready')) {

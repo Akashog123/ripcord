@@ -3,6 +3,11 @@ import { Unavailable } from '../src/durable/index.js';
 import { refusalDescription, sameRefusal } from '../src/pipeline/refusals.js';
 import type { AttemptFacts } from '../src/pipeline/tools.js';
 import { prove } from '../src/pipeline/prove.js';
+import { emptyFacts } from '../src/pipeline/state.js';
+import { collectedCard } from '../src/report/collect-card.js';
+import { renderCard } from '../src/report/index.js';
+import type { Trace } from '../src/rehearse/trace.js';
+import { fullNight } from './fixtures/report-night.js';
 import { testBase, noticingTest, execute, noFolders, step, withWorld, written, verdictOf } from './fixtures/pipeline-world.js';
 
 it('traces, measures, inspects and publishes exactly the final commit', async () => {
@@ -47,6 +52,25 @@ it('counts and fingerprints all retained lines, including progress after twenty'
     const legacy = { trace: { left: [{ file: 'src/a.mjs', line: 1, text: 'old' }] } };
     expect(sameRefusal([attempt(1, legacy), attempt(2, legacy)])).toBe(true);
     expect(refusalDescription('trace', legacy)).toContain('1 line of the change was still there');
+  });
+}, 90_000);
+
+it('stores the full new-line count beside its shortened preview', async () => {
+  await withWorld(async world => {
+    const input = await written(world);
+    const added = Array.from({ length: 35 }, (_, index) => `export const extra${String(index)} = true;\n`).join('');
+    const commit = await world.repo.commit('undo with new source', { 'src/a.mjs': 'export const value = 1;\n'
+      + Array.from({ length: 8 }, (_, index) => `export const pad${String(index)} = 0;\n`).join('') + added });
+    input.tests = { commit };
+    const saved = await step(prove(world.context, input), 'trace').run({});
+    expect(saved).toMatchObject({ addedCount: 35, left: [] });
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Missing trace');
+    expect(saved.added).toHaveLength(20);
+    const facts = emptyFacts(world.context.change, 'unknown');
+    facts.trace = saved as unknown as Trace;
+    const card = collectedCard({ ...world.context.item, payload: { base: world.context.base } }, facts);
+    expect(card.trace?.addedCount).toBe(35);
+    expect(renderCard(card, fullNight())).toContain('and 23 more');
   });
 }, 90_000);
 

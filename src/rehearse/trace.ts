@@ -12,6 +12,7 @@ import { versionRows } from './trace-rows.js';
 export interface TraceLine { file: string; line: number; text: string }
 export interface Trace {
   leftCount?: number;
+  addedCount?: number;
   left: TraceLine[]; dropped: { commit: string; title: string; lines: number }[];
   added: TraceLine[]; sameAsGit: boolean | null; diff: string | null;
   gitDiff: GitDiffLine[]; untraceable: string[]; notRestored: TraceLine[]; olderLost: TraceLine[]; outside: string[];
@@ -50,7 +51,7 @@ function retainedChange(parent: BlameLine[], changed: BlameLine[], after: BlameL
   for (const line of after) {
     if (!retained.has(line) && !consume(inherited, text(line)) && consume(remaining, text(line))) retained.add(line);
   }
-  const surviving = counts(after, line => `${origin(line)}:${text(line)}`);
+  const surviving = counts(after.filter(line => added.has(line.line)), line => `${origin(line)}:${text(line)}`);
   const credit = counts(later.filter(line => consume(surviving, `${origin(line)}:${text(line)}`)), text);
   const excess = counts(after.filter(line => added.has(line.line)), text);
   for (const [key, count] of excess) excess.set(key, Math.max(0, count - (credit.get(key) ?? 0)));

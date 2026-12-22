@@ -12,7 +12,7 @@ export interface Card {
   git: { state: 'clean' | 'conflict' | 'gone' | 'unknown'; conflicts: string[] };
   attempts: { number: number; result: 'passed' | 'failed' | 'stopped'; step: string | null; why: string | null; minutes: number }[];
   tirion: { sessions: string[]; toolCalls: number; refused: number; minutes: number; micros: number; unknownCalls: number; estimated: boolean; words: string } | null;
-  trace: { left: number; added: { file: string; line: number; text: string }[]; dropped: (CommitRef & { lines: number })[]; sameAsGit: boolean | null } | null;
+  trace: { left: number; addedCount?: number; added: { file: string; line: number; text: string }[]; dropped: (CommitRef & { lines: number })[]; sameAsGit: boolean | null } | null;
   noticed: { file: string; name: string }[];
   noticedCount?: number;
   suite: { passed: number; failed: number; knownRed: number; skipped: number } | null;
