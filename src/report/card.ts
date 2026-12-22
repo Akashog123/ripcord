@@ -1,9 +1,11 @@
+import { attemptReason } from './attempt-reason.js';
 import type { Card } from './types.js';
-import { allowedUrl, duration, money, plural, utc, visibleControls } from './text.js';
+import { allowedUrl, duration, money, plural, visibleControls } from './text.js';
 import { commit, joinText, line, plainText, prose, type Text } from './presentation.js';
 import { normalize, type CardFacts } from './normalize.js';
-import { narrative, reference } from './names.js';
+import { commandTarget, narrative, reference } from './names.js';
 export { changeName, reference } from './names.js';
+import { reportTime } from './time.js';
 
 export const outcomes = {
   ready: 'Tested rollback', unwitnessed: 'Rollback, but no test shows a difference',
@@ -47,16 +49,23 @@ function suiteLines(card: Card): Text[] {
   const suite = card.suite;
   return [line`Suite: ${plural(suite.passed, 'test')} passed; ${suite.failed} failed; ${suite.knownRed} known red; ${suite.skipped} skipped.`];
 }
+function quotePreview(words: string): string {
+  if (words.length < 600) return words;
+  const prefix = words.slice(0, 600);
+  let boundary = prefix.length;
+  while (boundary > 0 && !/\s/u.test(prefix[boundary - 1] ?? '')) boundary--;
+  return prefix.slice(0, boundary).trimEnd() + '...';
+}
 function tirionLines(card: Card): Text[] {
   if (card.tirion === null) return [];
   const tirion = card.tirion;
   const sessions = tirion.sessions.length === 0 ? '' : tirion.sessions.join(', ') + '; ';
   const lines = [line`Tirion: ${sessions}${plural(tirion.toolCalls, 'tool call')}; ${tirion.refused} refused; ${duration(tirion.minutes)}; ${money(tirion.micros, tirion)}.`];
-  if (tirion.words.trim()) lines.push(line`Tirion's words, not checked by us: "${prose(tirion.words)}"`);
+  if (tirion.words.trim()) lines.push(line`Tirion's words, not checked by us: "${prose(quotePreview(tirion.words))}"`);
   return lines;
 }
 function evidenceLines(card: Card): Text[] {
-  const lines = [...controlLines(card), ...suiteLines(card), ...tirionLines(card)];
+  const lines = [...controlLines(card), ...suiteLines(card)];
   if (card.trace !== null) lines.push(line`Trace: ${plural(card.trace.left, 'line')} of the original source change left.`);
   if (card.sonar !== null) {
     lines.push(line`SonarQube: ${card.sonar.gate}.`);
@@ -72,14 +81,20 @@ function evidenceLines(card: Card): Text[] {
   }
   return lines;
 }
+function releaseLine(releasedIn: Card['releasedIn']): string {
+  if (releasedIn === null) return 'not released yet';
+  if (releasedIn === 'unknown') return 'release not known';
+  return 'first released in ' + releasedIn;
+}
 function metadataLines(card: Card, facts: CardFacts): Text[] {
   const conflicts = card.git.conflicts.length === 0 ? '' : '; conflicts: ' + card.git.conflicts.join(', ');
-  const release = card.releasedIn === null ? 'not released yet' : 'first released in ' + card.releasedIn;
+  const release = releaseLine(card.releasedIn);
   const lines = [line`Internal name: ${card.name}.`, line`Repository: ${facts.repo}. Change: ${commit(card.commit)}.`,
-    line`Written by ${card.author}, on main since ${utc(card.merged)}; ${release}.`,
-    line`Git: ${card.git.state}${conflicts}.`, line`Checks use base: ${commit(facts.base)}.`];
+    line`Written by ${card.author}, on main since ${reportTime(card.merged, facts.utcOffsetMinutes)}; ${release}.`,
+    line`Git: ${card.git.state}${conflicts}.`, line`Checks use base: ${commit(card.base)}.`];
+  if (card.base !== facts.base) lines.push(line`This differs from the night's base: ${commit(facts.base)}.`);
   if (card.final !== null) lines.push(line`Final commit: ${commit(card.final)}.`);
-  if (utc(card.testedAt) !== 'unknown') lines.push(line`Tested at ${utc(card.testedAt)}.`);
+  if (reportTime(card.testedAt) !== 'unknown') lines.push(line`Tested at ${reportTime(card.testedAt, facts.utcOffsetMinutes)}.`);
   if (card.checkMinutes !== null) lines.push(line`A new check takes ${duration(card.checkMinutes)}.`);
   if (card.branch !== null) lines.push(line`Branch: ${card.branch}.`);
   if (card.traceId !== null) lines.push(line`Trace id: ${card.traceId}.`);
@@ -92,7 +107,7 @@ function unknownLine(card: Card): Text[] {
     ['SonarQube', card.sonar === null], ['suite', card.suite === null], ['inspector', card.inspector === null],
     ['Tirion', card.tirion === null], ['trace', card.trace === null], ['Git comparison', card.control && card.trace?.sameAsGit == null],
     ['branch', card.branch === null], ['final commit', card.final === null], ['trace id', card.traceId === null],
-    ['commit date', utc(card.merged) === 'unknown'], ['test time', utc(card.testedAt) === 'unknown'], ['recheck duration', card.checkMinutes === null],
+    ['commit date', reportTime(card.merged) === 'unknown'], ['test time', reportTime(card.testedAt) === 'unknown'], ['recheck duration', card.checkMinutes === null],
     ['inspector text', card.inspector?.text === null], ['SonarQube new lines', card.sonar?.newLines === null],
   ];
   const unknown = fields.filter(([, missing]) => missing).map(([label]) => line`${label}`);
@@ -103,38 +118,72 @@ function unknownLine(card: Card): Text[] {
   for (const issue of card.sonar?.issues ?? []) {
     if (issue.line === null) unknown.push(line`line for ${issue.rule}`);
   }
-  return unknown.length === 0 ? [] : [line`Unknown: ${joinText(unknown, ', ')}.`];
+  return unknown.length === 0 ? [] : [line`Not recorded: ${joinText(unknown, ', ')}.`];
 }
 function attemptLine(attempt: Card['attempts'][number]): Text {
-  const detail = [attempt.step, attempt.why].filter((part): part is string => part !== null && part !== '').map((part) => line`${part}`);
-  const entries = [line`Attempt ${attempt.number}: ${attempt.result}`, ...detail, line`${duration(attempt.minutes)}`];
-  return line`${joinText(entries)}.`;
+  if (attempt.result === 'passed') return line`Attempt ${attempt.number} passed all checks in ${duration(attempt.minutes)}.`;
+  const steps: Record<string, string> = { suite: 'the full suite', sonar: 'SonarQube', rewrite: 'the rewrite', trace: 'the source trace', inspect: 'the inspection', witness: 'the test witness', tests: 'the target checks', revert: 'the Git undo' };
+  const step = attempt.step === null ? 'an unrecorded step' : steps[attempt.step] ?? attempt.step;
+  const detail = attemptReason(attempt.why, attempt.number);
+  const why = detail ? line`: ${detail}` : line`.`;
+  const end = detail && !/[.!?]$/u.test(detail) ? '.' : '';
+  return line`Attempt ${attempt.number} ${attempt.result} at ${step} after ${duration(attempt.minutes)}${why}${end}`;
 }
 interface ReadGroup { title: string; lines: Text[] }
 function readGroups(card: Card): ReadGroup[] {
   const groups = [
     { title: 'Not restored', lines: card.notRestored.map((entry) => line`${entry.file}:${entry.line}: ${entry.text}`) },
-    { title: 'Older lines lost', lines: card.olderLost.map((entry) => line`${entry.file}:${entry.line}: ${entry.text}`) },
+    { title: 'Also removed', lines: card.olderLost.length === 0 ? [] : [
+      line`This undo also takes out ${plural(card.olderLost.length, 'line')} that ${card.olderLost.length === 1 ? 'is' : 'are'} older than the change.`,
+      ...(card.inspector?.sawWholeDiff === true && card.inspector.verdict === 'no_objection' ? [line`The inspector saw it and had no objection.`] : []),
+      ...card.olderLost.map((entry) => line`${entry.file}:${entry.line}: ${entry.text}`),
+    ] },
     { title: 'Outside the change', lines: card.outside.map((path) => line`${path}`) },
   ];
   return groups.filter((group) => group.lines.length > 0);
 }
 function testLines(card: Card): Text[] {
   const noticed = card.noticed.length === 0 ? [line`No test is recorded as noticing this undo.`]
-    : card.noticed.map((test) => line`Tests that notice this undo: ${test.file}: ${test.name}`);
+    : [line`Tests that notice this undo:`, ...card.noticed.slice(0, 5).map((test) => line`${test.file}: ${test.name}`),
+      ...(card.noticed.length > 5 ? [line`and ${card.noticed.length - 5} more`] : [])];
   return card.unstable === 0 ? noticed : [...noticed, line`${plural(card.unstable, 'unstable test')} gave different results tonight and ${card.unstable === 1 ? 'was' : 'were'} not used.`];
+}
+function answerSentence(card: Card): Text {
+  let text = card.sentence;
+  const prefix = outcomes[card.outcome] + '.';
+  while (text.startsWith(prefix)) text = text.slice(prefix.length).trimStart();
+  return narrative(text, [card]);
+}
+export function technicalGroups(card: Card, facts: CardFacts): ReadGroup[] {
+  const metadata = metadataLines(card, facts);
+  const change = metadata.filter((value) => plainText(value).startsWith('Written by '));
+  const checked = metadata.filter((value) => /^(?:Git:|Tested at |A new check)/u.test(plainText(value)));
+  const made = metadata.filter((value) => plainText(value).startsWith('Lessons used:'));
+  const where = metadata.filter((value) => !change.includes(value) && !checked.includes(value) && !made.includes(value));
+  return [
+    { title: 'How it was made', lines: [...card.attempts.map(attemptLine), ...tirionLines(card), ...made] },
+    { title: 'What was checked', lines: [...evidenceLines(card), ...reanalysisLines(card), ...checked] },
+    { title: 'Where it is', lines: where },
+    { title: 'The change', lines: change },
+  ];
+}
+function reanalysisLines(card: Card): Text[] {
+  const count = card.sonarReanalyses ?? 0;
+  if (count <= 0) return [];
+  const times = ['once', 'twice'][count - 1] ?? String(count) + ' times';
+  return [line`SonarQube was asked again ${times}.`];
 }
 export interface CardSections { answer: Text[]; command: Text | null; tests: Text[]; read: Text[]; kept: Text[]; readGroups: ReadGroup[]; attempts: Text[]; technical: Text[] }
 export function cardSections(card: Card, facts: CardFacts): CardSections {
   return {
-    answer: [line`${outcomes[card.outcome]}. ${narrative(card.sentence, [card])}`, ...(card.flaw === null ? [] : [line`Known flaw: ${card.flaw}`])],
-    command: card.outcome === 'ready' ? line`ripcord undo ${card.name}` : null,
+    answer: [answerSentence(card), ...(card.flaw === null ? [] : [line`Known flaw: ${card.flaw}`])],
+    command: card.outcome === 'ready' ? line`npx ripcord undo ${commandTarget(card, facts)}` : null,
     tests: testLines(card),
     read: readLines(card),
     kept: card.kept.map((path) => line`Not undone on purpose: ${path}`),
     readGroups: readGroups(card),
     attempts: card.attempts.map(attemptLine),
-    technical: [...evidenceLines(card), ...metadataLines(card, facts), ...unknownLine(card)],
+    technical: [...tirionLines(card), ...evidenceLines(card), ...reanalysisLines(card), ...metadataLines(card, facts), ...unknownLine(card)],
   };
 }
 export function cardLines(card: Card, facts: CardFacts): Text[] {

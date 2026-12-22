@@ -169,6 +169,18 @@ test('A notice that becomes a skip is unstable rather than red twice', async () 
   });
 });
 
+test('Check minutes include one full final-tree suite and its checks, not the partial witness suite', async () => {
+  await withWitness(async (options, _repo, measure) => {
+    measure.mockResolvedValueOnce({ files: bRun(), durationMs: 120_000 })
+      .mockResolvedValueOnce({ files: aRun('pass'), durationMs: 600_000 });
+    const result = await runWitness(options);
+    expect(result.suite.durationMs).toBe(120_000);
+    expect(result.checkMinutes).toBeGreaterThanOrEqual(2);
+    expect(result.checkMinutes).toBeLessThan(10);
+    expect(measure).toHaveBeenCalledTimes(2);
+  });
+});
+
 test('No confirmation folder or extra suite is created when there is no notice', async () => {
   await withWitness(async (options, repo, measure) => {
     const folders = vi.spyOn(repo.hub, 'folder');

@@ -40,9 +40,10 @@ describe('evidence is not prose', () => {
       for (const output of [plain, visible(document), visible(md)]) {
         expect(output).toContain(value);
         expect(output).toContain('Written by ' + value);
-        expect(output).toContain('Tests that notice this undo: ' + value + ': ' + value);
+        expect(output).toContain('Tests that notice this undo:');
+        expect(output).toContain(value + ': ' + value);
         expect(output).toContain('Read these lines: ' + value + ':3: ' + value);
-        expect(output).toContain('Attempt 1: failed; suite; ' + value + '; 1 min.');
+        expect(output).toContain('Attempt 1 failed at the full suite after 1 min: ' + value);
         expect(output).toContain('rule: ' + value + ' (' + value + ':3)');
         expect(output).toContain('Model, note.');
       }

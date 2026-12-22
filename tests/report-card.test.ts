@@ -4,7 +4,7 @@ import type { Card } from '../src/report/index.js';
 import { fullNight, makeCard } from './fixtures/report-night.js';
 
 function details(document: string): string[] {
-  return Array.from(document.matchAll(/<details\b[^>]*>[\s\S]*?<\/details>/gu), (match) => match[0]);
+  return Array.from(document.matchAll(/<details class="card(?: danger)?">[\s\S]*?<\/details>/gu), (match) => match[0]);
 }
 function markers(card: Card): string[] {
   return [card.title, card.sentence, card.author, card.tirion?.words, card.inspector?.text, ...card.noticed.map((test) => test.name)]
@@ -19,23 +19,31 @@ function assertIsolated(snippets: string[], others: Card[]): void {
 }
 
 describe('answer-first cards', () => {
+  it.each([[null, 'not released yet'], ['unknown', 'release not known'], ['v1.2.3', 'first released in v1.2.3']] as const)(
+    'describes release %s consistently in the card and page', (releasedIn, expected) => {
+      const facts = fullNight(), card = makeCard(9, 'ready', { releasedIn });
+      for (const report of [renderCard(card, facts), renderHtml({ ...facts, cards: [card] }), renderMarkdown({ ...facts, cards: [card] })]) {
+        expect(report).toContain(expected);
+        expect(report).not.toContain('first released in unknown');
+      }
+    });
   it('orders the answer, returning tests, reading, attempts and a smaller technical block', () => {
     const facts = fullNight();
     const card = facts.cards[0];
     if (card === undefined) throw new Error('Router fixture missing.');
     const text = renderCard(card, facts);
-    expect(text.split('\n')[1]).toBe('Tested rollback. ' + card.sentence);
+    expect(text.split('\n')[1]).toBe(card.sentence);
     expect(text.indexOf(card.sentence)).toBeLessThan(text.indexOf('Tests that notice this undo:'));
     expect(text.indexOf('Tests that notice this undo:')).toBeLessThan(text.indexOf('Read these lines:'));
-    expect(text.indexOf('Read these lines:')).toBeLessThan(text.indexOf('Attempt 1:'));
-    expect(text.indexOf('Attempt 2:')).toBeLessThan(text.indexOf('Suite:'));
-    expect(text).toContain('ripcord undo c-aaaaaaaaa1');
+    expect(text.indexOf('Read these lines:')).toBeLessThan(text.indexOf('Attempt 1 failed'));
+    expect(text.indexOf('Attempt 2 passed')).toBeLessThan(text.indexOf('Suite:'));
+    expect(text).toContain('npx ripcord undo 7381');
     for (const report of [renderHtml(facts), renderMarkdown(facts)]) {
       const [first = ''] = details(report);
       const technical = first.indexOf('<details class="technical">');
       expect(technical).toBeGreaterThan(first.indexOf('Not undone on purpose:'));
-      expect(technical).toBeLessThan(first.indexOf('Attempt 1:'));
-      expect(first.indexOf('Attempt 2:')).toBeLessThan(first.indexOf('Suite:'));
+      expect(technical).toBeLessThan(first.indexOf('Attempt 1 failed'));
+      expect(first.indexOf('Attempt 2 passed')).toBeLessThan(first.indexOf('Suite:'));
       expect(first).toContain('<details class="technical"><summary>Technical details</summary>');
       expect(first).not.toMatch(/<details[^>]*\bopen\b/gu);
     }
@@ -59,9 +67,9 @@ describe('answer-first cards', () => {
     });
     for (const report of [renderCard(card, facts), renderHtml({ ...facts, cards: [card] }), renderMarkdown({ ...facts, cards: [card] })]) {
       for (const redundant of ['Blocked by: none.', 'Also lost: none.', 'Read these lines: none.', 'no reason recorded', 'Pull request link:', 'SonarQube link:', 'micros', '0 h ']) expect(report).not.toContain(redundant);
-      expect(report).toContain('Attempt 1: passed; suite; 38 s.');
+      expect(report).toContain('Attempt 1 passed all checks in 38 s.');
     }
-    expect(renderCard(card, facts)).toContain('Unknown: SonarQube, suite, inspector, Tirion, branch, final commit, trace id, test time, recheck duration.');
+    expect(renderCard(card, facts)).toContain('Not recorded: SonarQube, suite, inspector, Tirion, branch, final commit, trace id, test time, recheck duration.');
     expect(renderHtml(facts)).toContain('7 min; estimated $0.15.');
   });
 

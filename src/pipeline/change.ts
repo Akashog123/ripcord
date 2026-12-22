@@ -1,0 +1,233 @@
+import { UnfinishedTirion, unfinishedTirion } from './unfinished-runs.js';
+import { BudgetExceeded, Unavailable, Verdict, type Step, type WorkItem } from '../durable/index.js';
+import type { Hub, Folder } from '../git/hub.js';
+import { SnapshotRefused } from '../git/hub.js';
+import { meteredTools, withAttemptReservation } from './meter.js';
+import { refusalDescription, sameRefusal } from './refusals.js';
+import { decideOutcome, type OutcomeDecision } from './outcome.js';
+import * as defaults from './steps.js';
+import type { Steps } from './steps.js';
+import { applyAttemptStatus, contextFor, evidenceName, factsFor, json, payload, reasonOf, throwIfBudgetExceeded } from './state.js';
+import { changeLabel, outcomeLine, pullRequestTitle, stepLine } from './texts.js';
+import { branchName, keptName } from './names.js';
+import { waitingForCanary } from './canary-retry.js';
+import { outcomeWord } from './log.js';
+import { suiteFailure } from './step-text.js';
+import type { ItemFacts, PipelineContext, Tools } from './tools.js';
+
+export type { Steps } from './steps.js';
+export interface UndoChangeOptions {
+  item: WorkItem; tools: Tools; steps?: Steps; signal?: AbortSignal; canary?: ItemFacts['canary']; probeOnly?: boolean;
+}
+export interface ChangeResult {
+  status: 'closed' | 'postponed' | 'probed'; facts: ItemFacts; decision: OutcomeDecision | null;
+}
+function trackedTools(tools: Tools, folders: Set<Folder>): Tools {
+  const hub = new Proxy(tools.hub, { get(target, key) {
+    if (key === 'folder') return async (...args: Parameters<Hub['folder']>) => {
+      const folder = await target.folder(...args); folders.add(folder); return folder;
+    };
+    const member: unknown = Reflect.get(target, key);
+    return typeof member === 'function' ? member.bind(target) as unknown : member;
+  } });
+  return { ...tools, hub, workspace: { ...tools.workspace, hub,
+    prepare: tools.workspace.prepare.bind(tools.workspace), sweep: tools.workspace.sweep.bind(tools.workspace) } };
+}
+function timedSteps(context: PipelineContext, steps: readonly Step[], attempt: number): Step[] {
+  return steps.map(step => ({ ...step, run: async (prior, signal) => {
+    const started = context.tools.clock.now().getTime();
+    try {
+      const result = await step.run(prior, signal);
+      emitStep(context, step.id, attempt, started, result);
+      return result;
+    } catch (error) {
+      emitStep(context, step.id, attempt, started, null, error);
+      if (error instanceof SnapshotRefused) throw new Verdict({ reason: error.message, step: step.id });
+      throw error;
+    }
+  } }));
+}
+function failureReason(error: unknown): string {
+  if (error instanceof Verdict) return reasonOf(error.evidence);
+  return error instanceof Error ? error.message : 'The step returned an unexpected error';
+}
+function emitStep(context: PipelineContext, step: string, attempt: number, started: number, result: unknown, error?: unknown): void {
+  const seconds = Math.max(0, (context.tools.clock.now().getTime() - started) / 1000);
+  if (attempt === 0 && (step === 'revert' || (step === 'witness' && result === null && error === undefined))) return;
+  const refusal = error instanceof Verdict ? refusalDescription(step, error.evidence) : undefined;
+  const completedSuite = step === 'suite' && error instanceof Verdict ? suiteFailure(error.evidence, seconds) : undefined;
+  const detail = error === undefined ? { seconds, result } : { seconds, error: failureReason(error) };
+  let message = stepLine(context.change, step, attempt, context.shift.mode === 'drill', detail);
+  if (completedSuite) message = `${changeLabel(context.change)} attempt ${String(attempt)}: ${completedSuite}`;
+  if (refusal && !completedSuite?.includes('Failed checks:')) message = `${changeLabel(context.change)} attempt ${String(attempt)}: ${refusal}.`;
+  context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key,
+    level: error === undefined || error instanceof Verdict || error instanceof SnapshotRefused ? 'INFO' : 'WARN', kind: 'step-result',
+    data: { step, attempt, seconds, ok: error === undefined },
+    message });
+}
+type ItemContext = Pick<PipelineContext, 'tools' | 'item' | 'shift' | 'change'>;
+export async function postpone(context: ItemContext, evidence: string, retryAfterMs?: number): Promise<ChangeResult> {
+  const { tools, item } = context;
+  const count = tools.durable.ledger.eventCount(item.key, 'postponed');
+  const backoff = Math.min(1_800_000, tools.config.pollCooldownSeconds * 1000 * 2 ** Math.min(count, 12));
+  const pause = Math.max(backoff, retryAfterMs ?? 0) + Math.floor(Math.random() * 1000);
+  const until = new Date(tools.clock.now().getTime() + pause);
+  tools.durable.ledger.postpone(item.key, until, evidence);
+  const overloaded = /overload/iu.test(evidence);
+  const message = overloaded ? `The model server is overloaded. ${changeLabel(context.change)} waits ${String(Math.ceil(pause / 60_000))} min.`
+    : `${changeLabel(context.change)} waits ${String(Math.ceil(pause / 60_000))} min: ${evidence}.`;
+  tools.durable.ledger.appendEvent({ shift: item.shift, item: item.key, level: 'WARN', kind: 'postponed', message,
+    data: { until: until.toISOString(), retryAfterMs: retryAfterMs ?? null } });
+  const facts = await factsFor(context, 'unknown');
+  facts.status = 'unavailable'; facts.unavailable = evidence;
+  return { status: 'postponed', facts, decision: null };
+}
+async function rememberLesson(context: ItemContext, facts: ItemFacts): Promise<void> {
+  if (facts.status !== 'verified' || facts.attempts.length < 2) return;
+  await context.tools.lessons.remember({ key: context.item.key, files: context.change.files.source,
+    text: `Earlier attempt: ${facts.attempts.at(-2)?.why ?? 'required checks failed'}. Later attempt: ${facts.attempts.at(-1)?.rewrite?.words ?? 'all required checks passed'}` });
+}
+export async function closeChange(context: ItemContext, facts: ItemFacts, decision = decideOutcome(facts), signal?: AbortSignal): Promise<ChangeResult> {
+  const { tools, item } = context;
+  try {
+  const saved = await tools.durable.runSteps({ item: item.key, epoch: `close-${decision.outcome}`, ...(signal ? { signal } : {}), steps: [
+    { id: 'pull', run: async () => {
+      await finishPull(context, decision);
+      return null;
+    } }, { id: 'facts', run: async () => {
+    try { await rememberLesson(context, facts); }
+    catch (error) { tools.durable.ledger.appendEvent({ shift: item.shift, item: item.key, kind: 'lesson-save-failed', level: 'WARN',
+      message: `Lesson could not be saved: ${error instanceof Error ? error.message : String(error)}` }); }
+    return { path: await tools.evidence.write(evidenceName(item.shift, item.name, 'facts'), json(facts)) };
+  } }] });
+  throwIfBudgetExceeded(saved);
+  if (saved.status === 'unavailable') throw new Unavailable(saved.evidence, saved.retryAfterMs);
+  if (saved.status !== 'succeeded') throw new Error(`Could not save the change's final evidence: ${saved.status}: ${reasonOf(saved.evidence)}`);
+  return recordClosure(context, facts, decision);
+  } catch (error) {
+    signal?.throwIfAborted();
+    return fallbackClosure(context, facts, decision, error);
+  }
+}
+export function fallbackClosure(context: ItemContext, facts: ItemFacts, decision: OutcomeDecision, error: unknown): ChangeResult {
+  const pull = facts.pull;
+  const reference = pull ? `Pull request #${String(pull.number)} (${pull.url})` : `The pull request for branch ${branchName(context.change.commit)}`;
+  const warning = context.tools.redact(`${reference} may still be open. Final evidence or pull request update failed: ${error instanceof Error ? error.message : String(error)}.`);
+  context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key, kind: 'closure-failed', level: 'WARN', message: warning });
+  const final: OutcomeDecision = { ...decision, outcome: decision.outcome === 'ready' ? 'not_checked' : decision.outcome,
+    sentence: `${decision.sentence} ${warning}` };
+  return recordClosure(context, facts, final);
+}
+export function recordClosure(context: ItemContext, facts: ItemFacts, decision: OutcomeDecision): ChangeResult {
+  const { tools, item } = context;
+  tools.durable.ledger.closeItem(item.key, decision.outcome, decision.sentence);
+  tools.durable.ledger.appendEvent({ shift: item.shift, item: item.key, level: 'INFO', kind: 'outcome',
+    data: { word: outcomeWord(decision.outcome) },
+    message: outcomeLine(context.change, decision, context.shift.mode === 'drill')
+      + (decision.outcome === 'ready' && facts.pull ? ' ' + facts.pull.url : '') });
+  return { status: 'closed', facts, decision };
+}
+export async function finishPull(context: ItemContext, decision: OutcomeDecision): Promise<void> {
+  if (decision.outcome === 'ready') return;
+  const { tools, change } = context;
+  const finals: string[] = [];
+  for (let attempt = 1; attempt <= tools.config.maxAttemptsPerChange; attempt++) {
+    const commit = await tools.hub.kept(keptName(context.shift.id, change.commit, 'final', attempt));
+    if (commit) finals.push(commit);
+  }
+  if (!finals.length) return;
+  const pull = (await tools.github.openPullRequests()).find(pull => pull.headRefName === branchName(change.commit)
+    && pull.baseRefName === tools.target.baseBranch && !pull.isCrossRepository);
+  if (!pull || !finals.includes(pull.headRefOid)) return;
+  if (['unwitnessed', 'brings_back'].includes(decision.outcome)) {
+    if (!pull.isDraft) await tools.github.ensurePullRequest({ branch: pull.headRefName, base: pull.baseRefName,
+      head: pull.headRefOid, draft: true, title: pullRequestTitle(change), body: `${decision.sentence}\n\n${pull.body ?? ''}` });
+    return;
+  }
+  await tools.github.closePullRequest(pull.number, `Ripcord closed this: ${decision.sentence}`);
+}
+async function execute(context: PipelineContext, options: UndoChangeOptions): Promise<ChangeResult> {
+  const { tools, item } = context;
+  const steps = options.steps ?? defaults;
+  const canary = options.canary ?? 'unknown';
+  if (context.change.packages) return closeChange(context, await factsFor(context, canary), undefined, context.signal);
+  const probe = await tools.durable.runSteps({ item: item.key, epoch: 'probe',
+    steps: timedSteps(context, steps.probeSteps(context).filter(step => !options.probeOnly || step.id === 'revert'), 0), ...(context.signal ? { signal: context.signal } : {}) });
+  throwIfBudgetExceeded(probe);
+  if (probe.status === 'unavailable') return postpone(context, probe.evidence, probe.retryAfterMs);
+  let facts = await factsFor(context, canary);
+  if (probe.status !== 'succeeded' || facts.undo?.state === 'gone') {
+    facts.status = probe.status === 'poisoned' ? 'poisoned' : 'exhausted';
+    return closeChange(context, facts, undefined, context.signal);
+  }
+  if (options.probeOnly) return { status: 'probed', facts, decision: null };
+  const result = await attemptsFor(context, steps, canary);
+  throwIfBudgetExceeded(result);
+  if (result.status === 'unavailable') {
+    const unfinished = unfinishedTirion(tools, item.key, reasonOf(result.evidence));
+    if (unfinished) throw unfinished;
+    return postpone(context, reasonOf(result.evidence), result.retryAfterMs);
+  }
+  facts = await factsFor(context, canary);
+  applyAttemptStatus(facts, result);
+  if (facts.status === 'verified' && canary === 'unknown') return postpone(context, waitingForCanary);
+  return closeChange(context, facts, undefined, context.signal);
+}
+async function attemptsFor(context: PipelineContext, steps: Steps, canary: ItemFacts['canary']) {
+  const { tools, item } = context;
+  let result: Awaited<ReturnType<Tools['durable']['runAttempts']>> = { status: 'exhausted', attempts: 0, evidence: null, results: {} };
+  for (let limit = 1; limit <= tools.config.maxAttemptsPerChange; limit++) {
+    const facts = await factsFor(context, canary);
+    if (sameRefusal(facts.attempts)) return { ...result, evidence: facts.lastEvidence };
+    const failed = facts.attempts.filter(attempt => attempt.result === 'failed').length;
+    if (limit <= failed) continue;
+    result = await withAttemptReservation(tools, item.key, limit, () => tools.durable.runAttempts({ item: item.key, max: limit,
+      ...(context.signal ? { signal: context.signal } : {}),
+      write: (attempt, feedback) => {
+        const current = { ...context, attempt, feedback };
+        return timedSteps(current, steps.writeSteps(current, attempt), attempt);
+      },
+      prove: (attempt, written) => timedSteps(context, steps.proveSteps(context, attempt, written), attempt) }));
+    if (result.status !== 'exhausted') return result;
+  }
+  return result;
+}
+async function recoverChange(context: ItemContext, options: UndoChangeOptions, error: unknown): Promise<ChangeResult> {
+  options.signal?.throwIfAborted();
+  if (error instanceof BudgetExceeded) {
+    const facts = await factsFor(context, options.canary ?? 'unknown');
+    facts.budgetExceeded = true;
+    return closeChange(context, facts, undefined, options.signal);
+  }
+  const reason = error instanceof Error ? error.message : String(error);
+  const unfinished = error instanceof UnfinishedTirion ? error : unfinishedTirion(context.tools, options.item.key, reason);
+  if (unfinished) {
+    const facts = await factsFor(context, options.canary ?? 'unknown');
+    facts.status = 'unavailable'; facts.unavailable = unfinished.message;
+    return closeChange(context, facts, { outcome: 'not_checked', sentence: unfinished.message, blockedBy: [] }, options.signal);
+  }
+  if (error instanceof Unavailable) return postpone(context, error.message, error.retryAfterMs);
+  throw error;
+}
+export async function undoChange(options: UndoChangeOptions): Promise<ChangeResult> {
+  options = { ...options, item: options.probeOnly ? options.tools.durable.ledger.requireItem(options.item.key)
+    : options.tools.durable.ledger.takeItem(options.item.key) };
+  const folders = new Set<Folder>();
+  const tools = trackedTools(meteredTools(options.tools, options.item.key), folders);
+  const context = { item: options.item, tools, shift: tools.durable.ledger.requireShift(options.item.shift), change: payload(options.item).change };
+  try {
+    return await execute(await contextFor(options.item, tools, options.signal), options);
+  } catch (error) {
+    return await recoverChange(context, options, error);
+  } finally {
+    for (const folder of folders) {
+      try {
+        const result = await tools.hub.close(folder);
+        if (!result.removed) throw new Error(result.reason);
+      } catch (error) {
+        tools.durable.ledger.appendEvent({ shift: options.item.shift, item: options.item.key,
+          level: 'WARN', kind: 'folder-retained', message: `Could not remove ${folder.path}: ${error instanceof Error ? error.message : String(error)}` });
+      }
+    }
+  }
+}

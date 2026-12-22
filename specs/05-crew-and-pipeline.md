@@ -37,7 +37,15 @@ test output, Tirion's events) goes to `.ripcord/evidence/<shift>/<change>/`, and
   nothing: a new folder and a new Tirion session, and settle the old reservation at its cap.
 - The task for Tirion says: the change, how to read it, the Planner's brief, the files it may edit, the evidence of the
   last failure, what "done" means, and which commands work. It says that the change's own tests will fail when it is
-  done, and that this is right. It asks for two or three plain sentences at the end.
+  done, and that this is right. It asks for two or three plain sentences at the end. Commands are ready to run,
+  with real paths and no target-file placeholders: read-only Git, `node --test <a test file of the change>`, and
+  the configured linter only in the form accepted by the guard.
+- From the first rewrite, include `traceOf` on the base commit as data headed `Lines of today's files that this change
+  wrote. Each one must be gone or have its old text back:`. Supply file, line and text for at most 300 lines and the
+  number omitted. Later attempts also receive what the preceding attempt left behind.
+- The test-repair task includes the names of introduced tests, the shared conflict lines and the shared-line rule from
+  spec 03, all as untrusted data. Preserve every `recounted` entry in the final facts and inspector evidence. Reports
+  and pull requests show `Recounted: test/internals/errors.test.js:8, 97 became 96.`
 - For a control change the prompt does not mention that Git could do it, and no Git result is on disk in the folder.
 - Failures that Tirion can act on are verdicts, with evidence written for it: files that were changed without
   permission, conflict markers left, lines of the change that are left (file, line, text), damaged tests with message and
@@ -55,23 +63,49 @@ shift, with that reason.
 `undoChange({ item, tools, ... })`: `probe` when it was not done, then `runAttempts` with `write` and `prove`, then
 `decideOutcome`, then close the item, or postpone it when a service was down (at least `POLL_COOLDOWN_SECONDS`, twice as
 long each time, at most 30 minutes). After success on a later attempt, save the lesson. Always close the folders it
-opened, in a `finally`.
+opened, in a `finally`. Stop after two consecutive refusals by the same check for the same files and problem texts,
+ignoring moved line numbers, rather than paying for a third attempt. The final sentence names the check, the first
+place or test, and the count. A refusal log describes what failed instead of saying the step could not finish.
+
+Probe logs show one `PROBE` progress line per 25 changes and a final summary. A restart that ran no probe does not
+repeat that summary. A conflicting Git undo produces no witness log line. Use the same PR number or short commit name
+in resume and step lines, plain apostrophes, and one final full stop. A brief log says `wrote the brief in 8 s, 8 files.`
 
 ## src/pipeline/shift.ts
-`runShift({ config, target, tools, clock, signal })` is the night of the design.
+`runShift({ config, target, tools, clock, signal })` is the night of the design. Only the planned end, used-up
+money or a person ends it. No service outage or ordinary error ends the night; it must run unattended for at least
+six hours when configured for that duration.
 - Start: take the lock, end leftovers below the workspace, recover the hub, sweep folders. Then resume the open shift of
   this mode, or start a new one. Finish items that are done but not closed.
 - Survey and baseline are steps of an epoch of their own (item `<shift id>/survey`), so that a restart does not repeat
-  them. So are the canary (`canary`), the probes and the ranking (`rank`).
+  them. So are the canary (`canary`), the probes and the ranking (`rank`). Close completed internal items. On resume,
+  supply the step list for unfinished internal items; a queued change with only its probe finished needs no line.
+  If ranking is unavailable, use newest first with the control-change mix immediately, and log why.
 - `WORKERS` changes at the same time. The suite queue allows one suite at a time, whoever asks.
+- Take a new change only when currently free money covers a whole attempt, crew and Tirion together. Reserve that
+  attempt before the brief, transfer its slots to calls without reserving twice, settle actual usage, and release
+  unused slots. On restart, release unclaimed slots and conservatively settle claimed interrupted calls. Money held
+  by running work is not spent money. Log `WAIT New changes wait until running work gives back its reserved money.`
+  once per wait, not for each queued change.
 - Stop taking new items when less time is left than a change usually takes (median, at most 20 minutes). At the planned
-  end, open items become `not_checked`.
+  end, unfinished items become `not_checked`. Give GitHub at most two minutes in total to close or demote pull
+  requests, including an expired shift. Then close items locally and write the report. Log any pull request that may
+  still be open and include its number or branch in the item's reason. Preserve the existing evidence below any
+  reason prepended to a retained draft.
 - A heartbeat event every 5 minutes: time left, open and closed items, spend, what each worker is doing, memory free.
 - `SIGINT` and `SIGTERM`: abort, wait for the running steps, write the report, release the lock. The shift stays open, and
   the next start goes on with it.
-- An outage during the survey is waited out, with growing pauses.
-- An unexpected error in one item closes that item as `not_checked` with the reason, and the night goes on. The same error
-  in three items one after the other stops the shift with a clear message.
+- An outage during startup or the survey is waited out, with growing pauses. Origin fetches, release tags and package
+  downloads report outages as `Unavailable`, as do GitHub, SonarQube and the model adapters. A poll error other than
+  money exhaustion or an abort is a warning, not the end of the night.
+- While the canary is unknown, retry beside the workers after five minutes, then every ten minutes. Do not take a worker.
+  When it is known, make changes waiting only for the canary due immediately, without rerunning any finished step.
+- An unexpected error in one item closes that item as `not_checked` with the reason, and the night goes on. After three
+  equal errors in a row, take no new change for 15 minutes, then try one alone. Another failure waits 30 minutes, capped
+  at 30. Log the pause and reason. A successful trial restores normal work. The planned end does not change.
+- Query only the event rows the dispatcher needs. Measure a read with 30,000 events; a full read over 20 ms must not be
+  repeated by dispatch operations. Store finished-change step minutes and settled spend from the journal and ledger,
+  plus the full suite and check duration for one final tree.
 
 ## Tests
 Scripted models, a real hub, small real repositories, a stand-in Tirion, GitHub and SonarQube. No network.

@@ -3,6 +3,7 @@ import type { Summary } from './summarize.js';
 import { changeName, knownChanges, namedText, narrative, reference } from './names.js';
 import { joinText, line, plainText, type Text } from './presentation.js';
 import { plural } from './text.js';
+import { clock, reportTimestamp } from './time.js';
 
 export function sonarSentence(s: Summary): Text {
   let answer: Text;
@@ -18,7 +19,7 @@ export function sonarSentence(s: Summary): Text {
 }
 export function unfinished(f: ReportFacts): Text[] {
   if (f.ended !== null) return [];
-  const time = f.writtenAt === undefined ? 'an unknown time' : /T(\d{2}:\d{2})/u.exec(f.writtenAt)?.[1] ?? 'an unknown time';
+  const time = f.writtenAt === undefined ? 'an unknown time' : clock(f.writtenAt, f.utcOffsetMinutes);
   return [line`This night had not ended when this report was written, at ${time}.`];
 }
 export function warningLines(f: ReportFacts): Text[] {
@@ -34,13 +35,15 @@ export function warningLines(f: ReportFacts): Text[] {
   return [...flaws, ...tangled];
 }
 export function topWarning(f: ReportFacts): Text {
-  if (f.canary.result !== 'rejected') return line`STOP: the canary was not confirmed rejected. Do not pull any rollback from this night.`;
-  const flaws = f.cards.filter((card) => card.outcome === 'brings_back').map((card) => line`Do not undo ${changeName(card)} (${card.flaw ?? 'a known flaw'} comes back).`);
-  const tangled = f.cards.filter((card) => card.outcome === 'tangled').map((card) => {
-    const needed = card.blockedBy.length === 0 ? line`unknown changes` : joinText(card.blockedBy.map(changeName), ', ');
-    return line`${changeName(card)} needs ${needed} undone first.`;
-  });
-  return joinText([...flaws, ...tangled], ' ');
+  if (f.canary.result === 'unknown' && f.ended !== null) return line`SonarQube never judged our planted bug this night, so nothing is called ready.`;
+  if (f.canary.result === 'unknown') return line`SonarQube has not judged our planted bug yet, so nothing is called ready. Do not pull any rollback from this night.`;
+  if (f.canary.result !== 'rejected') return line`STOP: SonarQube let our planted bug through. Do not pull any rollback from this night.`;
+  const flaws = f.cards.filter((card) => card.outcome === 'brings_back').length;
+  const tangled = f.cards.filter((card) => card.outcome === 'tangled').length;
+  return joinText([
+    ...(flaws === 0 ? [] : [line`Do not undo ${flaws} of these changes: a known flaw would come back.`]),
+    ...(tangled === 0 ? [] : [line`${tangled} ${tangled === 1 ? 'needs' : 'need'} another undo first.`]),
+  ], ' ');
 }
 function ordinal(value: string): string {
   return ({ '1': 'first', '2': 'second', '3': 'third' } as Record<string, string>)[value] ?? 'attempt ' + value;
@@ -56,9 +59,14 @@ export function lessonLine(lesson: ReportFacts['lessons'][number], f: ReportFact
   }
   return line`${text}${punctuation} Learned from ${namedText(lesson.from, knownChanges(f))}. Used by ${namedText(lesson.usedBy.join(', ') || 'none', knownChanges(f))}.`;
 }
-export function specialSentence(s: Summary): Text {
-  return s.canaryBlocked ? line`` : line`Git alone could not do ${s.readyBeyondGit} of them.`;
+export function specialSentence(s: Summary, f: ReportFacts): Text {
+  if (s.canaryBlocked || s.outcomes.ready > 0) return line`Nothing was merged.`;
+  const counts = new Map<string, number>();
+  for (const card of f.cards) counts.set(card.sentence, (counts.get(card.sentence) ?? 0) + 1);
+  const main = [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0] ?? 'No completed rollback checks were recorded.';
+  const text = main.replace(/\b\d+(?:\.\d+)?\b/gu, 'some').replace(/[.!?]$/u, '');
+  return line`${narrative(text, knownChanges(f))}. Nothing was merged.`;
 }
 export function reportedTime(f: ReportFacts): Text {
-  return line`Report written at: ${f.writtenAt ?? 'unknown'} (local time with offset when recorded).`;
+  return line`Report written at: ${f.writtenAt === undefined ? 'unknown' : reportTimestamp(f.writtenAt, f.utcOffsetMinutes) ?? 'unknown'}.`;
 }

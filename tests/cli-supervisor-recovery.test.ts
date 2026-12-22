@@ -1,0 +1,138 @@
+import { EventEmitter } from 'node:events';
+import type { ChildProcess } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { startSupervisor, type SupervisorOptions } from '../src/cli/supervisor.js';
+import { locations } from '../src/cli/paths.js';
+import { nightLog } from '../src/cli/night-log.js';
+import { terminal } from './fixtures/cli-world.js';
+import { withDirectory } from './fixtures/repo.js';
+
+type End = 'crash' | 'crash-after-end' | 'spawn-error' | 'throw' | number;
+function world(root: string, endings: End[], resumed = true) {
+  const io = terminal(), waits: number[] = [];
+  let time = Date.parse('2026-12-22T21:00:00Z'), active = resumed;
+  const end = new Date(time + 4 * 3_600_000).toISOString();
+  const preflight = vi.fn(() => Promise.resolve(true));
+  const spawn = vi.fn((args: string[]): ChildProcess => {
+    const ending = endings.shift();
+    if (ending === undefined) throw new Error('Unexpected start: ' + args.join(' '));
+    if (ending === 'throw') throw new Error('EAGAIN');
+    const events = new EventEmitter();
+    const child = Object.assign(events, { connected: true, kill: () => true }) as unknown as ChildProcess;
+    queueMicrotask(() => {
+      if (ending === 'spawn-error') { events.emit('error', new Error('ENOMEM')); return; }
+      if (ending !== 3) events.emit('message', { type: 'shift', id: 'stored' });
+      if (ending === 'crash-after-end') time = Date.parse(end) + 1;
+      if (ending === 0) active = false;
+      if (typeof ending === 'number') events.emit('message', { type: 'ended', code: ending });
+      events.emit('exit', typeof ending === 'number' ? ending : 7, null);
+      events.emit('disconnect');
+    });
+    return child;
+  });
+  const options: SupervisorOptions = { spawn, preflight, now: () => time, readShift: () => active ? { id: 'stored', end } : null,
+    sleep: ms => { waits.push(ms); time += ms; return Promise.resolve(); } };
+  return { io, waits, spawn, preflight, options,
+    context: { paths: locations(root, {}), env: {}, terminal: io.output, hours: '1', limit: '5' } };
+}
+it('never checks or refuses a resumed night, pins its arguments and recovers from repeated busy exits outside the crash allowance', async () => {
+  await withDirectory(async root => {
+    const state = world(root, [3, 3, 3, 3, 3, 3, 'crash', 0]);
+    state.preflight.mockResolvedValue(false);
+    expect(await startSupervisor(state.context, state.options)).toBe(0);
+    expect(state.preflight).not.toHaveBeenCalled();
+    expect(state.waits).toEqual([60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 5000]);
+    expect(state.spawn.mock.calls.every(([args]) => args.join(' ') === '--shift stored')).toBe(true);
+    expect(state.io.lines.filter(line => line.includes('workspace is busy'))).toHaveLength(1);
+    expect(state.io.lines.filter(line => line.includes('crew goes on'))).toHaveLength(1);
+    expect(state.io.lines[0]).toMatch(/^Working until \d{2}:\d{2}\. Ctrl\+C/u);
+  });
+});
+it('waits fifteen minutes and resets the crash allowance instead of abandoning an open night', async () => {
+  await withDirectory(async root => {
+    const state = world(root, ['crash', 'crash', 'crash', 'crash', 'crash', 'crash', 'crash', 0]);
+    expect(await startSupervisor(state.context, state.options)).toBe(0);
+    expect(state.waits).toEqual([5000, 10000, 20000, 40000, 60000, 900_000, 5000]);
+    expect(state.spawn).toHaveBeenCalledTimes(8);
+  });
+});
+it.each(['spawn-error', 'throw'] as const)('recovers from an operating-system spawn failure: %s', async failure => {
+  await withDirectory(async root => {
+    const state = world(root, [failure, 0]);
+    expect(await startSupervisor(state.context, state.options)).toBe(0);
+    expect(state.waits).toEqual([5000]);
+    expect(state.spawn).toHaveBeenCalledTimes(2);
+  });
+});
+it('repeats the last redacted crew error when it gives up', async () => {
+  await withDirectory(async root => {
+    const state = world(root, Array.from({ length: 6 }, () => 'crash'), false);
+    state.context.env = { FIXTURE_TOKEN: 'fixture-secret' };
+    const spawn = state.spawn;
+    state.options.spawn = args => {
+      if (spawn.mock.calls.length === 0) nightLog(state.context.paths, state.context.env, state.io.output).append({ sequence: 0,
+        time: '2026-12-22T21:00:00Z', shift: '-', kind: 'crew-error', level: 'ERROR', message: 'fixture-secret origin failed', data: null });
+      return spawn(args);
+    };
+    expect(await startSupervisor(state.context, state.options)).toBe(1);
+    expect(state.io.lines.at(-1)).toContain('Last error: [redacted] origin failed');
+    expect(state.io.lines.at(-1)).not.toContain('fixture-secret');
+  });
+});
+it('does not blame an earlier night when killed crews leave no ERROR line', async () => {
+  await withDirectory(async root => {
+    await mkdir(join(root, 'runs'));
+    await writeFile(join(root, 'runs', 'night-shift.log'), '2026-12-21T21:00:00+00:00 ERROR    earlier night\n');
+    const state = world(root, Array.from({ length: 6 }, () => 'crash'), false);
+    expect(await startSupervisor(state.context, state.options)).toBe(1);
+    expect(state.io.lines.at(-1)).not.toContain('Last error:');
+  });
+});
+it('refuses a new night before spawning when preflight gives a definite no', async () => {
+  await withDirectory(async root => {
+    const state = world(root, [], false);
+    state.preflight.mockResolvedValue(false);
+    expect(await startSupervisor(state.context, state.options)).toBe(1);
+    expect(state.preflight).toHaveBeenCalledOnce();
+    expect(state.spawn).not.toHaveBeenCalled();
+  });
+});
+it('survives a log that cannot be opened and prints the restart line anyway', async () => {
+  await withDirectory(async root => {
+    await mkdir(join(root, 'runs', 'night-shift.log'), { recursive: true });
+    const state = world(root, ['crash', 0]);
+    expect(await startSupervisor(state.context, state.options)).toBe(0);
+    expect(state.io.lines.join('\n')).toContain('Starting it again (1 of 5).');
+    expect(state.spawn).toHaveBeenCalledTimes(2);
+  });
+});
+it('lets a person stop during a retry wait and does not start another crew', async () => {
+  await withDirectory(async root => {
+    const state = world(root, [3]);
+    state.options.sleep = () => { process.emit('SIGINT'); return Promise.resolve(); };
+    expect(await startSupervisor(state.context, state.options)).toBe(130);
+    expect(state.spawn).toHaveBeenCalledOnce();
+    expect(state.io.lines.at(-1)).toBe('Stopped. The same command goes on with this shift.');
+  });
+});
+it.each([0, 'crash'] as const)('restarts a crew that dies after the end exactly once: %s', async ending => {
+  await withDirectory(async root => {
+    const state = world(root, ['crash-after-end', ending]);
+    expect(await startSupervisor(state.context, state.options)).toBe(ending === 0 ? 0 : 1);
+    expect(state.waits).toEqual([5000]);
+    expect(state.spawn.mock.calls).toEqual([[['--shift', 'stored']], [['--shift', 'stored']]]);
+    expect(state.preflight).not.toHaveBeenCalled();
+  });
+});
+it('uses the stored planned end, retries once there to finish the report and stops if the workspace stays busy', async () => {
+  await withDirectory(async root => {
+    const state = world(root, Array.from({ length: 241 }, () => 3));
+    expect(await startSupervisor(state.context, state.options)).toBe(1);
+    expect(state.waits).toHaveLength(240);
+    expect(state.waits.reduce((sum, ms) => sum + ms, 0)).toBe(4 * 3_600_000);
+    expect(state.spawn).toHaveBeenCalledTimes(241);
+    expect(state.io.lines.at(-1)).toContain('planned end has passed');
+  });
+});

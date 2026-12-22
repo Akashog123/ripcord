@@ -31,25 +31,44 @@ resources. Both come from the same facts object, which is built from the ledger,
 written by a model except the headline, which is checked.
 
 Order of the report:
-1. **Headline and one sentence.** Then the vital signs in one line each: hours worked, idle time, restarts, changes in
-   scope and left out, spend, base commit, SonarQube canary rejected or not.
-2. **The numbers:** tested rollbacks, of these how many Git could not do; the control group (`Tirion matched Git's exact
-   undo in N of M`); rejected by SonarQube; repaired on a later attempt.
-3. **Pull these if you must:** a table of ready rollbacks. Change, title, written because of, tests that notice, pull
-   request.
-4. **Do not pull these:** `brings_back`, then `tangled` with the names of what must go first.
-5. **No test would notice:** `unwitnessed`.
-6. **3:40 AM confessions:** what went wrong, in plain words and with numbers: `gave_up` with the reason, `not_checked`,
-   crashes, outages, objections of the inspector that were right and wrong, time wasted, known red and unstable tests of
-   the base commit. When there is nothing, say which kinds of trouble were looked for.
-7. **What the crew learned:** the lessons, with the change that used them.
-8. **The cards,** one after the other, folded with `<details>` in Markdown.
-9. **How to check this report:** the commands to repeat one rollback, the log file, the trace file, the commit.
+1. **RIPCORD, repository and night, headline and one sentence.** Count usable rollbacks, say how many Git alone could
+   not do, and that nothing was merged. Four numbers follow immediately: ready, Git could not do, matches with Git,
+   and spend with its estimate or lower-bound qualification. Then the warning about changes not to undo and the
+   comparison sentence, once. Missing canary approval withholds ready announcements and undo commands everywhere.
+2. **The night**, only with recorded `spans?: { name: string; from: string; to: string }[]`. A self-contained inline SVG
+   packs overlapping intervals into the fewest worker rows. Blue filled bars mean ready, grey outlines other outcomes;
+   each links to its card and names the change and outcome in a title. Full local hours, restart lines and dated outage
+   bands accompany an accessible text description. Scroll the chart, not the page, to keep bars at least 3 px wide.
+   Markdown has an hour-by-hour table of finishes, ready finishes and events instead.
+3. **Pull these if you must:** Change (number and title, linked), Git alone, Tests that notice, Undo it. Below 640 px
+   HTML rows stack without sideways scrolling. The command stays on one line and is selectable in one click.
+4. **Do not pull these:** `brings_back`, then `tangled` with dependencies, not orders. Omit the section when empty.
+5. **No test would notice:** `unwitnessed`, only when present.
+6. **3:40 AM confessions:** five conditional groups: What we got wrong, What we could not do, What we did not check,
+   What was already broken, Where the time went. Use human descriptions of scope exclusions; unknown codes stay code.
+   Group repeated events with a count and first and last times. At most 12 entries, then a count pointing to the log.
+   Say which kinds of trouble were checked and absent, not which empty group headings exist.
+7. **What the crew learned:** lessons with the changes that used them, only when present.
+8. **The numbers:** a short SonarQube paragraph, small outcome table and label/value vital signs. Include pending
+   results; leave out unknown durations rather than displaying a finished night. Derive aggregates in `summarize`.
+9. **The cards:** folded, answer once, command, at most five tests and the count of more, lines to read and files kept.
+   Closed technical details group How it was made, What was checked, Where it is, The change. Quote Tirion's words as
+   unchecked, preserve evidence, and name missing fields once. Explain older lines removed and inspector coverage.
+10. **How to check this report:** numbered show, real Git diff, log with shift, and undo commands, then evidence limits,
+    recorded versions, and full commit ids in one folded table. Disallowed links are explained once at the end.
+
+Times use the runner's optional `utcOffsetMinutes`, falling back explicitly to UTC, independent of the rendering
+computer's time zone. Use the shared `localTimestamp` formatter. Mention the zone once at the top. Shorten visible
+commit ids to ten characters except in the checking section; keep full values in HTML title attributes. Remove a
+trailing pull number from a title only when the same number already precedes it. Internal change ids belong only in
+commands, technical details and card anchors. An open night says so; unknown repository names are not displayed.
 
 Style: plain sentences, a little dry humour in the headline and the confessions, no emoji, no em dashes, no sales
 words. Never "proven", "guaranteed", "safe". Escape everything that comes from the repository, in Markdown and in HTML.
-HTML: near-black background, one blue, system fonts, readable at 360 px and on paper, tables scroll by themselves, real
-headings and table headers.
+HTML: near-black background, one blue, greys and muted red only for forbidden undos, system fonts, at most 880 px wide.
+Use space and typography rather than boxes, tabular numerals, visible focus, text contrast at least 4.5:1, real headings
+and table headers. Readable at 360 px and on paper with dark text on white and details open. Evidence remains escaped,
+including SVG titles and links; no scripts, external resources or executable repository content.
 
 `REPORT_WEBHOOK_URL`: when set, post `{ text, counts, reportPath }` once, with a time limit of 10 seconds. A failure is a
 line in the log and nothing more. The URL never appears anywhere.

@@ -15,7 +15,7 @@ describe('repository text boundaries', () => {
       sonar: { gate: 'ERROR', newLines: null, issues: [{ rule: hostile, message: hostile, file: hostile, line: null }], url: 'javascript:alert(1)' },
       pull: { number: 1, url: 'https://github.com.evil.invalid/" onclick="bad', draft: false },
     });
-    const facts = { ...fullNight(), cards: [card], baseTitle: hostile, sentence: hostile, confessions: [{ at: 'invalid', text: hostile }] };
+    const facts = { ...fullNight(), cards: [card], baseTitle: hostile, sentence: hostile, confessions: [{ kind: 'step-result', item: card.name, at: 'invalid', text: hostile }] };
     const md = renderMarkdown(facts);
     const document = renderHtml(facts);
     expect(renderCard(card, facts)).toContain(hostile.replace('\r\n', '\\r\\n')
@@ -32,12 +32,14 @@ describe('repository text boundaries', () => {
     expect(md).not.toMatch(/(?<!\\)<script>/u);
     expect(document).not.toMatch(/<script|onclick=|href="javascript:|href="https:\/\/github\.com\.evil/gu);
     expect(document).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
-    expect(document).toContain('link withheld');
+    expect(document).toContain('Links are left out where their recorded destination is not allowed.');
+    expect(document.match(/Links are left out/gu)).toHaveLength(1);
+    expect(document).not.toContain('link withheld');
     const table = md.split('## Pull these if you must')[1]?.split('## Do not pull these')[0] ?? '';
     const row = table.split('\n').find((line) => line.startsWith('| #7381')) ?? '';
     expect(row.match(/(?<!\\)\|/gu)).toHaveLength(5);
     expect(row).toContain(String.raw`\| \`code\` \<script>`);
-    expect(row).toContain('ripcord undo ' + card.name);
+    expect(row).toContain('npx ripcord undo ' + String(card.pr));
   });
 
   it.each([

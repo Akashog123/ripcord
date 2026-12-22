@@ -15,5 +15,5 @@
     "resolveJsonModule": true,
     "allowJs": true
   },
-  "include": ["src", "tests", "*.config.ts", "*.config.js"]
+  "include": ["src", "tests", "scripts/copy-assets.mjs", "*.config.ts", "*.config.js"]
 }

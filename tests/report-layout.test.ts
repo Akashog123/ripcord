@@ -14,21 +14,23 @@ describe('morning reading layout', () => {
     expect(list).toContain('<dd>2 h 14 min</dd>');
     expect(list).toContain('<dd>estimated $1.14</dd>');
     expect(list).not.toContain(' | ');
-    const table = renderMarkdown(facts).split('| Fact | Value |')[1]?.split('## The numbers')[0] ?? '';
+    const table = renderMarkdown(facts).split('| Fact | Value |')[1]?.split('## The cards')[0] ?? '';
     for (const label of labels) expect(table).toContain('| ' + label + ' |');
     expect(table).not.toContain('\n\n|');
     expect(document).toContain('.vitals{display:grid;grid-template-columns:');
   });
 
-  it('gives the three numbers standalone labels and an unbroken comparison on phones', () => {
+  it('gives the four numbers standalone labels and an unbroken comparison on phones', () => {
     const document = renderHtml(fullNight());
-    expect(document).toContain('<strong>2</strong>tested rollbacks');
-    expect(document).toContain('<strong>1</strong>of these Git could not do');
-    expect(document).toContain('<strong>2 of 3</strong>matched Git&#39;s own undo');
+    expect(document).toContain('<strong>2</strong>ready');
+    expect(document).toContain('<strong>1</strong>Git could not do');
+    expect(document).toContain('<strong>2 of 3</strong>same as Git&#39;s own undo');
     expect(document).toContain('.number strong{display:block;white-space:nowrap;overflow-wrap:normal;');
     expect(document).toContain('@media(max-width:400px)');
     expect(document).toContain('.number strong{font-size:1.25rem}');
-    expect(document.indexOf('<dl')).toBeLessThan(document.indexOf('<div class="numbers">'));
+    expect(document).toContain('<strong>$1.14</strong>estimated');
+    expect(document.match(/class="number"/gu)).toHaveLength(4);
+    expect(document.indexOf('<div class="numbers">')).toBeLessThan(document.indexOf('<dl'));
   });
 
   it('shortens every visible commit while preserving full ids in tooltips and the checking section', () => {

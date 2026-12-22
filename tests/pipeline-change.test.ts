@@ -1,0 +1,168 @@
+import { expect, it, vi } from 'vitest';
+import { BudgetExceeded, Unavailable, Verdict } from '../src/durable/index.js';
+import { undoChange } from '../src/pipeline/change.js';
+import { SnapshotRefused } from '../src/git/hub.js';
+import { contextFor, evidenceName, factsFor } from '../src/pipeline/state.js';
+import { meteredTools } from '../src/pipeline/meter.js';
+import { nightWorld } from './fixtures/night-world.js';
+import { temporary } from './helpers.js';
+
+it.each(['revert', 'plan', 'rewrite', 'trace'])('closes typed budget exhaustion in %s without reporting a crash or retrying', async stage => {
+  const world = await nightWorld(await temporary(), { onStep: (_name, step) => {
+    if (step === stage) throw new BudgetExceeded();
+  } });
+  try {
+    const item = await world.addItem();
+    const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(result.status).toBe('closed');
+    expect(result.facts.budgetExceeded).toBe(true);
+    expect(world.durable.ledger.requireItem(item.key)).toMatchObject({ outcome: 'not_checked', reason: 'The budget for this night is used up' });
+    expect(world.durable.ledger.events().filter(event => event.kind === 'crashed')).toEqual([]);
+    expect(world.durable.ledger.events().filter(event => event.kind === 'poisoned')).toMatchObject([
+      { data: { step: stage, starts: 1, reason: 'The budget for this night is used up' } },
+    ]);
+    expect(await world.durable.journal.list({ taskId: item.key, status: 'failed' })).toEqual([]);
+  } finally { await world.close(); }
+});
+
+it('retries a verdict, keeps its evidence and saves a lesson after success', async () => {
+  const world = await nightWorld(await temporary());
+  try {
+    const item = await world.addItem();
+    const remember = vi.spyOn(world.tools.lessons, 'remember');
+    const original = world.steps.proveSteps;
+    world.steps.proveSteps = (context, attempt, written) => attempt === 1
+      ? [{ id: 'trace', run: () => { throw new Verdict({ reason: 'Lost the later guard' }); } }]
+      : original(context, attempt, written);
+    const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(result.decision?.outcome).toBe('ready');
+    expect(result.facts.attempts.map(attempt => attempt.result)).toEqual(['failed', 'passed']);
+    expect(result.facts.attempts[0]?.why).toBe('Lost the later guard');
+    expect(remember).toHaveBeenCalledOnce();
+  } finally { await world.close(); }
+});
+
+it('keeps a failed inspection and its location in the facts handed to report consumers', async () => {
+  const world = await nightWorld(await temporary());
+  const inspection = { verdict: 'objection', sawWholeDiff: true, side: 'base', file: 'src/a.mjs', line: 1,
+    failingCase: 'Later guard lost', text: 'Keep the guard', traceId: 'inspector-trace' } as const;
+  const proveSteps = world.steps.proveSteps;
+  world.steps.proveSteps = (...args) => proveSteps(...args).map(step => step.id !== 'inspect' ? step : {
+    ...step, run: () => { throw new Verdict({ reason: 'Inspector objection', inspection }); },
+  });
+  try {
+    const item = await world.addItem();
+    const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(result.decision?.outcome).toBe('gave_up');
+    expect(result.facts.inspection).toEqual(inspection);
+    expect(await world.tools.evidence.read(evidenceName(item.shift, item.name, 'facts'))).toMatchObject({ inspection });
+  } finally { await world.close(); }
+});
+
+it('keeps a named overload delay without spending an attempt', async () => {
+  let down = true;
+  const world = await nightWorld(await temporary(), { onStep: (_name, step) => {
+    if (step === 'rewrite' && down) throw new Unavailable('The model server is overloaded', 359000);
+  } });
+  try {
+    const item = await world.addItem();
+    const first = await undoChange({ item, tools: world.tools, steps: world.steps });
+    expect(first.status).toBe('postponed');
+    expect(Date.parse(world.durable.ledger.requireItem(item.key).notBefore ?? '') - world.clock.now().getTime()).toBeGreaterThanOrEqual(359000);
+    expect(world.durable.ledger.events().some(event => event.message === 'The model server is overloaded. #100 waits 6 min.')).toBe(true);
+    down = false;
+    const second = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(second.facts.attempts).toHaveLength(1);
+    expect(second.decision?.outcome).toBe('ready');
+  } finally { await world.close(); }
+});
+
+it('recovers the final commit of a failed attempt from its kept name', async () => {
+  const world = await nightWorld(await temporary(), { scenarios: ['gave_up'] });
+  try {
+    const item = await world.addItem();
+    const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(result.decision?.outcome).toBe('gave_up');
+    expect(result.facts.final).toBe('c'.repeat(40));
+    expect((await factsFor(await contextFor(item, world.tools), 'rejected')).attempts).toHaveLength(2);
+  } finally { await world.close(); }
+});
+
+it('treats a refused snapshot as feedback for the next attempt', async () => {
+  const world = await nightWorld(await temporary(), { onStep: (_name, step, attempt) => {
+    if (step === 'rewrite' && attempt === 1) throw new SnapshotRefused('Git could not add a new link');
+  } });
+  try {
+    const item = await world.addItem();
+    const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(result.decision?.outcome).toBe('ready');
+    expect(result.facts.attempts[0]?.why).toBe('Git could not add a new link');
+    expect(world.durable.ledger.events().some(event => event.kind === 'step-result' && event.message.includes('Git could not add a new link'))).toBe(true);
+  } finally { await world.close(); }
+});
+
+it('closes and warns without losing verified evidence when only lesson storage fails', async () => {
+  const world = await nightWorld(await temporary());
+  try {
+    const item = await world.addItem();
+    const original = world.steps.proveSteps;
+    world.steps.proveSteps = (context, attempt, written) => attempt === 1
+      ? [{ id: 'trace', run: () => { throw new Verdict({ reason: 'Lost a guard' }); } }]
+      : original(context, attempt, written);
+    const remember = vi.spyOn(world.tools.lessons, 'remember').mockRejectedValueOnce(new Unavailable('Lesson store offline'));
+    expect((await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' })).decision?.outcome).toBe('ready');
+    expect(world.durable.ledger.requireItem(item.key).closed).not.toBeNull();
+    expect(remember).toHaveBeenCalledOnce();
+    expect(world.durable.ledger.events(0, { item: item.key, kind: 'lesson-save-failed' })).toHaveLength(1);
+  } finally { await world.close(); }
+});
+
+it('postpones preparation while another item holds the remaining budget', async () => {
+  const world = await nightWorld(await temporary());
+  try {
+    const item = await world.addItem();
+    const other = world.durable.ledger.addItem({ shift: item.shift, name: 'other', title: 'Other work', payload: null });
+    const budget = world.tools.config.maxUsdBudget * 1_000_000;
+    world.durable.ledger.reserve({ id: 'other-work', item: other.key, source: 'tirion', capMicros: budget, budgetMicros: budget });
+    const prepare = world.tools.workspace.prepare;
+    world.tools.workspace.prepare = async base => {
+      await meteredTools(world.tools, item.key).crew.rankChanges([]);
+      return prepare(base);
+    };
+    const first = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(first.status).toBe('postponed');
+    expect(first.facts.budgetExceeded).toBe(false);
+    expect(first.facts.unavailable).toBe('Other work has reserved the rest of the budget');
+    expect(world.durable.ledger.requireItem(item.key).closed).toBeNull();
+    expect(await world.durable.journal.list({ taskId: item.key })).toEqual([]);
+    world.durable.ledger.settle('other-work', 0);
+    expect((await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' })).decision?.outcome).toBe('ready');
+    expect(world.durable.ledger.events().some(event => ['crashed', 'poisoned'].includes(event.kind))).toBe(false);
+  } finally { await world.close(); }
+});
+
+it('records an unknown crew price without inventing spent money', async () => {
+  const world = await nightWorld(await temporary());
+  try {
+    const item = await world.addItem();
+    let unknownCalls = 0;
+    world.tools.crew.spent = () => ({ microDollars: 0, unknownCalls });
+    world.tools.crew.rankChanges = () => { unknownCalls += 1; return Promise.resolve({ order: [], source: 'crew', repaired: [] }); };
+    await meteredTools(world.tools, item.key).crew.rankChanges([]);
+    expect(world.durable.ledger.spentMicros('night')).toBe(0);
+    expect(world.durable.ledger.events(0, { item: item.key, kind: 'cost-unknown' })).toHaveLength(1);
+  } finally { await world.close(); }
+});
+
+it('settles a crew reservation even when the call throws', async () => {
+  const world = await nightWorld(await temporary());
+  try {
+    const item = await world.addItem();
+    let spent = 0;
+    world.tools.crew.spent = () => ({ microDollars: spent, unknownCalls: 0 });
+    world.tools.crew.spentMicros = () => spent;
+    world.tools.crew.rankChanges = () => { spent += 17; return Promise.reject(new Unavailable('offline')); };
+    await expect(meteredTools(world.tools, item.key).crew.rankChanges([])).rejects.toThrow('offline');
+    expect(world.durable.ledger.spentMicros('night')).toBe(17);
+  } finally { await world.close(); }
+});

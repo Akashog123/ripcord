@@ -18,7 +18,7 @@ export interface CrewDeps {
 }
 export interface RankInput {
   name: string; pr: number | null; title: string; date: string; files: string[];
-  probe: 'clean' | 'conflict' | 'gone'; witness: string | null; laterCommits: number; released: boolean;
+  probe: 'clean' | 'conflict' | 'gone'; witness: string | null; laterCommits: number; released: boolean | null;
 }
 export interface PlanInput {
   change: { name: string; title: string; commit: string; parent: string; pr: number | null };

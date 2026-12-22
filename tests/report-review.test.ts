@@ -30,7 +30,7 @@ describe('independent review regressions', () => {
     const card = makeCard(1, 'ready', { author: 'Mina Chen', merged: '2026-05-01T19:01:59Z' });
     const facts = { ...fullNight(), cards: [card] };
     for (const output of [renderCard(card, facts), renderHtml(facts), renderMarkdown(facts)]) {
-      expect(output).toContain('Written by Mina Chen, on main since 2026-05-01 19:01 UTC');
+      expect(output).toContain('Written by Mina Chen, on main since 2026-05-01 19:01');
       expect(output).not.toContain('Merged by');
       expect(output).not.toContain('Merged at');
     }

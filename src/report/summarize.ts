@@ -32,8 +32,8 @@ export function summarize(input: ReportFacts) {
     unfinished: facts.ended === null,
     attemptMinutes: 0, failedAttemptMinutes: 0, stoppedAttemptMinutes: 0, tirionMinutes: 0, unknownTirion: 0, checkMinutes: 0, unknownChecks: 0,
     workedMinutes: facts.workedMinutes, idleMinutes: facts.idleMinutes,
-    restarts: facts.restarts.length, downtimeMinutes: facts.restarts.reduce((n, restart) => n + restart.downMinutes, 0),
-    outageMinutes: facts.outages.reduce((n, outage) => n + outage.minutes, 0),
+    restarts: facts.restarts.length, downtimeMinutes: facts.restarts.some(restart => restart.downMinutes === null) ? null : facts.restarts.reduce((n, restart) => n + (restart.downMinutes ?? 0), 0),
+    outageMinutes: facts.outages.some(outage => outage.minutes === null) ? null : facts.outages.reduce((n, outage) => n + (outage.minutes ?? 0), 0),
     leftOut: Object.values(facts.scope.left).reduce((n, count) => n + count, 0),
   };
   for (const card of facts.cards) {

@@ -55,7 +55,7 @@ describe('plain-text Markdown readability', () => {
     ] });
     const text = renderMarkdown({ ...fullNight(), cards: [card] });
     expect(text).toContain('&lt;/summary>&lt;script>bad&lt;/script>');
-    expect(text).toContain('<summary>Technical details</summary>\n\nAttempt 1:');
+    expect(text).toContain('<summary>Technical details</summary>\n\n**How it was made**\n\nAttempt 1 failed at the full suite');
     expect(text).not.toContain('<p><small>');
     expect(text).not.toMatch(/(?<!\\)<script>/u);
     expect(text).toContain('\\[x\\](javascript:bad)');
@@ -64,7 +64,7 @@ describe('plain-text Markdown readability', () => {
     const facts = fullNight();
     const text = renderMarkdown(facts);
     expect(text).not.toContain('&#');
-    expect(text).toContain('Do not undo #7385 (CVE-2026-12345 comes back)');
+    expect(text).toContain('CVE-2026-12345 comes back. Do not undo #7385 Reject encoded traversal in static files.');
     expect(text.split("Tirion matched Git's exact undo")).toHaveLength(2);
     expect(renderHtml(facts).split('Tirion matched Git&#39;s exact undo')).toHaveLength(2);
   });

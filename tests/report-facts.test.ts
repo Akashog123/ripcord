@@ -39,7 +39,8 @@ describe('report facts regressions', () => {
     expect(confessions).not.toContain('Kept the later route prefix');
     expect(report).toContain('Tirion\'s words, not checked by us:');
     expect(report).not.toContain('No later attempt was recorded.');
-    expect(report).toContain('when they were recorded.');
+    expect(report).toContain('<details><summary>Full commit ids</summary>');
+    expect(report).toContain('| #7381 Example change 1: final | not recorded |');
     expect(report).toContain('Log: runs/night-shift.log');
   });
   it('shows empty comparison sides and withdrawn objections explicitly', () => {
@@ -50,7 +51,7 @@ describe('report facts regressions', () => {
     expect(renderMarkdown(facts)).toContain('The inspector first objected, then took it back:');
   });
   it('shows unfinished time and pending results without inventing completion', () => {
-    const facts = { ...emptyNight(), ended: null, writtenAt: '2026-12-22T03:12:00+05:30', scope: { taken: 17, left: {} } };
+    const facts = { ...emptyNight(), ended: null, writtenAt: '2026-12-22T03:12:00+05:30', utcOffsetMinutes: 330, scope: { taken: 17, left: {} } };
     for (const text of [renderMarkdown(facts), renderHtml(facts)]) {
       expect(text).toContain('This night had not ended when this report was written, at 03:12.');
       expect(text).toContain('17 changes were taken but have no result yet.');
@@ -76,7 +77,7 @@ describe('report facts regressions', () => {
     expect(plainText(namedText('(' + card.name + ')', [card]))).toBe('(#7381 Example change 1)');
     const uppercase = { ...card, name: 'c-ABCDEF1234' };
     expect(plainText(namedText('(c-ABCDEF1234)', [uppercase]))).toBe('(#7381 Example change 1)');
-    const facts = { ...fullNight(), cards: [], changes: [card], confessions: [{ at: fullNight().started, text: card.name + ': kept for another night.' }] };
+    const facts = { ...fullNight(), cards: [], changes: [card], confessions: [{ kind: 'postponed', item: card.name, at: fullNight().started, text: card.name + ': kept for another night.' }] };
     expect(renderMarkdown(facts)).toContain('#7381 Example change 1: kept for another night.');
   });
   it('uses judged and unanswered Sonar counts without inventing a rejection', () => {
@@ -111,7 +112,7 @@ describe('report facts regressions', () => {
   it.each([
     ['rejected', 'rejected our planted bug, as it should'],
     ['not_rejected', 'let our planted bug through: nothing below is called ready'],
-    ['unknown', 'not checked yet'],
+    ['unknown', 'never judged our planted bug this night'],
   ] as const)('explains the SonarQube planted bug result: %s', (result, value) => {
     const facts = { ...fullNight(), canary: { result, pull: null, conditions: [] } };
     expect(renderMarkdown(facts)).toContain('| SonarQube test | ' + value + ' |');
@@ -122,9 +123,10 @@ describe('report facts regressions', () => {
     const mistakes = report.split('**What we got wrong**')[1]?.split('**What we could not do**')[0] ?? '';
     for (const number of [7381, 7384, 7385, 7386]) expect(Array.from(mistakes.matchAll(new RegExp('#' + String(number), 'gu')))).toHaveLength(1);
     const top = report.split('| Fact | Value |')[0] ?? '';
-    expect(top).toContain('# 2 tested rollbacks waiting for a person');
-    expect(top).toContain('Git alone could not do 1 of them.');
-    expect(top).toContain('**Do not undo #7385 (CVE-2026-12345 comes back). #7384 needs #7401 undone first.**');
+    expect(top).toContain('# 2 tested rollbacks are waiting, 1 of them beyond what Git can undo');
+    expect(top).toContain('Nothing was merged.');
+    expect(top).not.toContain('Git alone could not do 1 of them.');
+    expect(top).toContain('[**Do not undo 1 of these changes: a known flaw would come back. 1 needs another undo first.**](#do-not-pull-these)');
     expect(top.indexOf('Do not undo')).toBeLessThan(top.indexOf("Tirion matched Git's exact undo"));
     expect(top).not.toContain('Keep these on main');
     expect(report).toContain('Learned from the first attempt at #7381, used in the second.');

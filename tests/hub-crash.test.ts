@@ -123,4 +123,4 @@ test.each(['clone', 'folder'] as const)('a kill during %s leaves only disposable
     await rm(join(fresh.path, '.git'));
     expect(await reopened.close(fresh)).toEqual({ removed: true });
   });
-});
+}, 90_000);

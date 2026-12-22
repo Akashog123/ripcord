@@ -7,7 +7,7 @@ import { GitError, requireCommit } from '../git/git.js';
 import { baseEnv, runProcess } from '../process/run-process.js';
 import { findProgram } from '../process/programs.js';
 import type { Redactor } from '../redact.js';
-import { Retryable, withRetry, type RetryOptions } from './retry.js';
+import { Retryable, sleep, withRetry, type RetryOptions } from './retry.js';
 import { Unavailable } from '../durable/errors.js';
 
 export interface GitHubOptions extends RetryOptions {
@@ -22,10 +22,10 @@ export interface GitHubOptions extends RetryOptions {
 }
 export interface PushOptions { hub: Pick<Hub, 'git'>; commit: string; branch: string; expected: string }
 export interface PullRequestOptions { branch: string; base: string; head: string; title: string; body: string; draft: boolean }
-const viewedRequest = z.object({ number: z.number().int().positive(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), headRefOid: z.string(), headRefName: z.string(), url: z.url(), isDraft: z.boolean(), baseRefName: z.string(), isCrossRepository: z.boolean(), mergeCommit: z.object({ oid: z.string() }).nullable().optional() });
+const viewedRequest = z.object({ number: z.number().int().positive(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), headRefOid: z.string(), headRefName: z.string(), url: z.url(), isDraft: z.boolean(), baseRefName: z.string(), isCrossRepository: z.boolean(), body: z.string().optional(), mergeCommit: z.object({ oid: z.string() }).nullable().optional() });
 const pullRequest = viewedRequest.extend({ state: z.literal('OPEN') });
 export type PullRequest = z.infer<typeof pullRequest>;
-const fields = 'number,state,headRefOid,headRefName,url,isDraft,baseRefName,isCrossRepository,mergeCommit';
+const fields = 'number,state,headRefOid,headRefName,url,isDraft,baseRefName,isCrossRepository,body,mergeCommit';
 const unconfirmedMerge = 'GitHub could not confirm the merge. Repeat the undo checks and ask for approval again.';
 
 function confirmedMerge(current: z.infer<typeof viewedRequest>, head: string): string {
@@ -91,6 +91,11 @@ export class GitHub {
 
   async branchHead(branch: string): Promise<string> {
     branchName(branch);
+    return this.baseHead(branch);
+  }
+
+  async baseHead(branch: string): Promise<string> {
+    refName(branch);
     const hub = this.options.hub;
     if (!hub) throw new Error('GitHub.branchHead requires a hub');
     const ref = `refs/heads/${branch}`;
@@ -147,9 +152,14 @@ export class GitHub {
   }
 
   private async verified(number: number, options: PullRequestOptions): Promise<PullRequest> {
-    const result = pullRequest.parse(await this.view(number));
-    if (result.headRefOid !== options.head || result.headRefName !== options.branch) throw new Error('Pull request head does not match the verified commit');
-    return result;
+    for (const wait of [0, 2000, 4000, 8000, 16_000]) {
+      if (wait) await (this.options.sleep ?? sleep)(wait);
+      const result = pullRequest.parse(await this.view(number));
+      if (result.headRefName !== options.branch) throw new Error('Pull request head does not match the verified commit');
+      if (result.headRefOid === options.head) return result;
+      if (!this.options.hub || await this.branchHead(options.branch) !== options.head) throw new Error('Pull request head does not match the verified commit');
+    }
+    throw new Unavailable('GitHub still shows the previous pull request head');
   }
 
   private async publish(options: PullRequestOptions, body: string): Promise<PullRequest> {
@@ -174,6 +184,60 @@ export class GitHub {
     return result;
   }
 
+  async pullRequest(number: number) { return this.view(number); }
+
+  async readyPullRequest(number: number, head: string): Promise<void> {
+    requireCommit(head);
+    const current = await this.view(number);
+    if (current.state !== 'OPEN' || current.headRefOid !== head) throw new Error('Pull request closed or head moved before leaving draft');
+    if (current.isDraft) await this.gh(['pr', 'ready', requestNumber(number)]);
+  }
+
+  async mergeCommit(number: number): Promise<string | null> {
+    const value = z.object({ state: z.string(), mergeCommit: z.object({ oid: z.string() }).nullable() })
+      .parse(JSON.parse(await this.gh(['pr', 'view', requestNumber(number), '--json', 'state,mergeCommit'])));
+    if (value.state !== 'MERGED' || !value.mergeCommit) return null;
+    requireCommit(value.mergeCommit.oid);
+    return value.mergeCommit.oid;
+  }
+
+  private async matchingRequest(number: number, head: string) {
+    const current = await this.view(number);
+    if (current.state === 'MERGED') throw new Error('Cannot reanalyse a merged pull request');
+    if (current.headRefOid !== head) throw new Error('Pull request head does not match the verified commit');
+    return current;
+  }
+
+  private async openedRequest(number: number, head: string): Promise<PullRequest> {
+    for (const wait of [0, 2000, 4000, 8000, 16_000]) {
+      if (wait) await (this.options.sleep ?? sleep)(wait);
+      const current = await this.view(number);
+      if (current.state === 'MERGED') throw new Error('Cannot reanalyse a merged pull request');
+      if (current.headRefOid !== head) {
+        if (!this.options.hub || await this.branchHead(current.headRefName) !== head) throw new Error('Pull request head does not match the verified commit');
+      } else if (current.state === 'OPEN') return pullRequest.parse(current);
+    }
+    throw new Unavailable('GitHub has not confirmed the reopened pull request and its head');
+  }
+
+  async reopenPullRequest(number: number, head: string): Promise<PullRequest> {
+    requireCommit(head);
+    await withRetry(async () => {
+      const current = await this.matchingRequest(number, head);
+      if (current.state === 'CLOSED') await this.gh(['pr', 'reopen', requestNumber(number)], false);
+    }, this.options);
+    return this.openedRequest(number, head);
+  }
+
+  async reanalyse(number: number, head: string): Promise<PullRequest> {
+    requireCommit(head);
+    await withRetry(async () => {
+      const current = await this.matchingRequest(number, head);
+      if (current.state === 'OPEN') await this.gh(['pr', 'close', requestNumber(number)], false);
+    }, this.options);
+    return this.reopenPullRequest(number, head);
+  }
+
   private async confirmMerge(number: number, head: string): Promise<string> {
     try { return confirmedMerge(await this.view(number, false), head); }
     catch { throw new Unavailable(unconfirmedMerge); }
@@ -192,9 +256,12 @@ export class GitHub {
     return this.confirmMerge(options.number, options.head);
   }
 
-  async closePullRequest(number: number): Promise<void> {
-    if ((await this.view(number)).state !== 'OPEN') return;
-    await this.gh(['pr', 'close', requestNumber(number)]);
+  async closePullRequest(number: number, comment?: string): Promise<void> {
+    await withRetry(async () => {
+      // An answer can get lost after GitHub closed the request, so each try reads the state again.
+      if ((await this.view(number, false)).state !== 'OPEN') return;
+      await this.gh(['pr', 'close', requestNumber(number), ...(comment === undefined ? [] : ['--comment', this.redact(comment)])], false);
+    }, this.options);
   }
 }
 

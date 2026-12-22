@@ -41,8 +41,8 @@ describe('report recovery', () => {
     const paths = await writeReports(fullNight(), folder);
     expect(blocked).toBe(true);
     expect(rename).toHaveBeenCalledTimes(3);
-    expect(await readFile(paths.markdown, 'utf8')).toContain('# 2 tested rollbacks waiting for a person');
-    expect(await readFile(paths.html, 'utf8')).toContain('<h1>2 tested rollbacks waiting for a person</h1>');
+    expect(await readFile(paths.markdown, 'utf8')).toContain('# 2 tested rollbacks are waiting, 1 of them beyond what Git can undo');
+    expect(await readFile(paths.html, 'utf8')).toContain('<h1>2 tested rollbacks are waiting, 1 of them beyond what Git can undo</h1>');
     expect((await readdir(folder)).sort((a, b) => a.localeCompare(b))).toEqual(['MORNING_REPORT.md', 'morning-report.html']);
   });
   it('removes only matching stale regular temporary files at startup', async () => {

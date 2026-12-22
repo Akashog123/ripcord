@@ -186,7 +186,19 @@ describe('derived log and lessons', () => {
     await execute(core, item, [success, { id: 'b', run: () => { throw new Unavailable('offline'); } }]);
     const log = new ShiftLog(join(directory, 'resume.log'));
     await log.resume({ ...core, shift: 's', epochs: { probe: ['a', 'b'] }, maxAttempts: 3 });
-    expect(await readFile(log.file, 'utf8')).toContain('RESUMING INTERRUPTED SHIFT s: change continues at step 2 of 2 (b) of probe, 1 finished steps will not run again');
+    const lines = (await readFile(log.file, 'utf8')).trimEnd().split('\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('RESUME   RESUMING INTERRUPTED SHIFT s');
+    expect(lines[1]).toContain('RESUME   change continues at step 2 of 2 (b) of probe, 1 finished steps will not run again');
+  });
+  it.each([{ pr: 7095, label: '#7095' }, { pr: null, label: 'abcdef0123' }])('names a resumed change by its public reference: $label', async ({ pr, label }) => {
+    const { core, directory } = await setup();
+    const item = core.ledger.addItem({ shift: 's', name: 'c-abcdef0123', title: 'Change',
+      payload: { change: { pr, commit: 'abcdef0123'.repeat(4) } } }).key;
+    await execute(core, item, [success, { id: 'b', run: () => { throw new Unavailable('offline'); } }]);
+    const log = new ShiftLog(join(directory, 'references.log'));
+    await log.resume({ ...core, shift: 's', epochs: { probe: ['a', 'b'] }, maxAttempts: 3 });
+    expect(await readFile(log.file, 'utf8')).toContain(`RESUME   ${label} continues at step 2`);
   });
   it('deduplicates lessons after reopen and recalls only shared files with strict limits', async () => {
     const directory = await folder();

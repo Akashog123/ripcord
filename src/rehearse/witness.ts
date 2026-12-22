@@ -121,7 +121,7 @@ async function finalChecks(options: WitnessOptions): Promise<CheckResult[]> {
   } finally { await options.hub.close(folder); }
 }
 
-export async function runWitness(options: WitnessOptions): Promise<Witness & { suite: SuiteNumbers }> {
+export async function runWitness(options: WitnessOptions): Promise<Witness & { suite: SuiteNumbers; checkMinutes?: number }> {
   const { hub, base, final, change, baseline } = options;
   const names = await followFiles(hub, change.commit, base, change.files.tests);
   const testFiles = [...new Set([...change.files.tests, ...[...names.values()].filter((file): file is string => file !== null)])];
@@ -152,6 +152,9 @@ export async function runWitness(options: WitnessOptions): Promise<Witness & { s
   const unstable = new Set(b.ignored.map(test => `${test.file}:${test.key}`));
   a.differences = a.differences.filter(item => !unstable.has(`${item.file}:${item.key ?? ''}`));
   a = await confirmNotices(a, b, todaysTests.commit, { ...options });
-  const witness = await judge({ a, b, change, base, hub, baseline, checks: await finalChecks(options) });
-  return { ...witness, suite: suiteNumbers(bSuite, baseline, witness.noticed) };
+  const started = performance.now();
+  const checks = await finalChecks(options);
+  const checkMinutes = ((bSuite.durationMs ?? 0) + performance.now() - started) / 60_000;
+  const witness = await judge({ a, b, change, base, hub, baseline, checks });
+  return { ...witness, suite: suiteNumbers(bSuite, baseline, witness.noticed), checkMinutes };
 }

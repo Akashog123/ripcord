@@ -94,11 +94,15 @@ How it is done. This was tested with a `SIGKILL` at all 114 points of an item wi
   the tree's own events to `onTreeEvent`.
 
 ## src/durable/shift-log.ts
-Appends one line for each event to `runs/night-shift.log`: `2026-12-22T21:14:03.120Z  INFO  <item name>  <message>`.
+Appends readable summaries to `runs/night-shift.log`: `<local time with offset, seconds> <WORD> <text>`.
+Use `localTimestamp`; pad the word to 8 characters. `WARN` and `ERROR` replace the word for warnings and errors.
+The shift id is its local start time, such as `2026-12-22-2310`, with `-2`, `-3`, and so on on a collision.
+Durable diagnostics, including `started`, `finished` and `skipped`, stay in the ledger, not this file.
+The pipeline writes one timed result per executed step and human summaries of the night. Missing values are omitted.
 Text goes through the redactor, and control characters and line breaks are escaped, so no input can forge a
 line. After a crash the last line may be half-written: end it with a line break before appending, and never
-rewrite the file. On a resume write one banner line for each item that was open and had started:
-`RESUMING INTERRUPTED SHIFT <id>: <item> continues at step <n> of <total> (<step>) of <epoch>, <k> finished steps will not run again`.
+rewrite the file. On a resume write `RESUME   RESUMING INTERRUPTED SHIFT <id>`, then one line per open, started item:
+`RESUME   <change> continues at step <n> of <total> (<step>) of <epoch>, <k> finished steps will not run again`.
 The numbers come from the journal. `resume` requires the caller's `maxAttempts`; `maxStarts` defaults to 5.
 When the attempt or start limit has been reached, the banner says `no attempts left after <epoch>` or
 `no starts left for <step>` instead of promising another try.

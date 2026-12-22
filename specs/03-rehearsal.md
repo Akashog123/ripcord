@@ -116,10 +116,17 @@ version before the change, or delete it when the change added it), `merged` (Git
 parent version if nobody edited it later, otherwise Git's clean undo. Follow later renames without treating a later
 edit of a test body as part of the rename. For other files, protect each test and the text outside its children separately;
 ignore whitespace-only lines. A block without a line of the change (`git blame -w`) must otherwise stay the same.
-Decode literal titles; match a computed template title by its baseline source line, but never use that line to match a
-different literal title. When a loop or helper prevents matching the inventory, report edits outside the change's lines
-instead of throwing. A test may disappear only when the change added it. No new test may appear unless the change removed
-it. Problems name the file and, for an edited block, its line in the candidate. Return the added lines for the card.
+Decode literal titles; identify a computed title by its name expression's source text. A unique computed title does not
+make its neighbours strict. Duplicate computed titles and declarations made in loops or unmatched helpers use the
+line-based rule only for their own blocks. A test introduced by the change belongs to it through its last line and the
+following blank line, regardless of blame alignment or later edits inside that test. It may be removed whole. A test
+that existed before the change or was added later may not disappear. No new test may appear unless the change removed it.
+
+A shared line may be adjusted only when Git marked it inside this undo's conflict region and the change's own diff
+edited that very line before later work overwrote it. The replacement must be today's text with only numbers changed,
+or only words inserted by this change removed. Apply the same rule before the first test. Other edits stay refused.
+Return every such adjustment in optional `recounted`, with file, line, old text and new text, together with the added
+lines. Problems name the file and, for an edited block, its line in the candidate.
 
 ## Tests
 - Recorded reporter output for nested failures, a skipped test, a todo test, a crash, a hang, tests that print fake

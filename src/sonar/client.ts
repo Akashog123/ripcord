@@ -27,6 +27,10 @@ function pr(number: number): string {
   return String(number);
 }
 
+export class MissingAnalysis extends Unavailable {
+  constructor() { super('SonarQube has not analysed the requested commit'); }
+}
+
 export class SonarClient {
   private readonly http: SonarHttp;
   private readonly options: SonarOptions;
@@ -56,7 +60,7 @@ export class SonarClient {
       await this.poll({ number: options.number, commit: options.commit, signal }, timeout);
     } catch (error) {
       options.signal?.throwIfAborted();
-      if (deadline.aborted) throw new Unavailable('SonarQube has not analysed the requested commit');
+      if (deadline.aborted && !(error instanceof MissingAnalysis)) throw new Unavailable('SonarQube has not analysed the requested commit');
       throw error;
     }
   }
@@ -70,10 +74,14 @@ export class SonarClient {
       if ((await this.analysis(options.number, options.signal))?.commit?.sha === options.commit) return;
       const wait = Math.min(5000, timeout - Math.max(now() - started, waited));
       if (wait <= 0) break;
-      await (this.options.sleep ?? sleep)(wait, options.signal);
+      try { await (this.options.sleep ?? sleep)(wait, options.signal); }
+      catch (error) {
+        if (options.signal.aborted) throw new MissingAnalysis();
+        throw error;
+      }
       waited += wait;
     }
-    throw new Unavailable('SonarQube has not analysed the requested commit');
+    throw new MissingAnalysis();
   }
 
   async gate(options: { number: number; commit: string; signal?: AbortSignal }): Promise<SonarGate> {

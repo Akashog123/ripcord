@@ -9,7 +9,9 @@ import { declarationKey, declaredTests, guardParts, type TestBlock } from './tes
 import type { TraceLine } from './trace.js';
 import type { Baseline } from './baseline.js';
 import { followFiles } from './trace-files.js';
-import { foreignEdits, inventoryMatches } from './test-matching.js';
+import { foreignEdits, partLines, strictParts } from './test-matching.js';
+import { recountEdits, sharedTestLines, type Recounted } from './test-permissions.js';
+export type { Recounted } from './test-permissions.js';
 
 export interface TestPlan { file: string; original: string; object: string | null; action: 'restore' | 'merged' | 'edit'; from: string; delete: boolean; content: string | null }
 
@@ -69,23 +71,28 @@ function withoutBlank(text: string): string {
   return text.split(/\r?\n/u).filter(line => line.trim()).join('\n');
 }
 
+function introducedBlock(block: TestBlock, old: ReadonlySet<string>, changed: ReadonlyMap<string, string>, renamed: boolean): boolean {
+  return !old.has(block.key) && changed.has(block.key) && (!renamed || changed.get(block.key) === block.text);
+}
+
 function protectBlocks(file: string, today: string, after: string, parent: string, changed: string,
-  lines: BlameLine[], own: Set<string>): string[] {
+  lines: BlameLine[], own: Set<string>, strict: ReadonlySet<string>, renamed: boolean): string[] {
   const before = guardParts(today);
   const next = guardParts(after);
   const old = new Set(guardParts(parent).blocks.map(block => block.key));
-  const changeTests = new Set(guardParts(changed).blocks.map(block => block.key));
+  const changeTests = new Map(guardParts(changed).blocks.map(block => [block.key, block.text]));
   const nextMap = new Map(next.blocks.map(block => [block.key, block]));
   const beforeMap = new Map(before.blocks.map(block => [block.key, block]));
   const problems = inventoryProblems(file, today, after, parent, changed);
-  if (withoutBlank(before.prefix.text) !== withoutBlank(next.prefix.text) && !owned(before.prefix, lines, own)) {
+  if (!strict.has('outside') && withoutBlank(before.prefix.text) !== withoutBlank(next.prefix.text) && !owned(before.prefix, lines, own)) {
     problems.push(`${file}:1: the text before the first test was changed but has no lines from this change.`);
   }
-  for (const block of before.blocks) {
+  for (const block of before.blocks.filter(block => !strict.has(block.key))) {
     const replacement = nextMap.get(block.key);
-    if (!replacement && (!owned(block, lines, own) || old.has(block.key))) {
+    const introduced = introducedBlock(block, old, changeTests, renamed);
+    if (!replacement && !introduced) {
       problems.push(`${file}:${String(block.line)}: test "${block.name}" was removed or renamed but was not added by this change.`);
-    } else if (replacement && withoutBlank(block.text) !== withoutBlank(replacement.text) && !owned(block, lines, own)) {
+    } else if (replacement && withoutBlank(block.text) !== withoutBlank(replacement.text) && !introduced && !owned(block, lines, own)) {
       problems.push(`${file}:${String(replacement.line)}: test "${block.name}" was edited but has no lines from this change.`);
     }
   }
@@ -110,16 +117,19 @@ function additions(file: string, patch: string): TraceLine[] {
 }
 
 export async function checkTests({ hub, base, after, change, baseline }: PlanOptions & { after: string; baseline?: Baseline }): Promise<{
-  problems: string[]; added: TraceLine[];
+  problems: string[]; added: TraceLine[]; recounted?: Recounted[];
 }> {
   requireCommit(after);
   const touched = (await hub.git.run(['diff', '--name-only', '--no-renames', '-z', base, after, '--'])).split('\0').filter(Boolean);
   const problems: string[] = [];
   const added: TraceLine[] = [];
+  const recounted: Recounted[] = [];
+  let reviewed = false;
   const plans = await planTests({ hub, base, change });
   for (const plan of plans.filter(plan => touched.includes(plan.file))) {
     const { file, original } = plan;
     if (plan.action !== 'edit' && await versionObject(hub, after, file) === plan.object) continue;
+    reviewed = true;
     const current = await readVersion(hub, base, file);
     const today = current ?? plan.content ?? '';
     const next = await readVersion(hub, after, file) ?? '';
@@ -128,10 +138,19 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
     const own = introduced(await blame(hub, change.parent, original), await blame(hub, change.commit, original));
     const lines = current === null ? await blame(hub, change.parent, original) : await blame(hub, base, file);
     const records = baseline?.files.find(entry => entry.file === file)?.tests ?? [];
-    if (inventoryMatches(today, records)) problems.push(...protectBlocks(file, today, next, parent, changed, lines, own));
-    else problems.push(...await foreignEdits(hub, base, after, file, lines, own));
     const patch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', base, after, '--', file]);
+    const shared = await sharedTestLines(hub, base, change, plan);
+    const counted = recountEdits(file, patch, shared);
+    const normalized = next.split('\n');
+    for (const line of counted) normalized[line.line - 1] = line.old;
+    const strict = strictParts(today, records);
+    problems.push(...protectBlocks(file, today, normalized.join('\n'), parent, changed, lines, own, strict, file !== original));
+    const parts = guardParts(today);
+    const protectedOnly = new Set([parts.prefix, ...parts.blocks].filter(block => strict.has(block.key))
+      .flatMap(block => partLines(block, today)));
+    problems.push(...await foreignEdits(hub, base, after, file, lines, own, counted, protectedOnly));
+    recounted.push(...counted);
     added.push(...additions(file, patch));
   }
-  return { problems, added };
+  return { problems, added, ...(reviewed ? { recounted } : {}) };
 }

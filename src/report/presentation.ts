@@ -3,7 +3,9 @@ import { html, markdown } from './text.js';
 export interface Prose { kind: 'prose'; value: string }
 export interface Verbatim { kind: 'verbatim'; value: string }
 interface Commit { kind: 'commit'; value: string }
-type Part = Prose | Verbatim | Commit;
+interface Code { kind: 'code'; value: string }
+type Part = Prose | Verbatim | Commit | Code;
+export function inlineCode(value: string): Text { return { parts: [{ kind: 'code', value }] }; }
 export interface Text { parts: readonly Part[] }
 type Input = Text | Part | string | number;
 
@@ -37,10 +39,14 @@ export function plainText(value: Text, full = false): string {
   return value.parts.map((part) => part.kind === 'commit' && !full ? part.value.slice(0, 10) : part.value).join('');
 }
 export function markdownText(value: Text, full = false, table = false): string {
-  return markdown(plainText(value, full), table);
+  if (!value.parts.some((part) => part.kind === 'code')) return markdown(plainText(value, full), table);
+  const pipe = table ? '\\|' : '|';
+  return value.parts.map((part) => part.kind === 'code' ? '<code>' + html(part.value).replace(/\|/gu, pipe) + '</code>'
+    : markdown(plainText({ parts: [part] }, full), table)).join('');
 }
 export function htmlText(value: Text, full = false): string {
   return value.parts.map((part) => {
+    if (part.kind === 'code') return '<code>' + html(part.value) + '</code>';
     if (part.kind !== 'commit') return html(part.value);
     return `<span class="commit" title="${html(part.value)}">${html(full ? part.value : part.value.slice(0, 10))}</span>`;
   }).join('');

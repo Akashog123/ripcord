@@ -1,3 +1,4 @@
+import { waitingHeadline } from './headline-text.js';
 import { agent, createOmega } from '@future-agi/omega-sdk';
 import type { OmegaAppOptions } from '@future-agi/omega-core';
 import { errorSummary, isModelDown } from './errors.js';
@@ -64,18 +65,10 @@ function oneSentence(text: string): boolean {
   return !/[.!?]\s*\S/u.test(withoutDecimals) && !/[\r\n]/u.test(text);
 }
 
-function testedHeadline(tested: number): string {
-  if (tested === 0) return 'No tested rollback tonight';
-  return counted(tested, 'tested rollback');
-}
-
 export function templateHeadline(facts: HeadlineFacts): Headline {
   const tested = facts.counts.ready ?? facts.counts.tested;
-  const ready = tested === undefined ? 'Rollback checks recorded' : testedHeadline(tested);
-  const hard = facts.counts.readyHard;
-  const headline = tested !== undefined && tested > 0 && hard !== undefined
-    ? `${ready}, ${String(hard)} of them that Git could not do` : ready;
-  return { headline, sentence: 'The report lists the checks and their evidence for each change.', source: 'template' };
+  const headline = tested === undefined ? 'Rollback checks recorded' : waitingHeadline(tested, facts.counts.readyHard);
+  return { headline, sentence: 'Nothing was merged.', source: 'template' };
 }
 
 function renderedHeadline(value: unknown, facts: HeadlineFacts): Headline | undefined {

@@ -1,0 +1,85 @@
+2030-01-01T05:30:00+05:30 START    Shift 2030-01-01-0530 on test/repository at bbbbbbbbbb. Planned end 05:50. 1 worker, spending limit $15.00.
+2030-01-01T05:30:00+05:30 WARN     Recovered the hub
+2030-01-01T05:30:00+05:30 SURVEY   7 changes from the last 1000 days. Left out: 21 by title, 12 without source files, 4 over the limit.
+2030-01-01T05:30:00+05:30 BASE     0 tests in 0 files before we start. 0 already fail, 0 are unstable.
+2030-01-01T05:30:00+05:30 UNCHECKED #105: Not checked: this undo changes installed packages.
+2030-01-01T05:30:00+05:30 CANARY   SonarQube rejected our planted bug after 0 s, as it should.
+2030-01-01T05:30:06+05:30 PROBE    Git alone can undo 1 of 6 changes. 5 conflict, 0 have nothing left to undo.
+2030-01-01T05:30:06+05:30 RANK     The crew put #100 first: script.
+2030-01-01T05:30:06+05:30 TAKE     #100 ready
+2030-01-01T05:30:08+05:30 BRIEF    #100 attempt 1: wrote the brief in 1 s, 1 file.
+2030-01-01T05:30:09+05:30 TIRION   #100 attempt 1: wrote the rollback in 1 s, 3 tool calls, session session-1.
+2030-01-01T05:30:10+05:30 TESTS    #100 attempt 1: took back the change's test edits in 1 s.
+2030-01-01T05:30:11+05:30 TRACE    #100 attempt 1: checked the remaining lines in 1 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2030-01-01T05:30:12+05:30 SUITE    #100 attempt 1: ran the witness and full suite in 1 s, the same tests as expected, 2 tests notice the undo, 2517 passed, 0 failed, 12 files.
+2030-01-01T05:30:13+05:30 INSPECT  #100 attempt 1: checked for losses in 1 s, no objection, saw the whole diff.
+2030-01-01T05:30:14+05:30 PR       #100 attempt 1: published the pull request in 1 s, OPEN, https://github.com/test/repository/pull/42.
+2030-01-01T05:30:15+05:30 SONAR    #100 attempt 1: checked the rollback in 1 s, quality gate OK.
+2030-01-01T05:30:15+05:30 READY    #100: Tested rollback. 2 tests notice it, the other 2,515 give the same result as today. https://github.com/test/repository/pull/42
+2030-01-01T05:30:15+05:30 TAKE     #101 unwitnessed
+2030-01-01T05:30:17+05:30 BRIEF    #101 attempt 1: wrote the brief in 1 s, 1 file.
+2030-01-01T05:30:18+05:30 TIRION   #101 attempt 1: wrote the rollback in 1 s, 3 tool calls, session session-1.
+2030-01-01T05:30:19+05:30 TESTS    #101 attempt 1: took back the change's test edits in 1 s.
+2030-01-01T05:30:20+05:30 TRACE    #101 attempt 1: checked the remaining lines in 1 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2030-01-01T05:30:21+05:30 SUITE    #101 attempt 1: ran the witness and full suite in 1 s, no test notices the undo, 0 tests notice the undo, 2517 passed, 0 failed, 12 files.
+2030-01-01T05:30:22+05:30 INSPECT  #101 attempt 1: checked for losses in 1 s, no objection, saw the whole diff.
+2030-01-01T05:30:23+05:30 PR       #101 attempt 1: published the pull request in 1 s, OPEN, https://github.com/test/repository/pull/42.
+2030-01-01T05:30:24+05:30 SONAR    #101 attempt 1: checked the rollback in 1 s, quality gate OK.
+2030-01-01T05:30:24+05:30 NO TEST  #101: Rollback, but no test shows a difference. It is identical to Git's undo.
+2030-01-01T05:30:24+05:30 TAKE     #106 ready
+2030-01-01T05:30:25+05:30 TESTS    #106 probe: the tests checked Git's rollback in 1 s, the same tests as expected, 2 tests notice the undo, 2517 passed, 0 failed, 12 files.
+2030-01-01T05:30:26+05:30 BRIEF    #106 attempt 1: wrote the brief in 1 s, 1 file.
+2030-01-01T05:30:27+05:30 TIRION   #106 attempt 1: wrote the rollback in 1 s, 3 tool calls, session session-1.
+2030-01-01T05:30:28+05:30 TESTS    #106 attempt 1: took back the change's test edits in 1 s.
+2030-01-01T05:30:29+05:30 TRACE    #106 attempt 1: checked the remaining lines in 1 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2030-01-01T05:30:30+05:30 SUITE    #106 attempt 1: ran the witness and full suite in 1 s, the same tests as expected, 2 tests notice the undo, 2517 passed, 0 failed, 12 files.
+2030-01-01T05:30:31+05:30 INSPECT  #106 attempt 1: checked for losses in 1 s, no objection, saw the whole diff.
+2030-01-01T05:30:32+05:30 PR       #106 attempt 1: published the pull request in 1 s, OPEN, https://github.com/test/repository/pull/42.
+2030-01-01T05:30:33+05:30 SONAR    #106 attempt 1: checked the rollback in 1 s, quality gate OK.
+2030-01-01T05:30:33+05:30 READY    #106: Tested rollback. 2 tests notice it, the other 2,515 give the same result as today. https://github.com/test/repository/pull/42
+2030-01-01T05:30:33+05:30 TAKE     #102 tangled
+2030-01-01T05:30:35+05:30 BRIEF    #102 attempt 1: wrote the brief in 1 s, 1 file.
+2030-01-01T05:30:36+05:30 TIRION   #102 attempt 1: wrote the rollback in 1 s, 3 tool calls, session session-1.
+2030-01-01T05:30:37+05:30 TESTS    #102 attempt 1: took back the change's test edits in 1 s.
+2030-01-01T05:30:38+05:30 TRACE    #102 attempt 1: checked the remaining lines in 1 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2030-01-01T05:30:39+05:30 FAILED   #102 attempt 1: broke 1 test of #7388, "Normalize a body content key mapped to a false schema".
+2030-01-01T05:30:40+05:30 BRIEF    #102 attempt 2: wrote the brief in 1 s, 1 file.
+2030-01-01T05:30:41+05:30 TIRION   #102 attempt 2: wrote the rollback in 1 s, 3 tool calls, session session-1.
+2030-01-01T05:30:42+05:30 TESTS    #102 attempt 2: took back the change's test edits in 1 s.
+2030-01-01T05:30:43+05:30 TRACE    #102 attempt 2: checked the remaining lines in 1 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2030-01-01T05:30:44+05:30 FAILED   #102 attempt 2: broke 1 test of #7388, "Normalize a body content key mapped to a false schema".
+2030-01-01T05:30:44+05:30 TANGLED  #102: Undo these first: 1 later change whose tests fail.
+2030-01-01T05:30:44+05:30 TAKE     #103 brings_back
+2030-01-01T05:30:46+05:30 BRIEF    #103 attempt 1: wrote the brief in 1 s, 1 file.
+2030-01-01T05:30:47+05:30 TIRION   #103 attempt 1: wrote the rollback in 1 s, 3 tool calls, session session-1.
+2030-01-01T05:30:48+05:30 TESTS    #103 attempt 1: took back the change's test edits in 1 s.
+2030-01-01T05:30:49+05:30 TRACE    #103 attempt 1: checked the remaining lines in 1 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2030-01-01T05:30:50+05:30 SUITE    #103 attempt 1: ran the witness and full suite in 1 s, the same tests as expected, 2 tests notice the undo, 2517 passed, 0 failed, 12 files.
+2030-01-01T05:30:51+05:30 INSPECT  #103 attempt 1: checked for losses in 1 s, no objection, saw the whole diff.
+2030-01-01T05:30:52+05:30 PR       #103 attempt 1: published the pull request in 1 s, OPEN, https://github.com/test/repository/pull/42.
+2030-01-01T05:30:53+05:30 FAILED   #103 attempt 1: failed SonarQube (src/a.mjs:1: A bug returns).
+2030-01-01T05:30:54+05:30 BRIEF    #103 attempt 2: wrote the brief in 1 s, 1 file.
+2030-01-01T05:30:55+05:30 TIRION   #103 attempt 2: wrote the rollback in 1 s, 3 tool calls, session session-1.
+2030-01-01T05:30:56+05:30 TESTS    #103 attempt 2: took back the change's test edits in 1 s.
+2030-01-01T05:30:57+05:30 TRACE    #103 attempt 2: checked the remaining lines in 1 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2030-01-01T05:30:58+05:30 SUITE    #103 attempt 2: ran the witness and full suite in 1 s, the same tests as expected, 2 tests notice the undo, 2517 passed, 0 failed, 12 files.
+2030-01-01T05:30:59+05:30 INSPECT  #103 attempt 2: checked for losses in 1 s, no objection, saw the whole diff.
+2030-01-01T05:31:00+05:30 PR       #103 attempt 2: published the pull request in 1 s, OPEN, https://github.com/test/repository/pull/42.
+2030-01-01T05:31:01+05:30 FAILED   #103 attempt 2: failed SonarQube (src/a.mjs:1: A bug returns).
+2030-01-01T05:31:01+05:30 FLAW     #103: Do not undo: SonarQube reports a bug or vulnerability in the last attempt.
+2030-01-01T05:31:01+05:30 TAKE     #104 gave_up
+2030-01-01T05:31:03+05:30 BRIEF    #104 attempt 1: wrote the brief in 1 s, 1 file.
+2030-01-01T05:31:04+05:30 TIRION   #104 attempt 1: wrote the rollback in 1 s, 3 tool calls, session session-1.
+2030-01-01T05:31:05+05:30 TESTS    #104 attempt 1: took back the change's test edits in 1 s.
+2030-01-01T05:31:06+05:30 FAILED   #104 attempt 1: 1 line of the change was still there, first src/a.mjs:7.
+2030-01-01T05:31:07+05:30 BRIEF    #104 attempt 2: wrote the brief in 1 s, 1 file.
+2030-01-01T05:31:08+05:30 TIRION   #104 attempt 2: wrote the rollback in 1 s, 3 tool calls, session session-1.
+2030-01-01T05:31:09+05:30 TESTS    #104 attempt 2: took back the change's test edits in 1 s.
+2030-01-01T05:31:10+05:30 FAILED   #104 attempt 2: 1 line of the change was still there, first src/a.mjs:7.
+2030-01-01T05:31:10+05:30 GAVE UP  #104: Given up after 2 attempts. Each one was refused because 1 line of the change was still there, first src/a.mjs:7.
+2030-01-01T05:35:00+05:30 ALIVE    15 min left. 0 open, 7 closed. $0.00 spent. 1.0 GB memory free.
+2030-01-01T05:40:00+05:30 ALIVE    10 min left. 0 open, 7 closed. $0.00 spent. 1.0 GB memory free.
+2030-01-01T05:45:00+05:30 ALIVE    5 min left. 0 open, 7 closed. $0.00 spent. 1.0 GB memory free.
+2030-01-01T05:46:10+05:30 IDLE     Nothing to do for 15 min. Waiting for new merges on main.
+2030-01-01T05:50:00+05:30 ALIVE    0 min left. 0 open, 7 closed. $0.00 spent. 1.0 GB memory free.
+2030-01-01T05:50:00+05:30 END      The planned end was reached. 2 ready, 1 no test, 1 tangled, 1 flaw, 1 gave up, 1 unchecked. Report: runs/MORNING_REPORT.md

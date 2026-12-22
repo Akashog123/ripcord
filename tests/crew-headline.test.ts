@@ -7,11 +7,11 @@ const facts = { counts: { ready: 11, hard: 4 }, names: ['c-1234567890', '#123'],
 
 describe('Scribe', () => {
   it.each([
-    [{ ready: 11, readyHard: 4 }, '11 tested rollbacks, 4 of them that Git could not do'],
-    [{ ready: 0, readyHard: 0 }, 'No tested rollback tonight'],
-    [{ ready: 1 }, '1 tested rollback'],
-    [{ ready: 1, readyHard: 1 }, '1 tested rollback, 1 of them that Git could not do'],
-    [{ ready: 11, readyHard: 0 }, '11 tested rollbacks, 0 of them that Git could not do'],
+    [{ ready: 11, readyHard: 4 }, '11 tested rollbacks are waiting, 4 of them beyond what Git can undo'],
+    [{ ready: 0, readyHard: 0 }, 'No rollback was ready this night'],
+    [{ ready: 1 }, '1 tested rollback is waiting'],
+    [{ ready: 1, readyHard: 1 }, '1 tested rollback is waiting, and Git could not do it alone'],
+    [{ ready: 11, readyHard: 0 }, '11 tested rollbacks are waiting'],
   ])('provides a grounded template for %j', async (counts, headline) => {
     expect(templateHeadline({ ...facts, counts }).headline).toBe(headline);
     const provider = scriptedModel({ id: 'test', ...free, turns: [new Error('temporarily unavailable')] });
@@ -23,7 +23,7 @@ describe('Scribe', () => {
       headline: 'Rollbacks are ready for every change', sentence: 'Every check passed.',
     })] });
     const result = await (await crewWith(provider)).writeHeadline({ ...facts, counts: { ready: 0, checked: 11 } });
-    expect(result).toMatchObject({ source: 'template', headline: 'No tested rollback tonight' });
+    expect(result).toMatchObject({ source: 'template', headline: 'No rollback was ready this night' });
     expect(result.reason).toBeTruthy();
     expect(provider.calls).toBe(0);
   });
@@ -103,7 +103,7 @@ describe('Scribe', () => {
     const provider = scriptedModel({ id: 'test', ...free, turns: [reply, reply] });
     const result = await (await crewWith(provider)).writeHeadline(facts);
     expect(result.source).toBe('template');
-    expect(result.headline).toBe('11 tested rollbacks');
+    expect(result.headline).toBe('11 tested rollbacks are waiting');
     expect(provider.calls).toBe(2);
   });
 

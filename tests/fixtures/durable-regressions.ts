@@ -96,7 +96,10 @@ export async function checkResumeBanner(kind: typeof resumeCases[number]): Promi
       interrupted: 'continues at step 3 of 3 (tests) of write-1, 2 finished steps will not run again',
       'next-epoch': 'continues at step 2 of 2 (suite) of prove-1, 1 finished steps will not run again',
     }[kind];
-    assert.equal(await readFile(log.file, 'utf8'), `RESUMING INTERRUPTED SHIFT s: item ${expected}\n`);
+    const lines = (await readFile(log.file, 'utf8')).trimEnd().split('\n');
+    assert.equal(lines.length, 2);
+    assert.ok(lines[0]?.endsWith('RESUME   RESUMING INTERRUPTED SHIFT s'));
+    assert.ok(lines[1]?.endsWith(`RESUME   item ${expected}`));
   });
 }
 

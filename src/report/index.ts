@@ -4,7 +4,7 @@ import { join, resolve, sep } from 'node:path';
 import type { ReportFacts } from './types.js';
 import { renderHtml, renderMarkdown } from './render.js';
 import { retryBusy } from '../git/hub-files.js';
-import { localTimestamp } from '../durable/time.js';
+import { reportTimestamp } from './time.js';
 
 export type { Outcome, CommitRef, Card, ReportFacts } from './types.js';
 export { summarize, type Summary } from './summarize.js';
@@ -34,7 +34,7 @@ export async function writeReports(facts: ReportFacts, folder: string): Promise<
   const suffix = `.${randomUUID()}.tmp`;
   const markdownTemp = markdown + suffix;
   const htmlTemp = html + suffix;
-  const recorded = { ...facts, writtenAt: facts.writtenAt ?? localTimestamp(new Date()) };
+  const recorded = { ...facts, writtenAt: facts.writtenAt ?? reportTimestamp(new Date().toISOString(), facts.utcOffsetMinutes) ?? new Date().toISOString() };
   const markdownText = renderMarkdown(recorded);
   const htmlText = renderHtml(recorded);
   await mkdir(directory, { recursive: true });

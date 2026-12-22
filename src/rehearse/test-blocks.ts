@@ -40,8 +40,8 @@ function declaration(text: string, masked: string, index: number, names: Map<str
   if (!call?.[1] || !names.has(call[1])) return null;
   const title = /^\s*(['"`])((?:\\[\s\S]|[^\\])*?)\1/u.exec(text.slice(index + call[0].length));
   if (title?.[2] === undefined) return null;
-  return { name: decodeTitle(title[2]), suite: names.get(call[1]) ?? false,
-    computed: title[1] === '`' && title[2].includes('${') };
+  const computed = title[1] === '`' && title[2].includes('${');
+  return { name: computed ? title[2] : decodeTitle(title[2]), suite: names.get(call[1]) ?? false, computed };
 }
 
 export function declaredTests(text: string): Declaration[] {
