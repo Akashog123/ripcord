@@ -112,11 +112,14 @@ and B, because the source is the same.
 `planTests({ hub, base, change })` says for each test file of the change: `restore` (nobody touched it since, so take the
 version before the change, or delete it when the change added it), `merged` (Git's undo of this file is clean), or `edit`
 (in conflict).
-`checkTests({ base, after, change, hub })` checks a file that Tirion edited. Split today's version and the new one into the
-text before the first top-level test and one block for each top-level test. A block without any line from the change
-(`git blame -w`) must be byte for byte the same. In blocks with such lines, and in the first part when it has such lines,
-edits are allowed. A test may disappear only when the change added it. No new test may appear unless the change removed
-it. It returns the problems as sentences that can be given to the coding agent, and the added lines for the card.
+`checkTests({ base, after, change, hub, baseline })` accepts a test file first when it equals its planned result: the
+parent version if nobody edited it later, otherwise Git's clean undo. Follow later renames without treating a later
+edit of a test body as part of the rename. For other files, protect each test and the text outside its children separately;
+ignore whitespace-only lines. A block without a line of the change (`git blame -w`) must otherwise stay the same.
+Decode literal titles; match a computed template title by its baseline source line, but never use that line to match a
+different literal title. When a loop or helper prevents matching the inventory, report edits outside the change's lines
+instead of throwing. A test may disappear only when the change added it. No new test may appear unless the change removed
+it. Problems name the file and, for an edited block, its line in the candidate. Return the added lines for the card.
 
 ## Tests
 - Recorded reporter output for nested failures, a skipped test, a todo test, a crash, a hang, tests that print fake
