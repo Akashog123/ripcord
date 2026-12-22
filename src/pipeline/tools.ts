@@ -23,7 +23,7 @@ import { undoTests } from '../rehearse/undo-tests.js';
 import { runWitness, type SuiteNumbers, type Witness } from '../rehearse/witness.js';
 import { createSonarClient, type SonarClient, type SonarGate, type SonarIssue } from '../sonar/client.js';
 import { resolveSonarHost } from '../sonar/host.js';
-import { fileRoles, type Target } from '../target/target.js';
+import { type Target } from '../target/target.js';
 import { Workspace, type Prepared } from '../target/workspace.js';
 import { runTirion } from '../tirion/runner.js';
 import { crewReservation } from './meter.js';
@@ -159,7 +159,7 @@ export async function createTools(config: Config, target: Target, options: Creat
     evidence: options.evidence ?? createEvidence(join(root, 'evidence'), redact), redact,
     randomId: options.randomId ?? randomUUID,
     suite: options.suite ?? { runSuite, runWitness, measureBaseline },
-    gitUndo, undoTests, checkTests, traceOf: input => traceOf({ ...input, files: fileRoles(input.files, target).source }), changes: { listChanges, commitInfo, blame, readVersion },
+    gitUndo, undoTests, checkTests, traceOf, changes: { listChanges, commitInfo, blame, readVersion },
     files: { readFile, writeFile, mkdir }, endProcessesUnder,
   };
 }

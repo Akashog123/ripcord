@@ -7,8 +7,10 @@ export class OpeningDeadline extends CommandError {
   constructor() { super('GitHub was not reachable until the planned end.', 1); }
 }
 
+const defaultClock: Clock = { now: () => new Date(), sleep };
+
 export async function waitForTools<T>(open: () => Promise<T>, signal: AbortSignal, warning: (message: string) => void,
-  plannedEnd: number, clock: Clock = { now: () => new Date(), sleep }): Promise<T> {
+  plannedEnd: number, clock: Clock = defaultClock): Promise<T> {
   let failures = 0;
   for (;;) {
     signal.throwIfAborted();

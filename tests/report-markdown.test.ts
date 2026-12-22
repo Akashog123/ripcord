@@ -64,7 +64,7 @@ describe('plain-text Markdown readability', () => {
     const facts = fullNight();
     const text = renderMarkdown(facts);
     expect(text).not.toContain('&#');
-    expect(text).toContain('CVE-2026-12345 comes back. Do not undo #7385 Reject encoded traversal in static files.');
+    expect(text).toContain('Do not undo #7385 Reject encoded traversal in static files: a known flaw comes back, CVE-2026-12345.');
     expect(text.split("Tirion matched Git's exact undo")).toHaveLength(2);
     expect(renderHtml(facts).split('Tirion matched Git&#39;s exact undo')).toHaveLength(2);
   });

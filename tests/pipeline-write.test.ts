@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { Unavailable } from '../src/durable/index.js';
 import { write } from '../src/pipeline/write.js';
@@ -181,11 +182,44 @@ it.each(['check', 'evidence'] as const)('reuses a paid test edit after its %s fa
   });
 }, 90_000);
 
+it('recovers a paid test edit without a kept ref when composition time changes', async () => {
+  await withWorld(async world => {
+    world.context.base = await world.repo.commit('Later test conflict', {
+      'test/a.mjs': testBase + noticingTest.replace('value, 2', 'value, 3'),
+    });
+    world.state.edit = options => writeUpdates(options.folder, options.edit.includes('src/a.mjs')
+      ? { 'src/a.mjs': source(1) } : { 'test/a.mjs': testBase });
+    const steps = write(world.context);
+    const plan = await step(steps, 'plan').run({});
+    const rewrite = await step(steps, 'rewrite').run({ plan });
+    const keep = world.tools.hub.keep.bind(world.tools.hub);
+    const interrupted = vi.spyOn(world.tools.hub, 'keep').mockImplementation((name, commit) => {
+      if (name.includes('-test-edit-')) throw new Error('Killed before keep');
+      return keep(name, commit);
+    });
+    const commits: string[] = [];
+    const compose = world.tools.hub.compose.bind(world.tools.hub);
+    vi.spyOn(world.tools.hub, 'compose').mockImplementation(async input => {
+      const result = await compose(input);
+      commits.push(result.commit);
+      return result;
+    });
+    await expect(step(steps, 'tests').run({ rewrite })).rejects.toThrow('Killed before keep');
+    expect(await world.tools.hub.kept(keptName(world.context.shift.id, world.context.change.commit, 'test-edit', 1))).toBeUndefined();
+    interrupted.mockRestore();
+    await delay(1100);
+    await step(write(world.context), 'tests').run({ rewrite });
+    expect(commits[1]).not.toBe(commits[0]);
+    expect(world.state.calls).toBe(2);
+    await noFolders(world);
+  });
+}, 90_000);
+
 it('supplies the first rewrite with at most 300 traced lines and keeps later feedback', async () => {
   await withWorld(async world => {
     const left = Array.from({ length: 305 }, (_, index) => ({ file: 'src/a.mjs', line: index + 1, text: `feature-${String(index)}` }));
     const trace = await world.tools.traceOf({ hub: world.tools.hub, base: world.context.base,
-      candidate: world.context.base, change: world.context.change, files: world.context.change.files.source });
+      candidate: world.context.base, change: world.context.change });
     const traced = vi.spyOn(world.tools, 'traceOf').mockResolvedValue({ ...trace, left });
     world.context.feedback = { trace: { left: left.slice(0, 1) } };
     await execute(write(world.context));

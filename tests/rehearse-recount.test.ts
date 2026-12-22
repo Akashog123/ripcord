@@ -8,6 +8,24 @@ import { errorCase, errorFile, ownError, sharedCase } from './fixtures/recount-c
 
 vi.setConfig({ testTimeout: 90_000 });
 
+test.each([false, true])('An exact planned undo preserves counter evidence, with later work: %s', async later => {
+  await withRepo(async repo => {
+    await repo.commit('older count', { 'test/a.mjs': errorFile(95, false, false) });
+    const commit = await repo.commit('own count', { 'src/a.mjs': source(2), 'test/a.mjs': errorFile(96, true, false) });
+    const change = await repo.change(commit);
+    const base = later ? await repo.commit('later disjoint test', { 'test/a.mjs': errorFile(96, true, true) }) : commit;
+    const after = await repo.commit('exact count undo', { 'test/a.mjs': errorFile(95, false, later) });
+    const checked = await checkTests({ hub: repo.hub, base, after, change });
+    expect(checked.problems).toEqual([]);
+    expect(checked.recounted).toEqual([{ file: 'test/a.mjs', line: 1,
+      old: 'const expectedErrors = 96;', new: 'const expectedErrors = 95;' }]);
+    const wrong = await repo.commit('wrong count undo', { 'test/a.mjs': errorFile(94, false, later) });
+    const refused = await checkTests({ hub: repo.hub, base, after: wrong, change });
+    expect(refused.problems.length).toBeGreaterThan(0);
+    expect(refused.recounted).toEqual([]);
+  });
+});
+
 test('A computed title does not prevent removing an introduced test and recounting a shared conflict line', async () => {
   await withRepo(async repo => {
     const result = await errorCase(repo);

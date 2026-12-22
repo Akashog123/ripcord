@@ -37,7 +37,9 @@ it.each([0, 1, 3, 'crash', 'throw'])('tries an unreported closed night once befo
     const preflight = vi.fn(() => { order.push('checks'); return Promise.resolve(true); });
     expect(await startSupervisor({ paths, env: {}, terminal: io.output, hours: '1' }, { spawn, preflight })).toBe(0);
     expect(order).toEqual(['repair', 'checks', 'new']);
-    expect(spawn.mock.calls).toEqual([[['--shift', 'old']], [['--hours', '1']]]);
+    const end = spawn.mock.calls[1]?.[0][3];
+    expect(end).toBeDefined();
+    expect(spawn.mock.calls).toEqual([[['--shift', 'old']], [['--hours', '1', '--until', end]]]);
     expect(io.lines.filter(line => line.includes('could not be repaired'))).toHaveLength(result === 0 ? 0 : 1);
   });
 });

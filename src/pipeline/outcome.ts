@@ -1,6 +1,7 @@
 import type { CommitRef, Outcome } from '../report/types.js';
 import type { ItemFacts } from './tools.js';
-import { givenUp } from './refusals.js';
+import { pullRequest } from '../changes/history.js';
+import { commitLabel, givenUp } from './refusals.js';
 
 export interface OutcomeDecision { outcome: Outcome; sentence: string; blockedBy: CommitRef[] }
 
@@ -44,7 +45,7 @@ function laterChanges(facts: ItemFacts): CommitRef[] {
   if (witness.damage.some(damage => damage.age !== 'later' || !damage.commit || !damage.title)) return [];
   const changes = new Map<string, CommitRef>();
   for (const damage of witness.damage) {
-    if (damage.commit && damage.title) changes.set(damage.commit, { commit: damage.commit, title: damage.title, pr: null });
+    if (damage.commit && damage.title) changes.set(damage.commit, { commit: damage.commit, title: damage.title, pr: pullRequest(damage.title) });
   }
   return [...changes.values()].sort((a, b) => a.commit.localeCompare(b.commit));
 }
@@ -74,7 +75,12 @@ export function decideOutcome(facts: ItemFacts): OutcomeDecision {
   const result = tested(facts);
   if (result) return result;
   const blockedBy = laterChanges(facts);
-  if (blockedBy.length) return decision('tangled', `Undo these first: ${String(blockedBy.length)} later ${blockedBy.length === 1 ? 'change' : 'changes'} whose tests fail.`, blockedBy);
+  if (blockedBy.length) {
+    const names = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' })
+      .format(blockedBy.slice(0, 3).map(change => commitLabel(change.commit, change.title))).replace(', and ', ' and ');
+    const more = blockedBy.length > 3 ? ` and ${String(blockedBy.length - 3)} more` : '';
+    return decision('tangled', `Undo ${names}${more} first: ${blockedBy.length === 1 ? 'its' : 'their'} tests fail without this change.`, blockedBy);
+  }
   if (sonarFlaw(facts)) return decision('brings_back', 'Do not undo: SonarQube reports a bug or vulnerability in the last attempt.');
   if (facts.witness?.verdict === 'silent' && facts.trace?.sameAsGit == null) {
     return decision('gave_up', 'No test notices this undo, and Git has no answer to compare it with.');

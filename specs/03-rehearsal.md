@@ -41,6 +41,10 @@ everything that is left out, by reason. Return the name `c-<10 digits>`, pull re
 parent, merge or not, date, author name, files by role, `flaw` (the advisory id or the pattern that matched in the
 message or in the added lines, else null), `releasedIn` (first tag that contains it, or null) and `packages` (true when
 the undo would change a dependency block of `package.json`).
+For a fork merge, join the first body paragraph's wrapped lines and use its first sentence without the final stop.
+A list item starts its own paragraph. Titles longer than 100 characters end at a word and append ` ...`.
+Keep the advisory value unchanged. In pull request text, `Merge commit from fork` means
+`the one this security fix closed (GitHub merged it from a private advisory fork)`.
 
 ## src/rehearse/reporter.mjs
 A reporter for `node --test`, plain JavaScript, no imports besides `node:fs`. It appends one JSON line for each
@@ -76,7 +80,9 @@ or is missing; a file that no longer completes; a known red test with a differen
 may be missing. When a missing test has a new name in the same file under the same parents, the numbers of one
 validated `recounted` line may identify it: compare its new state against its old state, and name damage by the new
 name. Each new test can match only one missing test. Without a recount in that file, names must match as before.
-Unstable tests are ignored and listed.
+Unstable tests are ignored and listed. In run B, a complete file with a new `did not exit` note has no separate
+file difference when `compareTests` finds a `fail` difference in that file: those failures explain the open process.
+The failing tests remain damage. Without such a failure, the file difference stays.
 
 ## src/rehearse/revert.ts
 `gitUndo({ hub, change, base, folder })` runs `git revert --no-commit`, with `-m 1` for merges, and returns `clean` or
@@ -92,7 +98,8 @@ of the change outside source and tests that equal today's version in the final c
 
 ## src/rehearse/trace.ts
 Only source files count for `left`, `dropped` and `added`; documents are not judged.
-`traceOf({ hub, base, candidate, change, files })` compares `git blame -w` of the base commit and of the candidate commit:
+Documents in `change.files.other` that pass `isDocument` are allowed and excluded from line judgments. Documents the change did not touch remain in `outside`.
+`traceOf({ hub, base, candidate, change })` compares `git blame -w` of the base commit and of the candidate commit:
 - `left`: lines of the undone change that are still in the candidate, with file, line and text. Blank lines and lines
   with only brackets or punctuation do not count.
   Within one diff hunk, each removed row excuses one added row differing only by one trailing comma (ignoring spaces at the ends), both for retained change lines and for restored older lines in `notRestored` and `olderLost`.

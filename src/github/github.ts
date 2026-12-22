@@ -28,6 +28,11 @@ export type PullRequest = z.infer<typeof pullRequest>;
 const fields = 'number,state,headRefOid,headRefName,url,isDraft,baseRefName,isCrossRepository,body,mergeCommit';
 const unconfirmedMerge = 'GitHub could not confirm the merge. Repeat the undo checks and ask for approval again.';
 
+function requestAnswer<T>(schema: z.ZodType<T>, output: string): T {
+  try { return schema.parse(JSON.parse(output)); }
+  catch { throw new Unavailable('GitHub returned an incomplete pull request'); }
+}
+
 function confirmedMerge(current: z.infer<typeof viewedRequest>, head: string): string {
   const commit = current.mergeCommit?.oid;
   if (current.state !== 'MERGED' || current.headRefOid !== head || !commit) throw new Unavailable(unconfirmedMerge);
@@ -119,12 +124,12 @@ export class GitHub {
   }
 
   async openPullRequests(): Promise<PullRequest[]> {
-    const values = z.array(pullRequest).max(300).parse(JSON.parse(await this.gh(['pr', 'list', '--state', 'open', '--limit', '300', '--json', fields])));
+    const values = requestAnswer(z.array(pullRequest).max(300), await this.gh(['pr', 'list', '--state', 'open', '--limit', '300', '--json', fields]));
     return values.filter(value => !value.isCrossRepository && validBranch(value.headRefName));
   }
 
   private async find(branch: string): Promise<PullRequest | undefined> {
-    const values = z.array(pullRequest).parse(JSON.parse(await this.gh(['pr', 'list', '--state', 'open', '--head', branch, '--json', fields])))
+    const values = requestAnswer(z.array(pullRequest), await this.gh(['pr', 'list', '--state', 'open', '--head', branch, '--json', fields]))
       .filter(value => !value.isCrossRepository && value.headRefName === branch);
     if (values.length > 1) throw new Error('More than one open pull request for branch');
     return values[0];
@@ -146,7 +151,7 @@ export class GitHub {
   }
 
   private async view(number: number, retry = true): Promise<z.infer<typeof viewedRequest>> {
-    const result = viewedRequest.parse(JSON.parse(await this.gh(['pr', 'view', requestNumber(number), '--json', fields], retry)));
+    const result = requestAnswer(viewedRequest, await this.gh(['pr', 'view', requestNumber(number), '--json', fields], retry));
     if (result.isCrossRepository || !validBranch(result.headRefName)) throw new Error('Pull request is not from a ripcord/ branch on the fork');
     return result;
   }
@@ -194,8 +199,8 @@ export class GitHub {
   }
 
   async mergeCommit(number: number): Promise<string | null> {
-    const value = z.object({ state: z.string(), mergeCommit: z.object({ oid: z.string() }).nullable() })
-      .parse(JSON.parse(await this.gh(['pr', 'view', requestNumber(number), '--json', 'state,mergeCommit'])));
+    const value = requestAnswer(z.object({ state: z.string(), mergeCommit: z.object({ oid: z.string() }).nullable() }),
+      await this.gh(['pr', 'view', requestNumber(number), '--json', 'state,mergeCommit']));
     if (value.state !== 'MERGED' || !value.mergeCommit) return null;
     requireCommit(value.mergeCommit.oid);
     return value.mergeCommit.oid;

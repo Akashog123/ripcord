@@ -24,6 +24,10 @@ next step, and no stack trace unless `RIPCORD_DEBUG=1`.
 times in an hour. The parent does nothing else and does not load Omega. This was needed: on the build computer 2 of
 230 process starts died with an out-of-memory error. When the parent is killed too, `ripcord start` picks the shift up
 again. A person who kills the child sees the resume banner within seconds.
+The supervisor computes the new night's end once and passes that exact ISO time to the child as the hidden
+`night --until` argument. It must be in the future and at most 24 hours away. Resumes use the stored end instead.
+Only the supervisor repairs the last ended night without a report, with `--shift`; a failed repair prints one
+line and does not prevent a new night. The crew does not search earlier nights for missing reports.
 
 ## src/report/
 `runs/MORNING_REPORT.md` for people on GitHub, and `runs/morning-report.html`, one file without scripts or outside
@@ -48,6 +52,13 @@ Order of the report:
    What was already broken, Where the time went. Use human descriptions of scope exclusions; unknown codes stay code.
    Group repeated events with a count and first and last times. At most 12 entries, then a count pointing to the log.
    Say which kinds of trouble were checked and absent, not which empty group headings exist.
+   Failed attempts belong under What we got wrong only when the change ended ready. Wrong inspector objections
+   and recorded events also belong there, without duplicate sentences. What we could not do copies the stored
+   final sentence of each gave-up change without adding an attempt count or another explanation. Tangled changes
+   belong under Do not pull these, not the confessions. Attempt reasons prefer the pipeline's refusal description
+   from evidence, falling back to the stored reason only when no description exists. Do not print internal witness
+   verdict shorthand as an explanation. Suite refusal descriptions count and name only damage entries with a test.
+   File-only damage says `the test file <file> did not end as it does today`, with `(and N more)` for other files.
 7. **What the crew learned:** lessons with the changes that used them, only when present.
 8. **The numbers:** a short SonarQube paragraph, small outcome table and label/value vital signs. Include pending
    results; leave out unknown durations rather than displaying a finished night. Derive aggregates in `summarize`.
@@ -56,6 +67,11 @@ Order of the report:
    unchecked, preserve evidence, and name missing fields once. Explain older lines removed and inspector coverage.
 10. **How to check this report:** numbered show, real Git diff, log with shift, and undo commands, then evidence limits,
     recorded versions, and full commit ids in one folded table. Disallowed links are explained once at the end.
+
+Known flaws use `flawText` in cards and warnings, so a private advisory fork is explained rather than named as
+`Merge commit from fork`. Warnings say `Do not undo <change> <title>: a known flaw comes back, <flaw>.`
+Without a stored flaw, end after `comes back.` A dependency warning says
+`That brings back a known flaw, <flaw>, so keep both.`, omitting the flaw detail when it is not stored.
 
 Times use the runner's optional `utcOffsetMinutes`, falling back explicitly to UTC, independent of the rendering
 computer's time zone. Use the shared `localTimestamp` formatter. Mention the zone once at the top. Shorten visible

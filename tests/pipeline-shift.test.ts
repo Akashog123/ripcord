@@ -18,7 +18,7 @@ it('closes every outcome with its code-written card sentence', async () => {
     const sentences = new Map(result.items.map(item => [item.outcome, item.reason]));
     expect(sentences.get('ready')).toMatch(/^Tested rollback\./u);
     expect(sentences.get('unwitnessed')).toMatch(/^Rollback, but no test/u);
-    expect(sentences.get('tangled')).toMatch(/^Undo these first/u);
+    expect(sentences.get('tangled')).toBe('Undo #7388 first: its tests fail without this change.');
     expect(sentences.get('brings_back')).toContain('SonarQube reports a bug');
     expect(sentences.get('gave_up')).toBe('Given up after 2 attempts. Each one was refused because 1 line of the change was still there, first src/a.mjs:7.');
     expect(sentences.get('not_checked')).toContain('installed packages');

@@ -62,9 +62,9 @@ describe('report facts regressions', () => {
     const flaw = makeCard(2, 'brings_back', { flaw: 'CVE-2026-12345' });
     const parent = makeCard(1, 'tangled', { blockedBy: [flaw] });
     const text = renderMarkdown({ ...fullNight(), cards: [parent, flaw] });
-    expect(text).toContain('cannot be undone alone. It needs #7382 Example change 2 undone first. That brings back CVE-2026-12345, so keep both.');
+    expect(text).toContain('cannot be undone alone. It needs #7382 Example change 2 undone first. That brings back a known flaw, CVE-2026-12345, so keep both.');
     const section = text.split('## Do not pull these')[1] ?? '';
-    expect(section.indexOf('CVE-2026-12345 comes back')).toBeLessThan(section.indexOf('cannot be undone alone'));
+    expect(section.indexOf('Do not undo #7382')).toBeLessThan(section.indexOf('cannot be undone alone'));
     expect(renderCard(parent, fullNight())).toContain('Cannot be undone alone: #7381 Example change 1');
     expect(text).not.toContain('Undo these first');
   });

@@ -39,7 +39,7 @@ it('closes the expired night once before checks and starts a new night with the 
     const state = expiredNight(root);
     expect(await startSupervisor(state.context, state.options)).toBe(0);
     expect(state.order).toEqual(['close', 'checks', 'new']);
-    expect(state.spawn.mock.calls).toEqual([[['--shift', 'old-night']], [['--hours', '1', '--limit', '5']]]);
+    expect(state.spawn.mock.calls).toEqual([[['--shift', 'old-night']], [['--hours', '1', '--limit', '5', '--until', new Date(state.now + 3_600_000).toISOString()]]]);
     expect(state.preflight).toHaveBeenCalledOnce();
     expect(state.io.lines[0]).toBe('The night of 2026-12-22 was not closed. Closing it first.');
     const working = state.io.lines.filter(line => line.startsWith('Working until'));

@@ -1,4 +1,10 @@
+import { pullRequest } from '../changes/history.js';
 import type { AttemptFacts, ItemFacts } from './tools.js';
+
+export function commitLabel(commit: string, title: string): string {
+  const pr = pullRequest(title);
+  return pr === null ? commit.slice(0, 10) : `#${String(pr)}`;
+}
 
 export function fields(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -68,13 +74,20 @@ function traceDescription(evidence: Record<string, unknown>): string | undefined
 }
 function suiteDescription(evidence: Record<string, unknown>): string | undefined {
   const witness = fields(evidence.witness ?? evidence);
-  if (witness.verdict === 'unclear') return undefined;
-  const damage = list(witness.damage); const first = fields(damage[0]);
+  const entries = list(witness.damage);
+  const damage = entries.filter(row => Boolean(fields(row).test));
+  const first = fields(damage[0]);
   if (damage.length) {
-    const origin = /#\d+/u.exec(text(first.title))?.[0] ?? (text(first.commit).slice(0, 10) || text(first.age) + ' work');
+    const origin = commitLabel(text(first.commit), text(first.title)) || text(first.age) + ' work';
     const test = text(fields(first.test).name) || text(first.key);
     return `broke ${String(damage.length)} ${damage.length === 1 ? 'test' : 'tests'} of ${origin}, ${JSON.stringify(test)}`;
   }
+  const files = [...new Set(entries.map(row => text(fields(row).file)).filter(Boolean))];
+  if (files.length) {
+    const more = files.length > 1 ? ` (and ${String(files.length - 1)} more)` : '';
+    return `the test file ${files[0] ?? ''} did not end as it does today${more}`;
+  }
+  if (witness.verdict === 'unclear') return undefined;
   const checks = list(witness.checks);
   if (checks.length) return 'Failed checks: ' + checks.map(row => text(fields(row).name)).join(', ');
   return undefined;

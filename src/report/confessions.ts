@@ -1,7 +1,6 @@
-import { attemptReason } from './attempt-reason.js';
+import { attemptReason, humanReason } from './attempt-reason.js';
 import type { Card, ReportFacts } from './types.js';
 import type { Summary } from './summarize.js';
-import { reason } from './card.js';
 import { knownChanges, namedText, narrative, reference } from './names.js';
 import { inlineCode, joinText, line, plainText, type Text } from './presentation.js';
 import { duration, plural } from './text.js';
@@ -12,13 +11,18 @@ export interface Confessions { warning: Text[]; groups: ConfessionGroup[]; empty
 function sentence(text: Text): Text {
   return /[.!?]$/u.test(plainText(text)) ? text : line`${text}.`;
 }
+function ordinal(number: number): string {
+  return ({ 1: 'first', 2: 'second', 3: 'third' } as Record<number, string>)[number] ?? String(number);
+}
 function failedAttempts(card: Card, f: ReportFacts): Text[] {
-  return card.attempts.flatMap((attempt, index) => {
-    if (attempt.result !== 'failed') return [];
-    const why = sentence(namedText(attemptReason(attempt.why, attempt.number) || 'The reason is unknown', knownChanges(f)));
-    const next = card.attempts[index + 1];
-    const after = next === undefined ? line`We stopped there.` : line`Attempt ${next.number} ${next.result}.`;
-    return [line`attempt ${attempt.number} failed. ${why} ${after}`];
+  if (card.outcome !== 'ready' || !card.attempts.some(attempt => attempt.result === 'failed')) return [];
+  return card.attempts.map((attempt, index) => {
+    const label = ordinal(attempt.number);
+    if (attempt.result !== 'failed') return line`The ${label} one ${attempt.result}.`;
+    const why = attemptReason(attempt.why, attempt.number) || 'failed for an unknown reason';
+    const action = /^(?:broke|failed|had to|met|could not)\b/iu.test(why)
+      ? why.charAt(0).toLowerCase() + why.slice(1) : 'failed: ' + why;
+    return sentence(line`${index === 0 ? 'the' : 'The'} ${label} attempt ${namedText(action, knownChanges(f))}`);
   });
 }
 function inspectorNote(card: Card, f: ReportFacts): Text[] {
@@ -28,17 +32,19 @@ function inspectorNote(card: Card, f: ReportFacts): Text[] {
   if (inspector.verdict === 'no_objection') return [];
   const text = sentence(namedText(inspector.text ?? 'The reason is unknown', knownChanges(f)));
   if (inspector.verdict === 'withdrawn') return [line`The inspector first objected, then took it back: ${text}`];
-  const action = inspector.verdict === 'ignored' ? 'was ignored' : 'raised an objection';
-  return [line`The inspector ${action}. ${text}`];
+  if (!['ignored', 'unproven_objection'].includes(inspector.verdict)) return [];
+  return [line`The inspector's objection was ignored. ${text}`];
 }
 function mistakes(f: ReportFacts): Text[] {
   const used = new Set<ReportFacts['confessions'][number]>();
   const lines = f.cards.flatMap((card) => {
-    const notes = f.confessions.filter((entry) => entry.text.includes(card.name));
+    const notes = f.confessions.filter((entry) => entry.text.includes(card.name) || entry.item?.endsWith('/' + card.name));
     notes.forEach((entry) => used.add(entry));
+    if (card.outcome === 'tangled') return [];
     const parts = [...failedAttempts(card, f), ...inspectorNote(card, f),
-      ...notes.map((entry) => line`${reportTime(entry.at, f.utcOffsetMinutes)}: ${sentence(narrative(entry.text.replace(card.name + ': ', ''), knownChanges(f)))}`)];
-    return parts.length === 0 ? [] : [line`${reference(card)}: ${joinText(parts, ' ')}`];
+      ...eventLines(notes.map(entry => ({ ...entry, text: entry.text.replace(card.name + ': ', '') })), f)];
+    const unique = parts.filter((part, index) => parts.findIndex(other => plainText(other) === plainText(part)) === index);
+    return unique.length === 0 ? [] : [line`${reference(card)}: ${joinText(unique, ' ')}`];
   });
   return [...lines, ...eventLines(f.confessions.filter((entry) => !used.has(entry)), f)];
 }
@@ -52,16 +58,16 @@ function eventLines(events: ReportFacts['confessions'], f: ReportFacts): Text[] 
     const ordered = entries.toSorted((a, b) => a.at.localeCompare(b.at));
     const first = ordered[0];
     if (first === undefined) return line``;
-    if (entries.length === 1) return line`${reportTime(first.at, f.utcOffsetMinutes)}: ${sentence(narrative(first.text, knownChanges(f)))}`;
+    if (entries.length === 1) return line`${reportTime(first.at, f.utcOffsetMinutes)}: ${sentence(narrative(humanReason(first.text), knownChanges(f)))}`;
     const last = ordered.at(-1) ?? first;
     const times = line`${entries.length} times between ${clock(first.at, f.utcOffsetMinutes)} and ${clock(last.at, f.utcOffsetMinutes)}`;
     return key === 'model-overload' ? line`The model server was overloaded ${times}. Those changes waited and were tried again.`
-      : line`${sentence(narrative(first.text, knownChanges(f)))} Repeated ${times}.`;
+      : line`${sentence(narrative(humanReason(first.text), knownChanges(f)))} Repeated ${times}.`;
   });
 }
 function gaveUp(f: ReportFacts): Text[] {
   return f.cards.filter((card) => card.outcome === 'gave_up').map((card) =>
-    line`${reference(card)}: ${sentence(namedText(plainText(reason(card)), f.cards))} We stopped after ${plural(card.attempts.length, 'attempt')}.`);
+    line`${reference(card)}: ${namedText(card.sentence, knownChanges(f))}`);
 }
 function omitted(code: string, count: number): Text {
   const single = count === 1;

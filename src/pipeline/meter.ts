@@ -83,8 +83,14 @@ export function settledMicros(tools: Tools, shift: string): number {
 }
 export function budgetReason(tools: Tools, shift: string): string {
   const budget = tools.config.maxUsdBudget;
-  const left = Math.max(0, budget - settledMicros(tools, shift) / 1_000_000);
-  return `$${left.toFixed(2)} of $${budget.toFixed(2)} is left, which is not enough for another attempt.`;
+  const ledger = tools.durable.ledger;
+  const open = ledger.items(shift).flatMap(item => ledger.reservations(item.key, ''))
+    .reduce((sum, reservation) => sum + (reservation.settled === null ? reservation.reserved : 0), 0);
+  const left = Math.max(0, budget - (settledMicros(tools, shift) + open) / 1_000_000);
+  const amount = `$${left.toFixed(2)} of $${budget.toFixed(2)}`;
+  return left * 1_000_000 >= attemptReservation(tools)
+    ? `${amount} was not used: it did not cover another attempt while the last ones were running.`
+    : `${amount} is free, which is not enough for another attempt.`;
 }
 export function reserveTirion(tools: Tools, item: string, id: string): number {
   const ledger = tools.durable.ledger;

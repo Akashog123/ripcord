@@ -1,7 +1,8 @@
 import { dirname, join } from 'node:path';
 import { Verdict, type Json, type Results } from '../durable/index.js';
 import { SnapshotRefused, type Folder } from '../git/hub.js';
-import type { PipelineContext, WitnessResult } from './tools.js';
+import type { WorkItem } from '../durable/index.js';
+import type { Tools, PipelineContext, WitnessResult } from './tools.js';
 import { commitAuthor } from './names.js';
 import { evidenceName as nameOf } from './names.js';
 
@@ -30,14 +31,21 @@ export async function reject(context: PipelineContext, step: string, reason: str
 export async function inFolder<T>(context: PipelineContext, commit: string, label: string, action: (folder: Folder) => Promise<T>): Promise<T> {
   const folder = await context.tools.hub.folder(commit, { root: context.prepared.root, label });
   try { return await action(folder); }
-  finally {
+  finally { await closeFolders(context.tools, context.item, [folder]); }
+}
+
+export async function closeFolders(tools: Tools, item: WorkItem, folders: Iterable<Folder>): Promise<void> {
+  for (const folder of folders) {
+    let reason: string;
     try {
-      const closed = await context.tools.hub.close(folder);
-      if (!closed.removed) throw new Error(closed.reason);
+      const closed = await tools.hub.close(folder);
+      if (closed.removed) continue;
+      reason = closed.reason;
     } catch (error) {
-      context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key, kind: 'folder-retained', level: 'WARN',
-        message: context.tools.redact(`Could not remove ${folder.path}: ${error instanceof Error ? error.message : String(error)}`) });
+      reason = error instanceof Error ? error.message : String(error);
     }
+    tools.durable.ledger.appendEvent({ shift: item.shift, item: item.key, kind: 'folder-retained', level: 'WARN',
+      message: tools.redact(`Could not remove ${folder.path}: ${reason}`) });
   }
 }
 

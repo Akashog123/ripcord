@@ -5,12 +5,12 @@ import { version } from '../version.js';
 import { locations, type Locations } from './paths.js';
 import { CommandError, createTerminal, type Terminal } from './terminal.js';
 
-interface Context { paths: Locations; env: NodeJS.ProcessEnv; terminal: Terminal; args: string[]; yes: boolean; shift?: string; hours?: string; limit?: string; fresh?: boolean; killAt?: string }
+interface Context { paths: Locations; env: NodeJS.ProcessEnv; terminal: Terminal; args: string[]; yes: boolean; shift?: string; hours?: string; limit?: string; until?: string; fresh?: boolean; killAt?: string }
 interface Command { description: string; example: string; argument: boolean; flags: readonly string[]; run(context: Context): Promise<unknown> }
 const commands: Record<string, Command> = {
   start: { description: 'Start or resume the overnight crew.', example: 'npx ripcord start --hours 6 --limit 15', argument: false, flags: ['hours', 'limit'],
     async run(context) { const { startSupervisor } = await import('./supervisor.js'); return startSupervisor(context); } },
-  night: { description: '', example: 'npx ripcord start', argument: false, flags: ['hours', 'limit', 'shift'],
+  night: { description: '', example: 'npx ripcord start', argument: false, flags: ['hours', 'limit', 'shift', 'until'],
     async run(context) { const { runNight } = await import('./night.js'); return runNight(context); } },
   drill: { description: 'Try it offline: kill it, start it again.', example: 'npx ripcord drill [--fresh] [--kill-at N]', argument: false, flags: ['fresh', 'kill-at'],
     async run({ paths, terminal, fresh, killAt }) {
@@ -73,7 +73,7 @@ function stepArguments(argv: string[]): string[] {
 function argumentsFor(argv: string[]) {
   try { return parseArgs({ args: stepArguments(argv), allowPositionals: true, options: {
     help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' }, yes: { type: 'boolean' }, shift: { type: 'string' },
-    hours: { type: 'string' }, limit: { type: 'string' }, fresh: { type: 'boolean' }, 'kill-at': { type: 'string' },
+    hours: { type: 'string' }, limit: { type: 'string' }, until: { type: 'string' }, fresh: { type: 'boolean' }, 'kill-at': { type: 'string' },
   }, tokens: true }); }
   catch { throw new CommandError('Unknown or incomplete option; use npx ripcord --help for an example.', 2); }
 }
@@ -108,6 +108,16 @@ export async function runCli(argv: string[], options: { cwd?: string; env?: Node
     return error instanceof CommandError ? error.exitCode : 1;
   }
 }
+function optionalContext(values: ReturnType<typeof argumentsFor>['values']) {
+  return {
+    ...(values.shift === undefined ? {} : { shift: values.shift }),
+    ...(values.until === undefined ? {} : { until: values.until }),
+    ...(values.hours === undefined ? {} : { hours: values.hours }),
+    ...(values.limit === undefined ? {} : { limit: values.limit }),
+    ...(values.fresh === undefined ? {} : { fresh: values.fresh }),
+    ...(values['kill-at'] === undefined ? {} : { killAt: values['kill-at'] }),
+  };
+}
 async function dispatch(argv: string[], cwd: string, env: NodeJS.ProcessEnv, terminal: Terminal): Promise<number> {
     const parsed = argumentsFor(argv);
     const [name, ...args] = parsed.positionals;
@@ -122,10 +132,6 @@ async function dispatch(argv: string[], cwd: string, env: NodeJS.ProcessEnv, ter
     const extra = parsed.tokens.some(token => token.kind === 'option' && !command.flags.includes(token.name));
     if (extra || args.length !== Number(command.argument)) throw new CommandError(`Wrong arguments; use ${command.example}.`, 2);
     const result = await command.run({ paths: locations(cwd, env), env, terminal, args, yes: parsed.values.yes ?? false,
-      ...(parsed.values.shift === undefined ? {} : { shift: parsed.values.shift }),
-      ...(parsed.values.hours === undefined ? {} : { hours: parsed.values.hours }),
-      ...(parsed.values.limit === undefined ? {} : { limit: parsed.values.limit }),
-      ...(parsed.values.fresh === undefined ? {} : { fresh: parsed.values.fresh }),
-      ...(parsed.values['kill-at'] === undefined ? {} : { killAt: parsed.values['kill-at'] }) });
+      ...optionalContext(parsed.values) });
     return typeof result === 'number' ? result : 0;
 }

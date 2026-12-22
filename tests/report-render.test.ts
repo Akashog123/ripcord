@@ -115,7 +115,7 @@ describe('morning report', () => {
       'Already failing before we started: renews a short-lived certificate (test/tls.test.ts).',
       'Unstable before we started: closes a socket before timeout (test/stream.test.ts).',
       'Left out: test/browser.test.ts, because no browser on this worker.',
-      'The inspector was ignored.', 'We stopped after 1 attempt.',
+      "The inspector's objection was ignored.", 'One cookie-parser line remains after the rewrite budget ran out.',
       '**What we did not check**', 'The model service was down when the body-buffer check was due', '17 min waiting for the model server',
     ]) expect(confession).toContain(item);
   });

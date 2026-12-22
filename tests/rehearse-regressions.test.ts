@@ -118,7 +118,7 @@ test('Added code moved outside the change is untraceable when Git conflicts', as
     const change = await repo.change(commit);
     const base = await repo.commit('move half of the fix and edit the rest', { 'src/a.mjs': source(3), 'src/moved.mjs': moved });
     const candidate = await repo.commit('partial undo', { 'src/a.mjs': source(1) });
-    expect((await traceOf({ hub: repo.hub, base, candidate, change, files: [] })).untraceable).toContain('src/moved.mjs');
+    expect((await traceOf({ hub: repo.hub, base, candidate, change })).untraceable).toContain('src/moved.mjs');
   });
 });
 
@@ -153,7 +153,7 @@ test('Parent and later copies of a short retained line consume its ownership cre
     const change = await repo.change(commit);
     const base = await repo.commit('later return', { 'src/a.mjs': source(2) + fn('first') + fn('second') + fn('third') });
     const candidate = await repo.commit('undo and indent', { 'src/a.mjs': (source(1) + fn('first') + fn('third')).replaceAll('  return;', '    return;') });
-    const trace = await traceOf({ hub: repo.hub, base, candidate, change, files: [], gitCommit: parent });
+    const trace = await traceOf({ hub: repo.hub, base, candidate, change, gitCommit: parent });
     expect(trace.left).toEqual([]);
   });
 });

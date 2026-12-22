@@ -3,7 +3,7 @@ import type { Change } from '../changes/history.js';
 import type { Hub } from '../git/hub.js';
 import { requireCommit } from '../git/git.js';
 import { blame, introduced, meaningful, normalized, origin, versionObject, type BlameLine } from './git-data.js';
-import { gitUndo } from './revert.js';
+import { gitUndo, isDocument } from './revert.js';
 import { diffLines, followFiles, type GitDiffLine } from './trace-files.js';
 import { laterRemovals, losses } from './trace-losses.js';
 import { movedSource } from './trace-moves.js';
@@ -15,7 +15,7 @@ export interface Trace {
   added: TraceLine[]; sameAsGit: boolean | null; diff: string | null;
   gitDiff: GitDiffLine[]; untraceable: string[]; notRestored: TraceLine[]; olderLost: TraceLine[]; outside: string[];
 }
-interface TraceOptions { hub: Hub; base: string; candidate: string; change: Change; files: readonly string[]; gitCommit?: string }
+interface TraceOptions { hub: Hub; base: string; candidate: string; change: Change; gitCommit?: string }
 
 function counts(lines: BlameLine[], key: (line: BlameLine) => string): Map<string, number> {
   const result = new Map<string, number>();
@@ -88,8 +88,9 @@ async function traceFiles(options: TraceOptions, git: string | null): Promise<{
   const untraceable = [...names].filter(([, current]) => current === null).map(([original]) => original);
   const touched = (await hub.git.run(['diff', '--name-only', '--no-renames', '-z', base, candidate, '--'])).split('\0').filter(Boolean);
   const controlFiles = git ? (await hub.git.run(['diff', '--name-only', '--no-renames', '-z', base, git, '--'])).split('\0').filter(Boolean) : [];
-  const paths = [...names.values(), ...touched, ...controlFiles];
-  const allowed = new Set([...change.files.source, ...change.files.tests, ...names.values(), ...testNames]);
+  const documents = new Set(change.files.other.filter(isDocument));
+  const paths = [...names.values(), ...touched, ...controlFiles].filter(file => file === null || !documents.has(file));
+  const allowed = new Set([...change.files.source, ...change.files.tests, ...names.values(), ...testNames, ...documents]);
   const outside = [...new Set([...touched, ...controlFiles].filter(file => !allowed.has(file)))].sort((a, b) => a.localeCompare(b));
   const files = [...new Set(paths.filter((file): file is string => file !== null && !change.files.tests.includes(file) && !testNames.has(file)))]
     .sort((a, b) => a.localeCompare(b));

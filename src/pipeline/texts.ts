@@ -1,3 +1,4 @@
+import { flawText } from '../changes/advisories.js';
 import { requireCommit } from '../git/git.js';
 import { duration, stepAction, stepResultText } from './step-text.js';
 import type { Change, Plan } from './tools.js';
@@ -105,7 +106,7 @@ export function pullRequestBody(input: PullRequestBodyInput): string {
     `## Undo ${markdown(changeLabel(input.change))}: ${markdown(input.change.title)}`,
     'This is a rollback prepared by Ripcord against the base below. Repository checks are evidence, not a promise about production.',
     'Do not merge this pull request by hand. Use `ripcord undo` so Ripcord checks the head, the quality gate and today’s main again before a person confirms.',
-    ...(input.flaw === null ? [] : [`Known flaw that comes back: ${markdown(input.flaw)}. This pull request must remain a draft.`]),
+    ...(input.flaw === null ? [] : [`Known flaw that comes back: ${markdown(flawText(input.flaw))}. This pull request must remain a draft.`]),
     `## Tests that notice (${String(input.noticedCount)})`,
     noticed.length ? noticed.join('\n') : 'No test notices this undo.',
     ...(omitted > 0 ? [`${String(omitted)} more tests are listed in the stored evidence.`] : []),

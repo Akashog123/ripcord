@@ -62,7 +62,7 @@ async function plan(context: AttemptContext): Promise<Planned> {
     const files = brief.files.filter(file => allowed.includes(file));
     const selected = conflict.files.every(file => files.includes(file)) && files.length ? files : allowed;
     const path = await evidence(context, `plan-${String(context.attempt)}`, { conflict: conflict.text, diff });
-    const traced = await tools.traceOf({ hub: tools.hub, base, candidate: base, change, files: change.files.source });
+    const traced = await tools.traceOf({ hub: tools.hub, base, candidate: base, change });
     return { ...brief, files, conflicts: conflict.files, allowed: selected, evidence: path, lessonsUsed: lessons.map(lesson => lesson.id),
       remaining: { lines: traced.left.slice(0, 300), omitted: Math.max(0, traced.left.length - 300) } };
   });
@@ -176,8 +176,9 @@ async function reconcile(context: AttemptContext, kind: 'candidate' | 'final' | 
   }
   const result = kind === 'final' ? testsSchema.parse(receipt) : rewriteSchema.parse(receipt);
   if (commit === undefined) {
-    const parent = (await context.tools.hub.git.run(['rev-parse', `${result.commit}^`])).trim();
-    if (parent !== expectedParent) throw new Error('Receipt commit has the wrong parent');
+    const parent = (await context.tools.hub.git.run(['rev-parse', `${result.commit}^${kind === 'test-edit' ? '^{tree}' : ''}`])).trim();
+    const expected = kind === 'test-edit' ? (await context.tools.hub.git.run(['rev-parse', `${expectedParent}^{tree}`])).trim() : expectedParent;
+    if (parent !== expected) throw new Error('Receipt commit has the wrong parent');
     await context.tools.hub.keep(name, result.commit);
   } else if (result.commit !== commit) throw new Error('Kept commit does not match its evidence');
   return json(context, result);

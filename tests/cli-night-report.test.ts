@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { headlineFacts, nightReporter, postReport } from '../src/cli/night-report.js';
-import { missingReports } from '../src/cli/night-start.js';
+import { unreportedShift } from '../src/cli/report-repair.js';
 import { locations } from '../src/cli/paths.js';
 import { collectFacts } from '../src/report/collect.js';
 import { fullNight, makeCard } from './fixtures/report-night.js';
@@ -42,7 +42,7 @@ it('stores one final headline and the trace file for deterministic model-free re
       expect(openReport.match(/; this night is still open/gu)).toHaveLength(1);
       expect(openReport).not.toContain('night is still running');
       ledger.endShift('night');
-      expect(missingReports(ledger).map(shift => shift.id)).toEqual(['night']);
+      expect(unreportedShift({ ...locations(root, {}), state: root })).toBe('night');
       await reporter(ledger.requireShift('night'));
       const first = await readFile(join(root, 'runs', 'MORNING_REPORT.md'), 'utf8');
       expect(first).toContain('Stored headline');
@@ -52,7 +52,7 @@ it('stores one final headline and the trace file for deterministic model-free re
       expect(ledger.spentMicros('night')).toBe(17);
       expect(ledger.requireItem('night/headline').closed).not.toBeNull();
       expect(ledger.events(0, { shift: 'night', kind: 'final-report' })).toHaveLength(1);
-      expect(missingReports(ledger)).toEqual([]);
+      expect(unreportedShift({ ...locations(root, {}), state: root })).toBeNull();
       expect(ledger.events().filter(event => event.kind === 'headline')).toHaveLength(1);
       const collected = await collectFacts({ ledger, journal: world.durable.journal, evidence: world.tools.evidence,
         git: world.tools.hub.git, shift: 'night' });

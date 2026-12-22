@@ -2,6 +2,7 @@ import type { WorkItem } from '../durable/ledger.js';
 import type { ItemFacts } from '../pipeline/tools.js';
 import { decideOutcome } from '../pipeline/outcome.js';
 import { payload } from '../pipeline/state.js';
+import { refusalDescription } from '../pipeline/refusals.js';
 import type { Card, Outcome } from './types.js';
 
 function tirionOf(facts: ItemFacts): Card['tirion'] {
@@ -21,7 +22,8 @@ export function collectedCard(item: WorkItem, facts: ItemFacts): Card {
     flaw: facts.flaw, releasedIn: change.releasedIn, control: facts.undo?.state === 'clean', kept: [],
     unstable: 0, notRestored: trace?.notRestored ?? [], olderLost: trace?.olderLost ?? [], outside: trace?.outside ?? [],
     gitDiff: trace?.gitDiff ?? [], git: facts.undo ? { state: facts.undo.state, conflicts: [...facts.undo.conflicts.source, ...facts.undo.conflicts.tests, ...facts.undo.conflicts.other] } : { state: 'unknown', conflicts: [] },
-    attempts: facts.attempts.map(({ number, result, step, why, minutes }) => ({ number, result, step, why, minutes })),
+    attempts: facts.attempts.map(({ number, result, step, why, evidence, minutes }) => ({ number, result, step,
+      why: refusalDescription(step ?? '', evidence) ?? why, minutes })),
     tirion: tirionOf(facts), trace: trace ? { left: trace.left.length, added: trace.added,
       dropped: trace.dropped.map(entry => ({ ...entry, pr: null })), sameAsGit: trace.sameAsGit } : null,
     noticed: facts.witness?.noticed ?? [], noticedCount: facts.witness?.noticedCount ?? facts.witness?.noticed.length ?? 0, suite: facts.witness?.suite ?? null,

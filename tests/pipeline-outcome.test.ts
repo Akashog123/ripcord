@@ -49,7 +49,7 @@ const sentences: Record<string, string> = {
   advisory: 'Do not undo: a known flaw comes back.',
   'all checks hold': 'Tested rollback. 2 tests notice it, the other 2,515 give the same result as today.',
   'silent equal to Git': 'Rollback, but no test shows a difference. It is identical to Git’s undo.',
-  'later tests only': 'Undo these first: 1 later change whose tests fail.',
+  'later tests only': 'Undo dddddddddd first: its tests fail without this change.',
   'SonarQube flaw': 'Do not undo: SonarQube reports a bug or vulnerability in the last attempt.',
   'silent without Git': 'No test notices this undo, and Git has no answer to compare it with.',
   'other failure': 'We could not do it. The required checks did not all pass.',
@@ -66,6 +66,19 @@ function assertDecision(facts: ItemFacts, rule: Rule): void {
 }
 
 describe('Outcome precedence', () => {
+  it.each([1, 2, 3, 5])('names up to three of %s blocking changes', count => {
+    const facts = readyFacts();
+    facts.status = 'exhausted'; facts.lastStep = 'suite';
+    const numbers = [7388, 7412, 7413, 7414, 7415].slice(0, count);
+    facts.witness = { ...exactWitness(), verdict: 'tangled', damage: numbers.map((pr, index) => ({
+      ...difference(), age: 'later', commit: String(index + 1).repeat(40), title: `Related #999 fix (#${String(pr)})`,
+    })) };
+    const labels: Record<number, string> = { 1: '#7388', 2: '#7388 and #7412' };
+    const names = labels[count] ?? '#7388, #7412 and #7413';
+    const result = decideOutcome(facts);
+    expect(result.sentence).toBe(`Undo ${names}${count > 3 ? ' and 2 more' : ''} first: ${count === 1 ? 'its' : 'their'} tests fail without this change.`);
+    expect(result.blockedBy.map(change => change.pr)).toEqual(numbers);
+  });
   it.each(rules)('$name', rule => {
     const facts = readyFacts();
     rule.set(facts);

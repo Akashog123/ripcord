@@ -1,4 +1,5 @@
-import { attemptReason } from './attempt-reason.js';
+import { flawText } from '../changes/advisories.js';
+import { attemptReason, humanReason } from './attempt-reason.js';
 import type { Card } from './types.js';
 import { allowedUrl, duration, money, plural, visibleControls } from './text.js';
 import { commit, joinText, line, plainText, prose, type Text } from './presentation.js';
@@ -17,8 +18,9 @@ export function cardTitle(card: Card, facts: CardFacts): Text {
   return line`${facts.mode === 'drill' ? 'DRILL: ' : ''}${pending ? 'No result yet' : outcomes[card.outcome]}: ${reference(card)}`;
 }
 export function reason(card: Card): Text {
-  const why = card.attempts.at(-1)?.why;
-  return why == null ? line`${prose(card.sentence)}` : line`${why}`;
+  const last = card.attempts.at(-1);
+  const why = attemptReason(last?.why ?? null, last?.number ?? 0);
+  return why == null ? line`${prose(humanReason(card.sentence))}` : line`${why}`;
 }
 function gitDifference(card: Card): Text[] {
   if (!card.control || card.trace?.sameAsGit !== false) return [];
@@ -151,7 +153,7 @@ function testLines(card: Card): Text[] {
   return card.unstable === 0 ? noticed : [...noticed, line`${plural(card.unstable, 'unstable test')} gave different results tonight and ${card.unstable === 1 ? 'was' : 'were'} not used.`];
 }
 function answerSentence(card: Card): Text {
-  let text = card.sentence;
+  let text = humanReason(card.sentence);
   const prefix = outcomes[card.outcome] + '.';
   while (text.startsWith(prefix)) text = text.slice(prefix.length).trimStart();
   return narrative(text, [card]);
@@ -183,7 +185,7 @@ function cardCommand(card: Card, facts: CardFacts): Text | null {
 export function cardSections(card: Card, facts: CardFacts): CardSections {
   const kept = card.kept.map(path => line`${path}`);
   return {
-    answer: [answerSentence(card), ...(card.flaw === null ? [] : [line`Known flaw: ${card.flaw}`])],
+    answer: [answerSentence(card), ...(card.flaw === null ? [] : [line`Known flaw: ${flawText(card.flaw)}`])],
     command: cardCommand(card, facts),
     tests: testLines(card),
     read: readLines(card),

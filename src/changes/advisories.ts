@@ -1,6 +1,11 @@
 import type { Hub } from '../git/hub.js';
 import type { FileRoles } from '../target/target.js';
 
+export function flawText(flaw: string): string {
+  return flaw === 'Merge commit from fork'
+    ? 'the one this security fix closed (GitHub merged it from a private advisory fork)' : flaw;
+}
+
 interface AdvisoryOptions {
   hub: Hub; parent: string; commit: string; message: string; files: FileRoles; patterns: readonly string[]; merge?: boolean;
 }

@@ -138,7 +138,7 @@ it('preserves all scope, failed attempts and gates after an interrupted later at
       expect(facts.pendingCards).toHaveLength(2);
       expect(facts.gateErrors).toBe(1);
       expect(facts.pendingCards?.[0]?.attempts).toMatchObject([
-        { number: 1, result: 'failed', step: 'sonar', why: 'Gate rejected the first attempt' },
+        { number: 1, result: 'failed', step: 'sonar', why: 'failed SonarQube' },
         { number: 2, result: 'stopped', step: 'rewrite', why: 'Service down' },
       ]);
       expect(facts.pendingCards?.every(card => card.sonar === null)).toBe(true);

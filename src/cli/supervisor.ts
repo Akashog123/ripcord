@@ -16,7 +16,7 @@ import type { Locations } from './paths.js';
 import { localDate, localTime } from './presentation.js';
 import { CommandError, type Terminal } from './terminal.js';
 
-export interface StartContext { paths: Locations; env: NodeJS.ProcessEnv; terminal: Terminal; shift?: string; hours?: string; limit?: string }
+export interface StartContext { paths: Locations; env: NodeJS.ProcessEnv; terminal: Terminal; shift?: string; hours?: string; limit?: string; until?: string }
 interface OpenShift { id: string; end: string; started?: string }
 export interface SupervisorOptions extends WatchOptions {
   entry?: string; prefix?: string[]; waits?: readonly number[]; now?: () => number;
@@ -26,13 +26,20 @@ export interface SupervisorOptions extends WatchOptions {
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
 }
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const;
-export function shiftArguments(context: Pick<StartContext, 'hours' | 'limit'>): string[] {
+export function shiftArguments(context: Pick<StartContext, 'hours' | 'limit' | 'until'>): string[] {
   const args: string[] = [];
   for (const [name, value] of [['hours', context.hours], ['limit', context.limit]] as const) {
     if (value === undefined) continue;
     const number = Number(value);
     if (!Number.isFinite(number) || number <= 0 || name === 'hours' && number > 24) throw new CommandError(`Use a positive ${name}${name === 'hours' ? ' of at most 24' : ''}; run npx ripcord start again.`, 2);
     args.push(`--${name}`, value);
+  }
+  if (context.until !== undefined) {
+    const end = Date.parse(context.until), left = end - Date.now();
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.test(context.until) || !Number.isFinite(left) || left <= 0 || left > 86_400_000) {
+      throw new CommandError('Use an ISO --until time in the next 24 hours; run npx ripcord start again.', 2);
+    }
+    args.push('--until', context.until);
   }
   return args;
 }
@@ -222,5 +229,5 @@ export async function startSupervisor(context: StartContext, options: Supervisor
   const end = stored?.end ?? new Date(now() + Number(context.hours ?? loadConfig(context.env, context.paths.cwd).shiftDurationHours) * 3_600_000).toISOString();
   context.terminal.write(`Working until ${localTime(end)}. Ctrl+C stops it, the same command goes on. Report: runs/MORNING_REPORT.md`);
   if (stored) context.terminal.write(`Going on with this night; its stored end ${localTime(stored.end)} counts, not --hours or --limit.`);
-  return supervise(state, args);
+  return supervise(state, stored ? args : [...args, '--until', end]);
 }

@@ -12,6 +12,7 @@ import { changeLabel, outcomeLine, pullRequestTitle, stepLine } from './texts.js
 import { branchName, closingEpoch, keptName } from './names.js';
 import { waitingForCanary } from './canary-retry.js';
 import { outcomeWord } from './log.js';
+import { closeFolders } from './step-support.js';
 import { suiteFailure } from './step-text.js';
 import type { ItemFacts, PipelineContext, Tools } from './tools.js';
 
@@ -238,15 +239,5 @@ export async function undoChange(options: UndoChangeOptions): Promise<ChangeResu
     return await execute(await contextFor(options.item, tools, options.signal), options);
   } catch (error) {
     return await recoverChange(context, options, error);
-  } finally {
-    for (const folder of folders) {
-      try {
-        const result = await tools.hub.close(folder);
-        if (!result.removed) throw new Error(result.reason);
-      } catch (error) {
-        tools.durable.ledger.appendEvent({ shift: options.item.shift, item: options.item.key,
-          level: 'WARN', kind: 'folder-retained', message: `Could not remove ${folder.path}: ${error instanceof Error ? error.message : String(error)}` });
-      }
-    }
-  }
+  } finally { await closeFolders(tools, options.item, folders); }
 }

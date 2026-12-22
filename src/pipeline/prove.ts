@@ -10,9 +10,7 @@ import { evidence, json, prior, witness } from './step-support.js';
 async function trace(context: AttemptContext, final: string, undo?: ProbeResult) {
   const { tools, base, change } = context;
   const gitCommit = undo?.commit ?? await tools.hub.kept(keptName(context.shift.id, change.commit, 'git-undo'));
-  const files = (await tools.hub.git.run(['diff', '--name-only', '--no-renames', '-z', base, final, '--']))
-    .split('\0').filter(file => file && !change.files.tests.includes(file));
-  const result = await tools.traceOf({ hub: tools.hub, base, candidate: final, change, files,
+  const result = await tools.traceOf({ hub: tools.hub, base, candidate: final, change,
     ...(gitCommit ? { gitCommit } : {}) });
   const path = await evidence(context, `trace-${String(context.attempt)}`, result);
   const leftHash = createHash('sha256').update(JSON.stringify(result.left.map(({ file, text }) => [file, text]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))))).digest('hex').slice(0, 16);

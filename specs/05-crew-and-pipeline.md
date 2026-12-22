@@ -32,7 +32,8 @@ test output, Tirion's events) goes to `.ripcord/evidence/<shift>/<change>/`, and
 - Dependencies come in one object `Tools` with interfaces for the hub, the workspace, the suite, Tirion, GitHub,
   SonarQube and the crew. Nothing in these files starts a process or reads the environment by itself.
 - `reconcile` for every step that keeps a commit: look for the kept name in the hub (`<item>-candidate-<n>` and so on; use
-  names that are safe for a ref). For `publish`: the pull request is open and its head is our commit.
+  names that are safe for a ref). A `test-edit` receipt without its kept name is recovered when its parent's tree equals
+  the expected composed tree. Commit timestamps may differ after a restart. For `publish`: the pull request is open and its head is our commit.
 - `rewrite`: reserve the money cap first and settle it with the amount that Tirion reports. After a crash, resume
   nothing: a new folder and a new Tirion session, and settle the old reservation at its cap.
 - The task for Tirion says: the change, how to read it, the Planner's brief, the files it may edit, the evidence of the
@@ -56,14 +57,15 @@ test output, Tirion's events) goes to `.ripcord/evidence/<shift>/<change>/`, and
 `decideOutcome(facts)` is a pure function with the table of the design, in this order: packages changed; still
 unavailable at the end or poisoned; `brings_back` for an advisory (also when all checks hold); all checks hold; silent and
 equal to Git's undo; last damage only in tests of later changes; SonarQube bug or vulnerability; else `gave_up`. It also
-returns the one sentence for the card. A canary that was not rejected turns `ready` into `not_checked` for the whole
+returns the one sentence for the card. A tangled change names up to three blocking changes by the PR suffix in their commit titles, or the first ten commit characters, then `and N more`. It says `Undo #7388 first: its tests fail without this change.` or `Undo #7388 and #7412 first: their tests fail without this change.` The same suffix supplies `blockedBy.pr`. A canary that was not rejected turns `ready` into `not_checked` for the whole
 shift, with that reason.
 
 ## src/pipeline/change.ts
 `undoChange({ item, tools, ... })`: `probe` when it was not done, then `runAttempts` with `write` and `prove`, then
 `decideOutcome`, then close the item, or postpone it when a service was down (at least `POLL_COOLDOWN_SECONDS`, twice as
 long each time, at most 30 minutes). After success on a later attempt, save the lesson. Always close the folders it
-opened, in a `finally`. Stop after two consecutive refusals by the same check for the same files and problem texts,
+opened, in a `finally` through `closeFolders(tools, item, folders)`. Cleanup does not throw; retained folders produce
+`folder-retained` warnings. The same helper closes step folders. Stop after two consecutive refusals by the same check for the same files and problem texts,
 ignoring moved line numbers, rather than paying for a third attempt. The final sentence names the check, the first
 place or test, and the count. A refusal log describes what failed instead of saying the step could not finish.
 
@@ -86,7 +88,9 @@ six hours when configured for that duration.
   attempt before the brief, transfer its slots to calls without reserving twice, settle actual usage, and release
   unused slots. On restart, release unclaimed slots and conservatively settle claimed interrupted calls. Money held
   by running work is not spent money. Log `WAIT New changes wait until running work gives back its reserved money.`
-  once per wait, not for each queued change.
+  once per wait, not for each queued change. A budget-stop reason subtracts settled spend and this shift's open
+  reservations: `$3.10 of $110.00 is free, which is not enough for another attempt.` After settlement, if the unused money
+  covers an attempt, say `$6.10 of $110.00 was not used: it did not cover another attempt while the last ones were running.`
 - Stop taking new items when less time is left than a change usually takes (median, at most 20 minutes). At the planned
   end, unfinished items become `not_checked`. Give GitHub at most two minutes in total to close or demote pull
   requests, including an expired shift. Then close items locally and write the report. Log any pull request that may

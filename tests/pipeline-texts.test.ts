@@ -27,6 +27,15 @@ it('stores the test-conflict task', async () => {
     feedback: null, commands: ['node --test test/a.mjs'], markerId: 'fixed-marker-1234' })).toMatchFileSnapshot('./fixtures/pipeline-tests.txt');
 });
 
+it.each([
+  ['Merge commit from fork', 'the one this security fix closed \\(GitHub merged it from a private advisory fork\\)'],
+  ['CVE-2026-1234', 'CVE-2026-1234'],
+])('explains the known flaw %s without changing stored facts', (flaw, expected) => {
+  const body = pullRequestBody({ change: readyFacts().change, noticed: [], noticedCount: 0,
+    attempt: 1, base: baseCommit, sessionId: 's', flaw });
+  expect(body).toContain(`Known flaw that comes back: ${expected}.`);
+});
+
 it('stores the code-written pull request body and title', async () => {
   const change = readyFacts().change;
   expect(pullRequestTitle(change)).toBe('Undo #7381: Add feature');

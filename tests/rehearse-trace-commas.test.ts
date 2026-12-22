@@ -22,12 +22,12 @@ test.each([false, true])('A later symbol needs the old last entry comma, renamed
     if (renamed) await repo.commit('rename context', { [original]: null, [file]: symbols(['kHandlerTimeout', ...entries]) });
     const base = await repo.commit('later body media types', { [file]: symbols(['kHandlerTimeout', ...entries, 'kSchemaBodyMediaTypes']) });
     const candidate = await repo.commit('undo five symbols', { [file]: symbols(['kHandlerTimeout', 'kSchemaBodyMediaTypes']) });
-    const trace = await traceOf({ hub: repo.hub, base, candidate, change, files: [], ...(renamed ? {} : { gitCommit: parent }) });
+    const trace = await traceOf({ hub: repo.hub, base, candidate, change, ...(renamed ? {} : { gitCommit: parent }) });
     expect(trace.left).toEqual([]);
     expect(trace.notRestored).toEqual([]);
     expect(trace.olderLost).toEqual([]);
     const partial = await repo.commit('leave one symbol', { [file]: symbols(['kHandlerTimeout', 'kSchemaHeaders', 'kSchemaBodyMediaTypes']) });
-    const bad = await traceOf({ hub: repo.hub, base, candidate: partial, change, files: [], ...(renamed ? {} : { gitCommit: parent }) });
+    const bad = await traceOf({ hub: repo.hub, base, candidate: partial, change, ...(renamed ? {} : { gitCommit: parent }) });
     expect(bad.left).toEqual([{ file, line: 14, text: '  kSchemaHeaders,' }]);
   });
 });
@@ -40,7 +40,7 @@ test('An object property with its separator comma restores the older property', 
     const change = await repo.change(commit);
     const base = await repo.commit('later option', { 'src/a.mjs': body(['key: value', 'own: true', 'later: true']) });
     const candidate = await repo.commit('undo option', { 'src/a.mjs': body(['key: value', 'later: true']) });
-    const trace = await traceOf({ hub: repo.hub, base, candidate, change, files: [], gitCommit: parent });
+    const trace = await traceOf({ hub: repo.hub, base, candidate, change, gitCommit: parent });
     expect(trace.left).toEqual([]);
     expect(trace.notRestored).toEqual([]);
     expect(trace.olderLost).toEqual([]);
@@ -54,7 +54,7 @@ test('Undoing removal of the last symbol restores it with a comma for later work
     const change = await repo.change(commit);
     const base = await repo.commit('later symbol', { 'src/a.mjs': symbols(['kHandlerTimeout', 'kSchemaBodyMediaTypes']) });
     const candidate = await repo.commit('restore last symbol', { 'src/a.mjs': symbols(['kHandlerTimeout', 'kSchemaHeaders', 'kSchemaBodyMediaTypes']) });
-    const trace = await traceOf({ hub: repo.hub, base, candidate, change, files: [], gitCommit: parent });
+    const trace = await traceOf({ hub: repo.hub, base, candidate, change, gitCommit: parent });
     expect(trace.left).toEqual([]);
     expect(trace.notRestored).toEqual([]);
     expect(trace.olderLost).toEqual([]);
@@ -68,7 +68,7 @@ test('An inherited older line restored without its comma is not lost', async () 
     const base = await repo.commit('change value', { 'src/a.mjs': body(2, ','), 'test/a.mjs': oldTest + ownTest });
     const change = await repo.change(base);
     const candidate = await repo.commit('undo without trailing comma', { 'src/a.mjs': body(1, '') });
-    const trace = await traceOf({ hub: repo.hub, base, candidate, change, files: [], gitCommit: parent });
+    const trace = await traceOf({ hub: repo.hub, base, candidate, change, gitCommit: parent });
     expect(trace.notRestored).toEqual([]);
     expect(trace.olderLost).toEqual([]);
   });

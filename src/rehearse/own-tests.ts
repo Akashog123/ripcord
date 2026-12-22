@@ -10,7 +10,7 @@ import type { TraceLine } from './trace.js';
 import type { Baseline } from './baseline.js';
 import { followFiles } from './trace-files.js';
 import { foreignEdits, partLines, strictParts } from './test-matching.js';
-import { recountEdits, sharedTestLines, type Recounted } from './test-permissions.js';
+import { editHunks, recountEdits, sharedTestLines, type Recounted } from './test-permissions.js';
 import { preserveMixedBlocks } from './test-preservation.js';
 export type { Recounted } from './test-permissions.js';
 
@@ -118,6 +118,15 @@ function additions(file: string, patch: string): TraceLine[] {
   return added;
 }
 
+async function plannedRecounts(hub: Hub, base: string, after: string, file: string): Promise<Recounted[]> {
+  const patch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', base, after, '--', file]);
+  const lines = editHunks(patch).flatMap(hunk => hunk.before.map((text, index) => ({
+    file, line: hunk.old + index, text, inserted: [],
+  })));
+  // The exact planned tree already validates these edits, including changes outside conflicts.
+  return recountEdits(file, patch, lines);
+}
+
 export async function checkTests({ hub, base, after, change, baseline }: PlanOptions & { after: string; baseline?: Baseline }): Promise<{
   problems: string[]; added: TraceLine[]; recounted?: Recounted[];
 }> {
@@ -130,7 +139,10 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
   const plans = await planTests({ hub, base, change });
   for (const plan of plans.filter(plan => touched.includes(plan.file))) {
     const { file, original } = plan;
-    if (plan.action !== 'edit' && await versionObject(hub, after, file) === plan.object) continue;
+    if (plan.action !== 'edit' && await versionObject(hub, after, file) === plan.object) {
+      recounted.push(...await plannedRecounts(hub, base, after, file));
+      continue;
+    }
     reviewed = true;
     const current = await readVersion(hub, base, file);
     const today = current ?? plan.content ?? '';
@@ -154,5 +166,5 @@ export async function checkTests({ hub, base, after, change, baseline }: PlanOpt
     recounted.push(...counted);
     added.push(...additions(file, patch));
   }
-  return { problems, added, ...(reviewed ? { recounted } : {}) };
+  return { problems, added, ...(reviewed || recounted.length ? { recounted } : {}) };
 }

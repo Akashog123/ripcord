@@ -20,6 +20,34 @@ function output(data: unknown, fields: Partial<ProcessResult> = {}): ProcessResu
 }
 
 describe('GitHub publication boundaries', () => {
+  it.each(['list', 'find', 'view', 'mergeCommit'] as const)('treats incomplete %s answers as unavailable and accepts the next answer', async operation => {
+    for (const stdout of ['{', 'null', '{}', JSON.stringify({ ...pr, number: 0, url: '' }),
+      JSON.stringify({ ...pr, isDraft: undefined }), JSON.stringify({ ...pr, state: undefined })]) {
+      let incomplete = true;
+      const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner: execution => {
+        if (incomplete) return Promise.resolve(output(null, { stdout: execution.args.includes('list') && stdout.startsWith('{') && stdout !== '{' ? `[${stdout}]` : stdout }));
+        return Promise.resolve(output(execution.args.includes('list') ? [pr] : { ...pr, mergeCommit: null }));
+      } });
+      const read = () => {
+        if (operation === 'list') return github.openPullRequests();
+        if (operation === 'find') return github.ensurePullRequest(request);
+        if (operation === 'view') return github.pullRequest(7);
+        return github.mergeCommit(7);
+      };
+      await expect(read()).rejects.toMatchObject({ name: 'Unavailable', message: 'GitHub returned an incomplete pull request' });
+      incomplete = false;
+      await expect(read()).resolves.toBeDefined();
+    }
+  });
+
+  it.each([{ ...pr, isCrossRepository: true }, { ...pr, headRefName: 'other' }])('keeps foreign requests as ordinary errors (%j)', async value => {
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath,
+      runner: execution => Promise.resolve(output(execution.args.includes('list') ? [value] : value)) });
+    for (const action of [() => github.pullRequest(7), () => github.ensurePullRequest(request)]) {
+      await expect(action()).rejects.toBeInstanceOf(Error);
+      await expect(action()).rejects.not.toBeInstanceOf(Unavailable);
+    }
+  });
   it('takes a verified draft out of draft once and rechecks a ready retry', async () => {
     let draft = true;
     const calls: string[] = [];

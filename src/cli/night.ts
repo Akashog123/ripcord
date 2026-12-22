@@ -13,7 +13,7 @@ import { nightReporter } from './night-report.js';
 import { identifiedSteps } from './night-steps.js';
 import { nightLog } from './night-log.js';
 import { OpeningDeadline, waitForTools } from './night-open.js';
-import { missingReports, recordProgramStart, restoredBudget } from './night-start.js';
+import { recordProgramStart, restoredBudget } from './night-start.js';
 import { recordFailure } from './night-errors.js';
 import { programVersions } from './program-versions.js';
 import { outcomes } from './stored.js';
@@ -60,11 +60,6 @@ async function recordStart(tools: Tools, shift: Shift, traceFile: string): Promi
   await recordProgramStart(tools.durable.ledger, { shift: shift.id, traceFile, budgetMicros: tools.config.maxUsdBudget * 1_000_000, versions: await programVersions() },
     () => sendMessage({ type: 'shift', id: shift.id }));
 }
-async function recoverReports(context: StartContext, tools: Tools): Promise<void> {
-  for (const shift of missingReports(tools.durable.ledger)) {
-    await nightReporter(context.paths, { ...tools, config: restoredBudget(tools.config, tools.durable.ledger, shift.id) })(shift);
-  }
-}
 async function work(context: StartContext, signal: AbortSignal): Promise<number> {
   if (context.shift && !process.connected) throw new CommandError('Only the supervisor may select a shift; run npx ripcord start to resume it.', 2);
   let config = configuration(context);
@@ -79,12 +74,16 @@ async function work(context: StartContext, signal: AbortSignal): Promise<number>
     const previous = durable.ledger.openShift('live');
     const id = context.shift ?? (previous && Date.parse(previous.plannedEnd) > Date.now() ? previous.id : randomUUID());
     if (!/^[a-z\d][a-z\d._-]*$/iu.test(id)) throw new CommandError('The shift id is invalid; use npx ripcord status to inspect the stored shift.', 2);
+    let selected = previous?.id === id ? previous : undefined;
     if (context.shift) {
-      try { if (durable.ledger.requireShift(context.shift).mode !== 'live') throw new Error('Wrong mode'); }
+      try {
+        selected = durable.ledger.requireShift(context.shift);
+        if (selected.mode !== 'live') throw new Error('Wrong mode');
+      }
       catch { throw new CommandError('That live shift was not found; inspect npx ripcord status before starting again.', 2); }
     }
     config = restoredBudget(config, durable.ledger, id);
-    const plannedEnd = previous?.id === id ? previous.plannedEnd : new Date(Date.now() + config.shiftDurationHours * 3_600_000).toISOString();
+    const plannedEnd = selected?.plannedEnd ?? context.until ?? new Date(Date.now() + config.shiftDurationHours * 3_600_000).toISOString();
     const directory = join(context.paths.state, 'traces');
     await mkdir(directory, { recursive: true });
     const traceFile = join(directory, `${id}-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID()}.json`);
@@ -92,7 +91,6 @@ async function work(context: StartContext, signal: AbortSignal): Promise<number>
     const log = nightLog(context.paths, context.env, context.terminal), core = durable;
     tools = await waitForTools(() => createTools(config, target, { durable: core, stateRoot: context.paths.state, traceFile, priceTable: config.priceTable, log }),
       signal, message => { log.appendLine(message); }, Date.parse(plannedEnd));
-    await recoverReports(context, tools);
     const reporter = nightReporter(context.paths, tools);
     const activeTools = tools;
     const result = await runShift({ config, target, tools, signal, shiftId: id, plannedEnd, releaseLock: false, steps: identifiedSteps(),

@@ -60,6 +60,9 @@ Uses the `gh` program with argument arrays, so that no token passes through our 
   the pull request once without retrying: return its merge commit only when it is `MERGED` with the expected head.
   Otherwise throw `Unavailable` so that undo repeats its checks and asks for approval again. Never wait and merge again.
   `closePullRequest(number)` is used only for the canary.
+- Unparseable JSON or missing or invalid expected fields from `gh pr list` or `gh pr view` throws
+  `Unavailable('GitHub returned an incomplete pull request')`, so the durable step waits and retries.
+  A complete answer for a foreign branch or fork is still an ordinary error when looking up a specific request.
 - Every call names the fork explicitly (`--repo owner/name`), so that nothing can ever be opened on the original project.
 - Except for the merge and its confirmation read above, rate limits and network errors wait and retry for at most
   5 minutes, then throw `Unavailable`.

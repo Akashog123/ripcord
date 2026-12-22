@@ -10,7 +10,7 @@ it('gives the real crew factory only one calls reservation rather than the night
   await withWorld(async world => {
     vi.mocked(createCrew).mockReturnValue(world.tools.crew);
     const { config, target, durable, workspace, github, sonar, lessons } = world.tools;
-    await createTools(config, target, { durable, workspace, github, sonar, lessons, priceTable: {} });
+    await createTools(config, target, { durable, workspace, github, sonar, lessons, priceTable: config.priceTable });
     expect(vi.mocked(createCrew).mock.calls[0]?.[0].config.maxRunUsd).toBe(crewReservation(world.tools) / 1_000_000);
     expect(crewReservation(world.tools) / 1_000_000).toBeLessThan(config.maxUsdBudget);
   });

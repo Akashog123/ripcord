@@ -48,7 +48,7 @@
 2030-01-01T05:30:42+05:30 TESTS    #102 attempt 2: took back the change's test edits in 1 s.
 2030-01-01T05:30:43+05:30 TRACE    #102 attempt 2: checked the remaining lines in 1 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
 2030-01-01T05:30:44+05:30 FAILED   #102 attempt 2: broke 1 test of #7388, "Normalize a body content key mapped to a false schema".
-2030-01-01T05:30:44+05:30 TANGLED  #102: Undo these first: 1 later change whose tests fail.
+2030-01-01T05:30:44+05:30 TANGLED  #102: Undo #7388 first: its tests fail without this change.
 2030-01-01T05:30:44+05:30 TAKE     #103 brings_back
 2030-01-01T05:30:46+05:30 BRIEF    #103 attempt 1: wrote the brief in 1 s, 1 file.
 2030-01-01T05:30:47+05:30 TIRION   #103 attempt 1: wrote the rollback in 1 s, 3 tool calls, session session-1.

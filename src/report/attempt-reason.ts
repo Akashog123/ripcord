@@ -3,5 +3,11 @@ export function attemptReason(why: string | null, number: number): string | null
   const prefix = new RegExp(`^attempt ${String(number)} failed[.:]\\s*`, 'iu');
   let text = why.trim();
   while (prefix.test(text)) text = text.replace(prefix, '');
-  return text;
+  return humanReason(text);
+}
+
+export function humanReason(text: string): string {
+  return text.replaceAll(/Witness is damaged/giu, 'The full suite did not match the baseline')
+    .replaceAll(/Witness is tangled/giu, 'The rollback broke tests of later changes')
+    .replaceAll(/Lines of the change remain/giu, 'The rollback did not remove all of the original change');
 }

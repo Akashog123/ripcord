@@ -48,11 +48,11 @@ await withRepo(async repo => {
   const base = await repo.commit('remove guards', { 'src/a.mjs': source(2), 'test/a.mjs': oldTest + ownTest });
   const change = await repo.change(base);
   const candidate = await repo.commit('incomplete restoration', { 'src/a.mjs': source(1) + guard });
-  const trace = await traceOf({ hub: repo.hub, base, candidate, change, files: [], gitCommit: parent });
+  const trace = await traceOf({ hub: repo.hub, base, candidate, change, gitCommit: parent });
   assert.deepEqual(trace.notRestored, [{ file: 'src/a.mjs', line: 11, text: guard.trim() }]);
   const bad = await repo.commit('also damage older code', { 'src/a.mjs': source(1).replace('export const pad0 = 0;\n', '') + guard + guard,
     'src/extra.mjs': 'export const extra = 1;\n' });
-  const damaged = await traceOf({ hub: repo.hub, base, candidate: bad, change, files: [], gitCommit: parent });
+  const damaged = await traceOf({ hub: repo.hub, base, candidate: bad, change, gitCommit: parent });
   assert.deepEqual(damaged.olderLost, [{ file: 'src/a.mjs', line: 2, text: 'export const pad0 = 0;' }]);
   assert.deepEqual(damaged.outside, ['src/extra.mjs']);
 });

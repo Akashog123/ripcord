@@ -184,10 +184,12 @@ function compareFile(before: FileResult, after: FileResult | undefined, allowed:
   if (!after || after.state !== 'complete') differences.push({ file: before.file,
     key: after?.running ? testKey(after.running) : null, test: after?.running ?? null, kind: 'file' });
   if (!after) return differences;
-  if (run === 'b' && after.note === 'did not exit' && before.note !== 'did not exit') {
+  const tests = compareTests(before, after, allowed);
+  const explained = after.state === 'complete' && tests.some(test => test.kind === 'fail');
+  if (run === 'b' && after.note === 'did not exit' && before.note !== 'did not exit' && !explained) {
     differences.push({ file: before.file, key: null, test: null, kind: 'file' });
   }
-  return [...differences, ...compareTests(before, after, allowed)];
+  return [...differences, ...tests];
 }
 
 export function compare(suite: SuiteResult, baseline: Baseline, removed: readonly string[] = [], run: 'a' | 'b' = 'b'): Comparison {

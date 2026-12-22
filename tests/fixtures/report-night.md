@@ -21,7 +21,7 @@ Tirion matched Git's exact undo in 2 of 3 cases where Git could do it alone.
 
 ## Do not pull these
 
-CVE-2026-12345 comes back. Do not undo #7385 Reject encoded traversal in static files.
+Do not undo #7385 Reject encoded traversal in static files: a known flaw comes back, CVE-2026-12345.
 
 #7384 Flush streamed responses early cannot be undone alone. It needs #7401 Stop writes after abort undone first.
 
@@ -33,14 +33,12 @@ CVE-2026-12345 comes back. Do not undo #7385 Reject encoded traversal in static 
 
 **What we got wrong**
 
-- #7381 Keep named params on nested routers: attempt 1 failed. The newer prefix was removed. Attempt 2 passed. 2026-05-02 03:40: The first router attempt forgot that later code still has a job.
-- #7384 Flush streamed responses early: attempt 1 failed. The later abort-handler test fails. We stopped there. The inspector raised an objection. lib/stream.ts:42: an aborted response writes again.
-- #7385 Reject encoded traversal in static files: attempt 1 failed. Path traversal returns. We stopped there. The inspector raised an objection. The static-root boundary check is absent after the undo.
-- #7386 Parse quoted cookie values: attempt 1 failed. One changed parser line remains. We stopped there. The inspector was ignored. The cookie response feels different, without a file or failing case.
+- #7381 Keep named params on nested routers: the first attempt failed: The newer prefix was removed. The second one passed. 2026-05-02 03:40: The first router attempt forgot that later code still has a job.
+- #7386 Parse quoted cookie values: The inspector's objection was ignored. The cookie response feels different, without a file or failing case.
 
 **What we could not do**
 
-- #7386 Parse quoted cookie values: One changed parser line remains. We stopped after 1 attempt.
+- #7386 Parse quoted cookie values: One cookie-parser line remains after the rewrite budget ran out.
 
 **What we did not check**
 
@@ -52,7 +50,9 @@ CVE-2026-12345 comes back. Do not undo #7385 Reject encoded traversal in static 
 **What was already broken**
 
 - Before we started: 415 tests in 28 files, lint and type check green.
-- and 3 more, listed in the technical details
+- Already failing before we started: renews a short-lived certificate (test/tls.test.ts).
+- Unstable before we started: closes a socket before timeout (test/stream.test.ts).
+- Left out: test/browser.test.ts, because no browser on this worker.
 
 **Where the time went**
 
@@ -89,15 +89,7 @@ SonarQube rejected 1 rollback.
 | Shift | 2026-05-02-2300 (harbor/web) |
 | SonarQube test | rejected our planted bug, as it should |
 
-<details class="report-technical technical"><summary>Technical details</summary>
 
-### What was already broken
-
-- Already failing before we started: renews a short-lived certificate (test/tls.test.ts).
-- Unstable before we started: closes a socket before timeout (test/stream.test.ts).
-- Left out: test/browser.test.ts, because no browser on this worker.
-
-</details>
 
 ## The cards
 

@@ -14,8 +14,8 @@ describe('plain morning reading regressions', () => {
     const text = confessionText();
     const labels = ['What we got wrong', 'What we could not do', 'What we did not check', 'What was already broken', 'Where the time went'];
     expect(Array.from(text.matchAll(/^\*\*(.*?)\*\*$/gmu), (match) => match[1])).toEqual(labels);
-    expect(text).toContain('#7381 Keep named params on nested routers: attempt 1 failed. The newer prefix was removed. Attempt 2 passed.');
-    expect(text).toContain('We stopped after 1 attempt.');
+    expect(text).toContain('#7381 Keep named params on nested routers: the first attempt failed: The newer prefix was removed. The second one passed.');
+    expect(text).toContain('#7386 Parse quoted cookie values: One cookie-parser line remains after the rewrite budget ran out.');
     expect(text).toContain('4 changes are older than the window and were left out.');
     expect(text).toContain('2 changes are above the limit for one night and were left out.');
     expect(text).toContain('Before we started: 415 tests in 28 files, lint and type check green.');
@@ -87,7 +87,7 @@ describe('plain morning reading regressions', () => {
   it('puts reasons and numbered dependencies first in warning lines', () => {
     const text = renderMarkdown(fullNight()).split('## Do not pull these')[1]?.split('## No test would notice')[0] ?? '';
     expect(text.trim().split('\n\n')).toEqual([
-      'CVE-2026-12345 comes back. Do not undo #7385 Reject encoded traversal in static files.',
+      'Do not undo #7385 Reject encoded traversal in static files: a known flaw comes back, CVE-2026-12345.',
       '#7384 Flush streamed responses early cannot be undone alone. It needs #7401 Stop writes after abort undone first.',
     ]);
     expect(text).not.toMatch(/\bc-[\w-]+/gu);
