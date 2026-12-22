@@ -158,7 +158,7 @@ export async function fallbackClosure(context: ItemContext, facts: ItemFacts, de
   }
   const pull = facts.pull;
   const reference = pull ? `Pull request #${String(pull.number)} (${pull.url})` : `The pull request for branch ${branchName(context.change.commit)}`;
-  const warning = context.tools.redact(`${reference} may still be open. Final evidence or pull request update failed: ${error instanceof Error ? error.message : String(error)}.`);
+  const warning = context.tools.redact(`${mergeWasSeen(decision) ? '' : reference + ' may still be open. '}Final evidence or pull request update failed: ${error instanceof Error ? error.message : String(error)}.`);
   context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key, kind: 'closure-failed', level: 'WARN', message: warning });
   const final: OutcomeDecision = { ...decision, outcome: decision.outcome === 'ready' ? 'not_checked' : decision.outcome,
     sentence: `${decision.outcome === 'ready' ? 'Not checked: final evidence or pull request update failed.' : decision.sentence} ${warning}` };
@@ -207,15 +207,24 @@ async function checkClosedPull(tools: Tools, number: number, keepDraft = true): 
   if (pull?.state === 'CLOSED') throw new PullChanged(`Not checked: a person closed pull request #${String(number)} during the night.`);
   return false;
 }
-async function closingRequest(context: ItemContext, keepDraft: boolean, facts?: ItemFacts) {
+async function lastPublishedPull(context: ItemContext): Promise<ItemFacts['pull']> {
+  const records = await context.tools.durable.journal.list({ taskId: context.item.key });
+  const result = records.filter(row => row.status === 'succeeded' && row.stepId === 'publish' && /^prove-\d+$/u.test(row.epochId))
+    .sort((a, b) => Number(a.epochId.slice(6)) - Number(b.epochId.slice(6))).at(-1)?.result;
+  if (!result) return null;
+  return value<{ pull?: ItemFacts['pull'] }>(result).pull ?? value<NonNullable<ItemFacts['pull']>>(result);
+}
+async function closingRequest(context: ItemContext, keepDraft: boolean, stored: ItemFacts['pull']) {
   const { tools, change } = context;
   const pulls = await tools.github.openPullRequests();
-  const stored = facts?.pull;
   const merged = stored && !pulls.some(pull => pull.number === stored.number)
     && await checkClosedPull(tools, stored.number, keepDraft) ? stored.number : null;
   const pull = pulls.find(pull => pull.headRefName === branchName(change.commit)
     && pull.baseRefName === tools.target.baseBranch && !pull.isCrossRepository);
   return { pull, merged };
+}
+export function mergeWasSeen(decision: OutcomeDecision): boolean {
+  return /\ba person merged pull request #\d+\b/iu.test(decision.sentence);
 }
 function personMerged(decision: OutcomeDecision, number: number): OutcomeDecision {
   const note = `A person merged pull request #${String(number)} during the night.`;
@@ -235,8 +244,9 @@ export async function finishPull(context: ItemContext, decision: OutcomeDecision
     if (commit) finals.push(commit);
   }
   const keepDraft = ['unwitnessed', 'brings_back'].includes(decision.outcome);
-  if (!finals.length && !facts?.pull) return decision;
-  const { pull, merged } = await closingRequest(context, keepDraft, facts);
+  const stored = facts?.pull ?? await lastPublishedPull(context);
+  if (!finals.length && !stored) return decision;
+  const { pull, merged } = await closingRequest(context, keepDraft, stored);
   if (merged !== null) return personMerged(decision, merged);
   if (!pull || !finals.includes(pull.headRefOid)) return decision;
   if (keepDraft) {

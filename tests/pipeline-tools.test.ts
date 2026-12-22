@@ -137,7 +137,7 @@ it('joins real helpers while retaining independently replaceable service stand-i
       const config = loadConfig({}, root);
       const workspace: Tools['workspace'] = { hub: repo.hub, prepare: vi.fn(), sweep: vi.fn().mockResolvedValue([]) };
       const crew: Tools['crew'] = { spentMicros: () => 0, spent: () => ({ microDollars: 0, unknownCalls: 0 }), rankChanges: vi.fn(), planUndo: vi.fn(), inspectUndo: vi.fn(), writeHeadline: vi.fn() };
-      const github: Tools['github'] = { branchHead: vi.fn(), pushBranch: vi.fn(), ensurePullRequest: vi.fn(), openPullRequests: vi.fn(), closePullRequest: vi.fn(), mergePullRequest: vi.fn(), reopenPullRequest: vi.fn(), reanalyse: vi.fn() };
+      const github: Tools['github'] = { branchHead: vi.fn(), pushBranch: vi.fn(), ensurePullRequest: vi.fn(), openPullRequests: vi.fn(), closePullRequest: vi.fn<Tools['github']['closePullRequest']>().mockResolvedValue('CLOSED'), mergePullRequest: vi.fn(), reopenPullRequest: vi.fn(), reanalyse: vi.fn() };
       const sonar: Tools['sonar'] = { assertProject: vi.fn(), waitForPullRequest: vi.fn(), gate: vi.fn(), issues: vi.fn() };
       const lessons: Tools['lessons'] = { recall: vi.fn(), remember: vi.fn(), close: vi.fn() };
       const clock: Tools['clock'] = { now: () => new Date('2026-12-22T00:00:00Z'), sleep: vi.fn() };

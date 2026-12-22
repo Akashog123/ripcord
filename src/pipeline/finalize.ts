@@ -1,5 +1,5 @@
 import { Unavailable, type Shift, type WorkItem } from '../durable/index.js';
-import { fallbackClosure, finishPull, PullChanged, recordClosure } from './change.js';
+import { fallbackClosure, finishPull, mergeWasSeen, PullChanged, recordClosure } from './change.js';
 import { emptyFacts, evidenceName, factsFor, json, payload } from './state.js';
 import { branchName } from './names.js';
 import { closureEvent } from './closure-event.js';
@@ -61,7 +61,7 @@ export async function closeAtEnd(context: { tools: Tools; item: WorkItem; shift:
     if (error instanceof PullChanged) { await fallbackClosure(context, facts, decision, error); return; }
     const pull = facts.pull;
     const reference = pull ? `Pull request #${String(pull.number)} (${pull.url})` : `The pull request for branch ${branchName(context.change.commit)}`;
-    const warning = tools.redact(`${reference} may still be open: ${error instanceof Error ? error.message : String(error)}.`);
+    const warning = tools.redact(`${mergeWasSeen(decision) ? 'Pull request update failed: ' : reference + ' may still be open: '}${error instanceof Error ? error.message : String(error)}.`);
     final = { ...decision, sentence: `${decision.sentence} ${warning}` };
     tools.durable.ledger.appendEvent({ shift: item.shift, item: item.key, level: 'WARN', kind: 'pull-close-failed', message: warning });
   }

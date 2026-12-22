@@ -33,8 +33,8 @@ function counts(rows: readonly string[]): Map<string, number> {
   return result;
 }
 
-function declarations(text: string): { keys: Set<string>; names: Set<string> } {
-  const tests = declaredTests(text).filter(test => !test.suite);
+function declarations(text: string, entries = declaredTests(text)): { keys: Set<string>; names: Set<string> } {
+  const tests = entries.filter(test => !test.suite);
   return { keys: new Set(tests.map(declarationKey)), names: new Set(tests.map(test => test.name)) };
 }
 
@@ -44,39 +44,61 @@ function present(test: Declaration, inventory: ReturnType<typeof declarations>):
 
 type Span = ReturnType<typeof testSpans>[number];
 
-function inside(line: number, tests: Span[]): boolean {
-  return tests.some(test => line >= test.line && line <= test.endLine);
+function testLines(tests: Span[]): Set<number> {
+  const lines = new Set<number>();
+  for (const test of tests) {
+    for (let line = test.line; line <= test.endLine; line++) lines.add(line);
+  }
+  return lines;
 }
 
-function laterRemoved(tests: Span[], changed: ReturnType<typeof declarations>, today: ReturnType<typeof declarations>): Span[] {
-  return tests.filter(test => present(test, changed) && !present(test, today));
+function laterRemoved(tests: Span[], changed: Span[], today: ReturnType<typeof declarations>, data: PreservationOrigins): Span[] {
+  const live = new Set(data.today.map(origin));
+  const surviving = [0];
+  let count = 0;
+  for (const row of data.changed) {
+    if (meaningful(row.text) && live.has(origin(row))) count++;
+    surviving.push(count);
+  }
+  const after = new Map(changed.map(test => [declarationKey(test), test]));
+  return tests.filter(test => {
+    const key = declarationKey(test);
+    const next = after.get(key);
+    return !!next && !today.keys.has(key) && surviving[next.endLine] === surviving[next.line - 1];
+  });
 }
 
-function requirements(patch: string, data: PreservationOrigins): Requirement[] {
+function testInventory(data: PreservationOrigins): { tests: Span[]; excused: Set<number>; deleted: Set<number> } {
+  const tests = testSpans(data.parent.map(row => row.text).join('\n'));
+  const today = declarations(data.today.map(row => row.text).join('\n'));
+  const changedText = data.changed.map(row => row.text).join('\n');
+  const spans = testSpans(changedText);
+  const changed = declarations(changedText, spans);
+  return { tests, excused: testLines(laterRemoved(tests, spans, today, data)),
+    deleted: testLines(tests.filter(test => !present(test, changed))) };
+}
+
+function requirements(patch: string, data: PreservationOrigins, inventory: ReturnType<typeof testInventory>): Requirement[] {
   const live = new Set(data.today.map(origin));
   const retained = new Set(data.changed.map(origin));
   const parent = new Map(data.parent.map(row => [row.line, row]));
   const changed = new Map(data.changed.map(row => [row.line, row]));
-  const tests = testSpans(data.parent.map(row => row.text).join('\n'));
-  const today = declarations(data.today.map(row => row.text).join('\n'));
-  const afterChange = declarations(data.changed.map(row => row.text).join('\n'));
   const survives = (line: number): boolean => {
     const row = changed.get(line);
     return !!row && live.has(origin(row));
   };
-  const excused = laterRemoved(tests, afterChange, today);
-  const deleted = tests.filter(test => !present(test, afterChange));
   return editHunks(patch).flatMap(hunk => {
     const rows = hunk.before.flatMap((text, index) => {
       const row = parent.get(hunk.old + index);
       return meaningful(text) && row && !retained.has(origin(row)) ? [row] : [];
     });
-    const exempt = rows.filter(row => inside(row.line, excused)).map(row => row.line);
-    const needed = rows.filter(row => !inside(row.line, excused));
+    const exempt = rows.filter(row => inventory.excused.has(row.line)).map(row => row.line);
+    const needed = rows.filter(row => !inventory.excused.has(row.line));
     if (!hunk.after.length) return [{ rows: needed, minimum: needed.length, exempt }];
     const hasTest = declaredTests(hunk.after.join('\n')).some(test => !test.suite);
-    const mandatory = hasTest ? [] : needed.filter(row => inside(row.line, deleted));
-    const quota = needed.filter(row => !mandatory.includes(row));
+    const mandatory = hasTest ? [] : needed.filter(row => inventory.deleted.has(row.line));
+    const mandatoryRows = new Set(mandatory);
+    const quota = needed.filter(row => !mandatoryRows.has(row));
     const remaining = hunk.after.filter((_, index) => survives(hunk.next + index)).length;
     const minimum = Math.ceil(quota.length * remaining / hunk.after.length);
     return [{ rows: mandatory, minimum: mandatory.length, exempt: [] },
@@ -117,12 +139,13 @@ function creditRestorations(required: Requirement[], restored: ReadonlyMap<numbe
 
 function completeness(file: string, candidate: string, data: PreservationOrigins, required: Requirement[]): string[] {
   const omitted = omittedTestRows(candidate, data);
-  const restored = restoredLaterRows(data, required.flatMap(hunk => hunk.rows), omitted);
+  const removed = required.flatMap(hunk => hunk.rows);
+  const restored = restoredLaterRows(data, removed, omitted);
   const credited = new Set(restored.values());
   const candidateRows = candidate.split('\n');
   const remaining = (data.remaining ?? []).map(row => ({ ...row, text: candidateRows[row.line - 1] ?? row.text }));
   const ownRestored = restoredLaterRows({ ...data, today: remaining },
-    required.flatMap(hunk => hunk.rows).filter(row => !restored.has(row.line)), new Set(), true);
+    removed.filter(row => !restored.has(row.line)), new Set(), true);
   const ownCredited = new Set(ownRestored.values());
   const foreign = counts([
     ...data.today.filter(row => !data.own.has(origin(row)) && !credited.has(row.line) && !omitted.has(row.line)),
@@ -137,19 +160,47 @@ function completeness(file: string, candidate: string, data: PreservationOrigins
 }
 
 export function completenessProblems(file: string, patch: string, candidate: string, data: PreservationOrigins): string[] {
-  return completeness(file, candidate, data, requirements(patch, data));
+  return completeness(file, candidate, data, requirements(patch, data, testInventory(data)));
+}
+
+function laterRenames(tests: Span[], data: PreservationOrigins, next: ReturnType<typeof declarations>): Set<string> {
+  const renamed = new Set<string>();
+  if (!tests.length) return renamed;
+  const changed = new Map(testSpans(data.changed.map(row => row.text).join('\n')).map(test => [declarationKey(test), test]));
+  const today = testSpans(data.today.map(row => row.text).join('\n'))
+    .filter(test => !changed.has(declarationKey(test)) && next.keys.has(declarationKey(test)));
+  const origins = new Map<string, Span[]>();
+  for (const test of today) {
+    for (const row of data.today.slice(test.line - 1, test.endLine).filter(row => meaningful(row.text))) {
+      const matches = origins.get(origin(row)) ?? [];
+      matches.push(test);
+      origins.set(origin(row), matches);
+    }
+  }
+  const used = new Set<string>();
+  for (const test of tests) {
+    const key = declarationKey(test);
+    const previous = changed.get(key);
+    if (!previous) continue;
+    const matches = data.changed.slice(previous.line - 1, previous.endLine)
+      .filter(row => meaningful(row.text)).flatMap(row => origins.get(origin(row)) ?? []);
+    const current = matches.find(entry => entry.parents.length === previous.parents.length && !used.has(declarationKey(entry)));
+    if (!current) continue;
+    used.add(declarationKey(current));
+    renamed.add(key);
+  }
+  return renamed;
 }
 
 export function fileRuleProblems(file: string, patch: string, candidate: string, data: PreservationOrigins): string[] {
-  const required = requirements(patch, data);
-  const today = declarations(data.today.map(row => row.text).join('\n'));
-  const changed = declarations(data.changed.map(row => row.text).join('\n'));
+  const inventory = testInventory(data);
+  const required = requirements(patch, data, inventory);
   const next = declarations(candidate);
   const exempt = new Set(required.flatMap(hunk => hunk.exempt));
-  const tests = testSpans(data.parent.map(row => row.text).join('\n'));
-  const excused = laterRemoved(tests, changed, today);
-  const missing = tests
-    .filter(test => !exempt.has(test.line) && !inside(test.line, excused) && !present(test, next))
+  const absent = inventory.tests
+    .filter(test => !exempt.has(test.line) && !inventory.excused.has(test.line) && !present(test, next));
+  const renamed = laterRenames(absent, data, next);
+  const missing = absent.filter(test => !renamed.has(declarationKey(test)))
     .map(test => `${file}: test "${test.name}" existed before this change and may not disappear.`);
   return [...completeness(file, candidate, data, required), ...missing];
 }

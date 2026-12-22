@@ -5,6 +5,7 @@ import { fileRows, rowMatches, type FileRow } from './test-rows.js';
 export interface PreservationOrigins { parent: BlameLine[]; changed: BlameLine[]; today: BlameLine[]; own: ReadonlySet<string>; remaining?: BlameLine[] }
 interface Row extends FileRow { parentText: string | undefined; parent: number | undefined; optional: boolean; shift: number }
 interface MatchData { today: Row[]; candidate: FileRow[]; removed: Map<string, FileRow[]>; limits: [number, number][]; shifts: number[] }
+interface RestorationChoices { rows: FileRow[]; matches: Map<number, Map<number, number>> }
 type Failure = { candidate: FileRow } | { missing: Row };
 
 function limits(rows: { parent: number | undefined }[]): [number, number][] {
@@ -72,23 +73,40 @@ export function omittedTestRows(candidate: string, data: PreservationOrigins): S
     .flatMap(test => Array.from({ length: test.endLine - test.line + 1 }, (_, index) => test.line + index)));
 }
 
+const restoredText = (text: string): string => text.trim().replace(/,$/u, '').trimEnd();
+
+function restorationIndex(removed: BlameLine[]): Map<string, BlameLine[]> {
+  const index = new Map<string, BlameLine[]>();
+  for (const row of removed) {
+    const text = restoredText(row.text);
+    const rows = index.get(text) ?? [];
+    rows.push(row);
+    index.set(text, rows);
+  }
+  return index;
+}
+
 function restoredCopy(old: BlameLine, row: BlameLine, depths?: { parent: FileRow[]; candidate: FileRow[] }): boolean {
-  return old.text.trim().replace(/,$/u, '').trimEnd() === row.text.trim().replace(/,$/u, '').trimEnd()
-    && (!depths || (depths.candidate[row.line - 1]?.depth ?? 0) <= (depths.parent[old.line - 1]?.depth ?? 0));
+  return !depths || (depths.candidate[row.line - 1]?.depth ?? 0) <= (depths.parent[old.line - 1]?.depth ?? 0);
 }
 
 export function restoredLaterRows(data: PreservationOrigins, removed: BlameLine[], omitted: ReadonlySet<number>, onlyOwn = false): Map<number, number> {
-  const depths = onlyOwn ? { parent: fileRows(data.parent.map(row => row.text).join('\n')),
-    candidate: fileRows(data.today.map(row => row.text).join('\n')) } : undefined;
+  const restored = new Map<number, number>();
+  if (!removed.length || !data.today.length) return restored;
+  const choices = restorationIndex(removed);
+  let depths: { parent: FileRow[]; candidate: FileRow[] } | undefined;
   const parent = new Map(data.parent.map(row => [origin(row), row.line]));
   const original = new Set([...parent.keys(), ...data.changed.map(origin)]);
   const today = data.today.filter(row => row.text.trim() && !omitted.has(row.line));
   const bounds = limits(today.map(row => ({ parent: parent.get(origin(row)) })));
-  const restored = new Map<number, number>();
   for (const [index, row] of today.entries()) {
     if (onlyOwn ? !data.own.has(origin(row)) : original.has(origin(row))) continue;
+    const matches = choices.get(restoredText(row.text));
+    if (!matches) continue;
+    if (onlyOwn && !depths) depths = { parent: fileRows(data.parent.map(row => row.text).join('\n')),
+      candidate: fileRows(data.today.map(row => row.text).join('\n')) };
     const [lower, upper] = bounds[index] ?? [0, Infinity];
-    const previous = removed.find(old => old.line > lower && old.line < upper && !restored.has(old.line)
+    const previous = matches.find(old => old.line > lower && old.line < upper && !restored.has(old.line)
       && restoredCopy(old, row, depths));
     if (previous) restored.set(previous.line, row.line);
   }
@@ -143,17 +161,31 @@ function withinDepth(row: FileRow, candidate: FileRow, shift = 0): boolean {
   return candidate.depth <= row.depth + shift && (!row.code || candidate.code);
 }
 
-function restore(next: Map<number, number>, index: number, cursor: number, candidate: FileRow, data: MatchData, depth: boolean): void {
-  const [lower, upper] = data.limits[index] ?? [0, Infinity];
-  const choices = data.removed.get(candidate.text.replace(/,$/u, '').trimEnd()) ?? [];
-  for (let at = firstRestored(choices, Math.max(lower, cursor)); at < choices.length; at++) {
-    const row = choices[at];
-    if (!row || row.line >= upper) break;
-    if (rowMatches(row.text, candidate) && (!depth || withinDepth(row, candidate, data.shifts[index]))) {
-      remember(next, index, row.line);
-      break;
+function nextRestored(candidate: FileRow, choices: RestorationChoices, lower: number, shift: number, depth: boolean): FileRow | undefined {
+  let matches = choices.matches.get(shift);
+  if (!matches) {
+    matches = new Map<number, number>();
+    choices.matches.set(shift, matches);
+  }
+  const known = matches.get(lower);
+  if (known !== undefined) return choices.rows[known];
+  for (let at = firstRestored(choices.rows, lower); at < choices.rows.length; at++) {
+    const row = choices.rows[at];
+    if (row && rowMatches(row.text, candidate) && (!depth || withinDepth(row, candidate, shift))) {
+      matches.set(lower, at);
+      return row;
     }
   }
+  matches.set(lower, -1);
+  return undefined;
+}
+
+function restore(next: Map<number, number>, index: number, cursor: number, candidate: FileRow, data: MatchData,
+  depth: boolean, choices: RestorationChoices): void {
+  if (!choices.rows.length) return;
+  const [lower, upper] = data.limits[index] ?? [0, Infinity];
+  const row = nextRestored(candidate, choices, Math.max(lower, cursor), data.shifts[index] ?? 0, depth);
+  if (row && row.line < upper) remember(next, index, row.line);
 }
 
 function comparable(row: Row, candidate: FileRow, depth: boolean): boolean {
@@ -163,6 +195,7 @@ function comparable(row: Row, candidate: FileRow, depth: boolean): boolean {
 
 function advance(candidate: FileRow, states: Map<number, number>, data: MatchData, depth: boolean): Map<number, number> {
   const next = new Map<number, number>();
+  const choices: RestorationChoices = { rows: data.removed.get(restoredText(candidate.text)) ?? [], matches: new Map() };
   for (let index = 0; index <= data.today.length; index++) {
     const cursor = states.get(index);
     if (cursor === undefined) continue;
@@ -170,7 +203,7 @@ function advance(candidate: FileRow, states: Map<number, number>, data: MatchDat
     if (row?.optional) remember(states, index + 1, cursor);
     if (row && comparable(row, candidate, depth)) remember(next, index + 1, cursor);
     // A smaller removed cursor dominates larger ones because every removed row is optional here.
-    restore(next, index, cursor, candidate, data, depth);
+    restore(next, index, cursor, candidate, data, depth, choices);
   }
   return next;
 }

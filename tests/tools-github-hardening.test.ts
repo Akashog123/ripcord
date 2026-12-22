@@ -219,7 +219,7 @@ describe('GitHub publication boundaries', () => {
     await expect(failed.closePullRequest(7)).rejects.toBeInstanceOf(Unavailable);
     const runner = vi.fn<NonNullable<GitHubOptions['runner']>>(execution => Promise.resolve(output(execution.args.includes('view') ? pr : {}, { stderr: message })));
     const succeeded = new GitHub({ fork: 'example/fork', redact, retryMs: 0, command: process.execPath, runner });
-    await expect(succeeded.closePullRequest(7)).resolves.toBeUndefined();
+    await expect(succeeded.closePullRequest(7)).resolves.toBe('CLOSED');
     expect(runner).toHaveBeenCalledTimes(2);
   });
 
@@ -336,7 +336,7 @@ describe('GitHub publication boundaries', () => {
         calls.push('close');
         return Promise.resolve(++closes === 1 ? output({}, { exitCode: 1, stderr: 'HTTP 503' }) : output({}));
       } });
-    await expect(github.closePullRequest(7)).resolves.toBeUndefined();
+    await expect(github.closePullRequest(7)).resolves.toBe('CLOSED');
     expect(calls).toEqual(['view', 'close', 'view', 'close']);
     expect(sleep).toHaveBeenCalledTimes(1);
   });
@@ -355,7 +355,7 @@ describe('GitHub publication boundaries', () => {
         expect(execution.args.join(' ')).not.toContain('fixture-secret');
         return Promise.resolve(++closes === 1 ? output({}, { exitCode: 1, stderr: 'network connection lost' }) : output({}));
       } });
-    await expect(github.closePullRequest(7, 'Ripcord closed this: fixture-secret')).resolves.toBeUndefined();
+    await expect(github.closePullRequest(7, 'Ripcord closed this: fixture-secret')).resolves.toBe(state === 'MERGED' ? 'MERGED' : 'CLOSED');
     expect(calls).toEqual(state === 'OPEN' ? ['view', 'close', 'view', 'close'] : ['view', 'close', 'view']);
     expect(closes).toBe(state === 'OPEN' ? 2 : 1);
   });
@@ -373,7 +373,7 @@ describe('GitHub publication boundaries', () => {
         calls.push('close');
         return Promise.resolve(output({}));
       } });
-    await expect(github.closePullRequest(7)).resolves.toBeUndefined();
+    await expect(github.closePullRequest(7)).resolves.toBe('CLOSED');
     expect(calls).toEqual(['view', 'view', 'close']);
     expect(sleep).toHaveBeenCalledTimes(1);
   });
@@ -389,7 +389,7 @@ describe('GitHub publication boundaries', () => {
         calls.push('close'); attempted = true;
         return Promise.resolve(output({}, { exitCode: 1, stderr: 'HTTP 503' }));
       } });
-    await expect(github.closePullRequest(7)).resolves.toBeUndefined();
+    await expect(github.closePullRequest(7)).resolves.toBe(state);
     expect(calls).toEqual(['view', 'close', 'view']);
   });
 
@@ -412,7 +412,7 @@ describe('GitHub publication boundaries', () => {
   it.each(['CLOSED', 'MERGED'])('closing a %s request is already complete', async state => {
     const runner = vi.fn(() => Promise.resolve(output({ ...pr, state, mergeCommit: state === 'MERGED' ? { oid: mergeCommit } : null })));
     const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner });
-    await expect(github.closePullRequest(7)).resolves.toBeUndefined();
+    await expect(github.closePullRequest(7)).resolves.toBe(state);
     expect(runner).toHaveBeenCalledTimes(1);
   });
 
@@ -429,7 +429,7 @@ describe('GitHub publication boundaries', () => {
     } });
     const act = () => operation === 'close' ? github.closePullRequest(7) : github.mergePullRequest({ number: 7, head, base: 'main' });
     await expect(act()).rejects.toThrow('response lost');
-    await expect(act()).resolves.toBe(operation === 'close' ? undefined : mergeCommit);
+    await expect(act()).resolves.toBe(operation === 'close' ? 'CLOSED' : mergeCommit);
     expect(changes).toBe(1);
   });
 

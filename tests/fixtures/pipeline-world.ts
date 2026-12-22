@@ -84,7 +84,7 @@ async function makeTools(repo: Repo, prepared: AttemptContext['prepared'], durab
       const pull: PullRequest = { number: 12, state: 'OPEN', headRefOid: input.head, headRefName: input.branch, baseRefName: input.base,
         isDraft: input.draft, isCrossRepository: false, url: 'https://github.com/test/repository/pull/12' };
       state.pulls = [pull]; return Promise.resolve(pull);
-    }), openPullRequests: vi.fn<Tools['github']['openPullRequests']>(() => Promise.resolve(state.pulls)), closePullRequest: vi.fn(), mergePullRequest: vi.fn(),
+    }), openPullRequests: vi.fn<Tools['github']['openPullRequests']>(() => Promise.resolve(state.pulls)), closePullRequest: vi.fn<Tools['github']['closePullRequest']>().mockResolvedValue('CLOSED'), mergePullRequest: vi.fn(),
   };
   const sonar: Tools['sonar'] = { assertProject: vi.fn(), waitForPullRequest: vi.fn(), gate: vi.fn<Tools['sonar']['gate']>(() => Promise.resolve(state.gate)), issues: vi.fn<Tools['sonar']['issues']>(() => Promise.resolve(state.issues)) };
   const tirion: Tools['tirion'] = vi.fn<Tools['tirion']>(async options => {
