@@ -28,9 +28,18 @@ The supervisor computes the new night's end once and passes that exact ISO time 
 `night --until` argument. It must be in the future and at most 24 hours away. Resumes use the stored end instead.
 While the lock is held with no open night, `status` shows the last ended night and its end time after
 `Ripcord is running, but no night is open right now. This is the last one:`. With no stored night it still
-says that no night is open yet. The output stays within 25 lines of 100 characters.
+says that no night is open yet. Whenever the lock is held, add `Ripcord is still working in this folder.`
+The last log lines print a word only once when it is also the level, for example `WARN`, not `WARN  WARN`.
+The output stays within 25 lines of 100 characters.
 Only the supervisor repairs the last ended night without a report, with `--shift`; a failed repair prints one
 line and does not prevent a new night. The crew does not search earlier nights for missing reports.
+
+Before a new night, preflight compares the meter's crew-call reservation with the price of 40,000 input and
+2,000 output tokens on the dearer of the two configured models. Refuse a limit that cannot pay that question,
+show both computed amounts and the least total limit rounded up to whole dollars, or suggest fewer workers.
+If the price exceeds the fixed per-question cap, suggest cheaper models instead of an ineffective larger limit.
+GitHub, preflight and doctor share temporary-failure classification, including rate-limit 403 responses and EOF.
+Preflight lets the night wait for those services; doctor describes the outage rather than advising another login.
 
 ## src/report/
 `runs/MORNING_REPORT.md` for people on GitHub, and `runs/morning-report.html`, one file without scripts or outside
@@ -57,6 +66,9 @@ Order of the report:
    What was already broken, Where the time went. Use human descriptions of scope exclusions; unknown codes stay code.
    Group repeated events with a count and first and last times. At most 12 entries, then a count pointing to the log.
    Say which kinds of trouble were checked and absent, not which empty group headings exist.
+   A recorded step crash counts as a crash even without a program restart. Claim an overloaded change was tried again
+   only with a later recorded start for that change; otherwise say it was not tried again before the end.
+   Scope exclusions come from the newest finished survey, not the sum of repeated full-window surveys.
    Failed attempts belong under What we got wrong only when the change ended ready. Wrong inspector objections
    and recorded events also belong there, without duplicate sentences. What we could not do copies the stored
    final sentence of each gave-up change without adding an attempt count or another explanation. Tangled changes
@@ -67,12 +79,19 @@ Order of the report:
    Otherwise, entries of kind `file` say `the test file <file> did not end as it does today`, with
    `(and N more)` for other such files. An unclear result without file entries says
    `could not get a clear test result`, also replacing stored `Witness is unclear` shorthand.
-7. **What the crew learned:** lessons with the changes that used them, only when present.
+7. **What the crew learned:** lessons with the changes that used them, only when present. Lesson facts use plain
+   `c-<10 hex>` change names, not shift keys or attempt labels. Name the source change and title first, then the stored
+   lesson, including older `Earlier attempt: ... Later attempt: ...` text. Add `It helped with #7217.` only when another
+   change used it. Never print `Used by none`. Shortened unchecked lists put `, and N more, listed under "Not checked"
+   in the technical details.` before the final full stop.
 8. **The numbers:** a short SonarQube paragraph, small outcome table and label/value vital signs. Include pending
    results; leave out unknown durations rather than displaying a finished night. Derive aggregates in `summarize`.
 9. **The cards:** folded, answer once, command, at most five tests and the count of more, lines to read and files kept.
    Closed technical details group How it was made, What was checked, Where it is, The change. Quote Tirion's words as
    unchecked, preserve evidence, and name missing fields once. Explain older lines removed and inspector coverage.
+   Use a trace's stored total for lines left, not its shortened sample. Preserve recounts and SonarQube reanalysis
+   counts in cards. Group new lines by file as code in both report formats and in show and undo, at most 12 rows
+   followed by `and N more`.
 10. **How to check this report:** numbered show, real Git diff, log with shift, and undo commands, then evidence limits,
     recorded versions, and full commit ids in one folded table. Disallowed links are explained once at the end.
 
@@ -93,6 +112,7 @@ HTML: near-black background, one blue, greys and muted red only for forbidden un
 Use space and typography rather than boxes, tabular numerals, visible focus, text contrast at least 4.5:1, real headings
 and table headers. Readable at 360 px and on paper with dark text on white and details open. Evidence remains escaped,
 including SVG titles and links; no scripts, external resources or executable repository content.
+Markdown literal backslashes are escaped too, including a title's final backslash before a link delimiter.
 
 `REPORT_WEBHOOK_URL`: when set, post `{ text, counts, reportPath }` once, with a time limit of 10 seconds. A failure is a
 line in the log and nothing more. The URL never appears anywhere.

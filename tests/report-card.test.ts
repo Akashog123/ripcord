@@ -34,8 +34,8 @@ describe('answer-first cards', () => {
     const text = renderCard(card, facts);
     expect(text.split('\n')[1]).toBe(card.sentence);
     expect(text.indexOf(card.sentence)).toBeLessThan(text.indexOf('Tests that notice this undo:'));
-    expect(text.indexOf('Tests that notice this undo:')).toBeLessThan(text.indexOf('Read these lines:'));
-    expect(text.indexOf('Read these lines:')).toBeLessThan(text.indexOf('Attempt 1 failed'));
+    expect(text.indexOf('Tests that notice this undo:')).toBeLessThan(text.indexOf('Read these lines in lib/router.ts, new in this rollback:'));
+    expect(text.indexOf('Read these lines in lib/router.ts, new in this rollback:')).toBeLessThan(text.indexOf('Attempt 1 failed'));
     expect(text.indexOf('Attempt 2 passed')).toBeLessThan(text.indexOf('Suite:'));
     expect(text).toContain('npx ripcord undo 7381');
     for (const report of [renderHtml(facts), renderMarkdown(facts)]) {
@@ -106,7 +106,7 @@ describe('answer-first cards', () => {
     expect(notes).toContain('The first router attempt forgot that later code still has a job.');
     const mistake = notes.split('\n').find((line) => line.includes('The first router attempt')) ?? '';
     expect(mistake.match(/#7381 Keep named params on nested routers/gu)).toHaveLength(1);
-    expect(notes).toContain('Learned from the first attempt at #7381, used in the second.');
+    expect(notes).toContain('#7381 Keep named params on nested routers. Keep the newer prefix. It helped with #7382.');
     expect(notes).not.toContain('c-aaaaaaaaa1');
   });
 });

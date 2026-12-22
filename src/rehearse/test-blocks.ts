@@ -1,4 +1,7 @@
-export interface TestBlock { key: string; name: string; start: number; end: number; line: number; text: string; protectedLines?: number[] }
+export interface TestBlock {
+  key: string; name: string; start: number; end: number; line: number; text: string;
+  protectedLines?: number[]; protectedRows?: { line: number; text: string }[];
+}
 export interface TestParts { prefix: TestBlock; blocks: TestBlock[] }
 export interface Declaration { name: string; parents: string[]; occurrence: number; start: number; depth: number; suite: boolean; computed?: boolean }
 
@@ -99,16 +102,19 @@ function guardBlock(text: string, start: number, end: number, key: string, name:
   let kept = '';
   let line = text.slice(0, start).split('\n').length;
   const protectedLines = new Set<number>();
+  const rows = new Map<number, string>();
   for (let index = start; index < end; index++) {
     const char = text[index] ?? '';
     if (!spans.some(span => index >= span.start && index < span.end)) {
       kept += char;
+      if (char !== '\n') rows.set(line, (rows.get(line) ?? '') + char);
       if (/\S/u.test(char)) protectedLines.add(line);
     }
     if (char === '\n') line++;
   }
   return { key, name, start, end, line: text.slice(0, start).split('\n').length,
-    text: kept, protectedLines: [...protectedLines] };
+    text: kept, protectedLines: [...protectedLines],
+    protectedRows: [...rows].filter(([, text]) => text.trim()).map(([line, text]) => ({ line, text })) };
 }
 
 export function guardParts(text: string): TestParts {

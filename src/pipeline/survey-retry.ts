@@ -12,11 +12,16 @@ export async function retrySurvey<T>(tools: Tools, plannedEnd: string, signal: A
     catch (error) {
       signal.throwIfAborted();
       if (!(error instanceof Unavailable)) throw error;
-      const left = Date.parse(plannedEnd) - tools.clock.now().getTime() - 1_800_000;
+      const left = Date.parse(plannedEnd) - tools.clock.now().getTime();
       if (left <= 0) { warning(`Survey is still unavailable: ${error.message}. Waiting until the planned end.`); return undefined; }
       const pause = Math.min(outagePause(failures++), left);
       warning(`Survey is unavailable: ${error.message}. Trying again in ${String(pause / 1000)} s.`);
       await tools.clock.sleep(pause, signal);
+      signal.throwIfAborted();
+      if (tools.clock.now().getTime() >= Date.parse(plannedEnd)) {
+        warning(`The planned end was reached before the survey recovered: ${error.message}.`);
+        return undefined;
+      }
     }
   }
 }

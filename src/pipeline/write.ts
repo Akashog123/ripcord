@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { currentFiles } from './paths.js';
 import { z } from 'zod';
 import type { Step, Results } from '../durable/index.js';
 import type { Folder } from '../git/hub.js';
@@ -53,7 +54,7 @@ async function plan(context: AttemptContext): Promise<Planned> {
   const { tools, base, change } = context;
   return inFolder(context, base, 'plan', async folder => {
     const conflict = await conflictData(context, folder);
-    const allowed = [...new Set([...change.files.source, ...conflict.files])];
+    const allowed = [...new Set([...(await currentFiles(context)).source, ...conflict.files])];
     const lessons = await tools.lessons.recall(allowed);
     const diff = await tools.hub.git.run(['diff', '--no-ext-diff', change.parent, change.commit, '--']);
     const brief = await tools.crew.planUndo({ change, base, allowedFiles: allowed, diff, conflict: conflict.text,
@@ -120,9 +121,10 @@ async function testPermissions(context: AttemptContext) {
 async function undoTestEdits(context: AttemptContext, candidate: RewriteResult, signal?: AbortSignal): Promise<TestsResult> {
   const { tools, base, change } = context;
   const undone = await tools.undoTests({ hub: tools.hub, base, change, root: context.prepared.root, target: tools.target });
+  const files = await currentFiles(context);
   const paths = await sourcePaths(context, candidate.commit);
   const combined = await tools.hub.compose({ base, take: [{ from: candidate.commit, paths },
-    { from: undone.commit, paths: change.files.tests }], message: 'Ripcord test candidate', author: commitAuthor });
+    { from: undone.commit, paths: files.tests }], message: 'Ripcord test candidate', author: commitAuthor });
   let testCommit = combined.commit;
   let tirion: RewriteResult | null = null;
   if (undone.conflicts.length) {
@@ -139,9 +141,9 @@ async function undoTestEdits(context: AttemptContext, candidate: RewriteResult, 
   }
   const checked = await tools.checkTests({ hub: tools.hub, base, after: testCommit, change });
   if (checked.problems.length) await reject(context, 'tests', 'Test edits are not allowed', checked);
-  const final = await tools.hub.compose({ base, take: [{ from: candidate.commit, paths }, { from: testCommit, paths: change.files.tests }],
+  const final = await tools.hub.compose({ base, take: [{ from: candidate.commit, paths }, { from: testCommit, paths: files.tests }],
     message: finalMessage(context, candidate.sessionId), author: commitAuthor });
-  await validateEdits(context, final.commit, final.changed, [...paths, ...change.files.tests], 'tests');
+  await validateEdits(context, final.commit, final.changed, [...paths, ...files.tests], 'tests');
   const path = await evidence(context, `tests-${String(context.attempt)}`, { checked, tirion });
   const result = { commit: final.commit, evidence: path, tirion, recounted: checked.recounted ?? [] };
   await saveReceipt(context, 'final', final.commit, result, signal);
@@ -150,7 +152,8 @@ async function undoTestEdits(context: AttemptContext, candidate: RewriteResult, 
 
 async function sourcePaths(context: AttemptContext, commit: string): Promise<string[]> {
   const touched = (await context.tools.hub.git.run(['diff', '--name-only', '--no-renames', '-z', context.base, commit, '--'])).split('\0').filter(Boolean);
-  return [...new Set([...context.change.files.source, ...touched.filter(file => !context.change.files.tests.includes(file))])];
+  const files = await currentFiles(context);
+  return [...new Set([...files.source, ...touched.filter(file => !files.tests.includes(file))])];
 }
 
 function finalMessage(context: AttemptContext, session: string): string {

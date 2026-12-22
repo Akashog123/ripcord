@@ -40,7 +40,7 @@ function applySuccess(facts: ItemFacts, step: string, result: unknown): void {
     case 'inspect': facts.inspection = storedValue(result); break;
     case 'publish': facts.pull = storedValue(object(result).pull ?? result); break;
     case 'sonar': facts.gate = storedValue(result); break;
-    case 'tests': facts.final = storedValue(object(result).commit); break;
+    case 'tests': facts.final = storedValue(object(result).commit); facts.recounted = storedValue(object(result).recounted, []); break;
   }
 }
 function attempts(rows: Record[], item: WorkItem): ItemFacts['attempts'] {

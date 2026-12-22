@@ -1,13 +1,10 @@
-import { chatCompletionsModel, createProviderFromModel } from '@future-agi/omega-core';
+import { modelProvider } from '../crew/models.js';
 import type { Config } from '../config.js';
 import { outputRedactor, terminalText } from './terminal.js';
 
 type ModelConfig = Pick<Config, 'omegaModel' | 'omegaBaseUrl' | 'omegaApiKey'>;
 async function question(config: ModelConfig): Promise<void> {
-  const provider = config.omegaBaseUrl ? chatCompletionsModel({ id: config.omegaModel,
-    model: config.omegaModel.slice(config.omegaModel.indexOf(':') + 1), baseUrl: config.omegaBaseUrl,
-    ...(config.omegaApiKey ? { apiKey: config.omegaApiKey } : {}), totalTimeoutMs: 30_000 })
-    : createProviderFromModel(config.omegaModel, { ...(config.omegaApiKey ? { apiKey: config.omegaApiKey } : {}), retry: false, totalTimeoutMs: 30_000 });
+  const provider = modelProvider(config.omegaModel, config.omegaBaseUrl, config.omegaApiKey, true);
   if (!provider.honorsMaxOutputTokens) throw new Error('The model route cannot enforce the token limit');
   const response = await provider.generate({ agent: { id: 'doctor', name: 'Doctor', model: config.omegaModel, instructions: 'Reply OK.' },
     messages: [{ role: 'user', content: 'Reply OK.' }], tools: [], modalities: ['text'], maxOutputTokens: 16,

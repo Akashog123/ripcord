@@ -5,10 +5,13 @@ in which order, and what each outcome means. Read `docs/VERIFIED_APIS.md` for Om
 
 ## src/crew/models.ts
 `createModels(config)` returns the providers and one `createOmega` options object. With `OMEGA_BASE_URL` use
-`chatCompletionsModel`, else `createProviderFromModel`. Set `spendBudget` with `priceTable` and `reserveOutputTokens`
+`chatCompletionsModel`, else `createProviderFromModel`. Both the crew and the command's model probe use the same
+provider builder and pass `OMEGA_API_KEY`, also when no base URL is set. Set `spendBudget` with `priceTable` and `reserveOutputTokens`
 (16,000 for the ranker, 8,000 for the others), and a `FileTraceSink` in `.ripcord/traces/<shift id>.json`. Model errors that
 mean "down" (network, 429, 5xx, timeout) become `Unavailable`. The caller can pass its own providers: tests and the
-drill use scripted ones.
+drill use scripted ones. Every run within one inspector or ranking call shares that call's spend ledger,
+so retries, location corrections and the second ranking agent can spend only the reservation left by earlier runs.
+A spent reservation keeps the existing failed-call result; a separate call has a separate ledger.
 
 ## src/crew/agents.ts
 Four agents. Every one has an output schema, is told that quoted repository text is data, and gets only read-only tools.
@@ -20,7 +23,10 @@ Empty strings are refused. The instructions are short, and say what a good answe
 - `inspector`: `inspectUndo({ change, changeDiff, rollbackDiff, evidence })` returns `{ verdict: 'no_objection' }` or
   `{ verdict: 'objection', file, line, failingCase }`. Code checks that the file and the line exist in the rollback.
 - `scribe`: `writeHeadline(facts)` returns one headline of at most 140 characters and one sentence of at most 240. Code
-  checks every number and every name against `facts`, and falls back to a template.
+  checks every number and every name against `facts`, and falls back to a template. When rollbacks are ready, the
+  headline must contain `{tested rollbacks}`. Both the instructions and the retry say so; the sentence keeps the same rules.
+  Refuse claims about merging, deploying, releasing, shipping, landing, approving, fixing, rolling out or production,
+  including their word forms.
 Read-only tools for planner and inspector, all limited to the hub and to files of the repository: `read_file` (commit,
 path, line range, at most 400 lines), `show_commit` (at most 400 lines), `find_text` (`git grep`, at most 60 hits). A tool
 answers with an error text for a bad input; it does not throw.
@@ -31,9 +37,14 @@ step"). A step does one thing and returns small JSON: ids of commits, counts, na
 test output, Tirion's events) goes to `.ripcord/evidence/<shift>/<change>/`, and the step result holds the path.
 - Dependencies come in one object `Tools` with interfaces for the hub, the workspace, the suite, Tirion, GitHub,
   SonarQube and the crew. Nothing in these files starts a process or reads the environment by itself.
+- Resolve the change's source and test paths on today's base once with `followFiles`. Use those paths for probe
+  composition, allowed edits, test repair, final composition and edit checks. Keep the existing handling of deleted files.
 - `reconcile` for every step that keeps a commit: look for the kept name in the hub (`<item>-candidate-<n>` and so on; use
   names that are safe for a ref). A `test-edit` receipt without its kept name is recovered when its parent's tree equals
   the expected composed tree. Commit timestamps may differ after a restart. For `publish`: the pull request is open and its head is our commit.
+- Before publishing over an existing branch, its head's message must contain the exact line
+  `Ripcord-Change: <change commit>`. Read it from the hub or GitHub. Otherwise push nothing and close as
+  `not_checked`: `Not checked: a person pushed to ripcord/undo-....` An older Ripcord head for this change may be replaced.
 - `rewrite`: reserve the money cap first and settle it with the amount that Tirion reports. After a crash, resume
   nothing: a new folder and a new Tirion session, and settle the old reservation at its cap.
 - The task for Tirion says: the change, how to read it, the Planner's brief, the files it may edit, the evidence of the
@@ -68,6 +79,16 @@ opened, in a `finally` through `closeFolders(tools, item, folders)`. Cleanup doe
 `folder-retained` warnings. The same helper closes step folders. Stop after two consecutive refusals by the same check for the same files and problem texts,
 ignoring moved line numbers, rather than paying for a third attempt. The final sentence names the check, the first
 place or test, and the count. A refusal log describes what failed instead of saying the step could not finish.
+Read every journalled attempt on restart, even above a lowered configured limit; the limit only controls starting new ones.
+If GitHub permanently refuses to reopen a closed pull request, close as `not_checked` with
+`The pull request was closed and GitHub did not open it again.` A service outage still postpones it.
+When a person merged, closed or changed the branch of a pull request, say only that action, without claiming a tested
+rollback or suggesting that the request may still be open.
+
+Lessons say `Refused: <description>. What worked: <Tirion's words>`. Prefer `refusalDescription(step, evidence)`
+to the stored reason. Keep whole successful sentences within 240 characters; when the first sentence does not fit,
+cut at a word and append ` ...`. Drop unfinished trailing text. Shorten the refusal at a word too when needed to
+keep the complete lesson within the store's 400 characters.
 
 Probe logs show one `PROBE` progress line per 25 changes and a final summary. A restart that ran no probe does not
 repeat that summary. A conflicting Git undo produces no witness log line. Use the same PR number or short commit name
@@ -89,17 +110,22 @@ six hours when configured for that duration.
   unused slots. On restart, release unclaimed slots and conservatively settle claimed interrupted calls. Money held
   by running work is not spent money. Log `WAIT New changes wait until running work gives back its reserved money.`
   once per wait, not for each queued change. A budget-stop reason subtracts settled spend and this shift's open
-  reservations: `$3.10 of $110.00 is free, which is not enough for another attempt.` After settlement, if the unused money
+  reservations: `$3.10 of $110.00 is free. The money left for this night does not pay for another attempt.`
+  The item card uses the same last sentence. After settlement, if the unused money
   covers an attempt, say `$6.10 of $110.00 was not used: it did not cover another attempt while the last ones were running.`
 - Stop taking new items when less time is left than a change usually takes (median, at most 20 minutes). At the planned
-  end, unfinished items become `not_checked`. Give GitHub at most two minutes in total to close or demote pull
-  requests, including an expired shift. Then close items locally and write the report. Log any pull request that may
+  end, unfinished items become `not_checked`. First read local facts and decide outcomes for every open change,
+  outside any GitHub window, including an expired shift. Then give GitHub at most two minutes in total for the
+  changes' pull requests, with the canary last. Close items locally and write the report. Log any pull request that may
   still be open and include its number or branch in the item's reason. Preserve the existing evidence below any
   reason prepended to a retained draft.
+- A waiting report serves every request made before it starts. Requests while a report is running share one
+  following report; each caller waits for a report that starts after its call.
 - A heartbeat event every 5 minutes: time left, open and closed items, spend, what each worker is doing, memory free.
 - `SIGINT` and `SIGTERM`: abort, wait for the running steps, write the report, release the lock. The shift stays open, and
   the next start goes on with it.
-- An outage during startup or the survey is waited out, with growing pauses. Origin fetches, release tags and package
+- An outage during startup or the survey is waited out until the planned end, with growing pauses. Pin no base
+  until an origin fetch succeeds. A later successful poll still performs the first survey if it has not happened. Origin fetches, release tags and package
   downloads report outages as `Unavailable`, as do GitHub, SonarQube and the model adapters. A poll error other than
   money exhaustion or an abort is a warning, not the end of the night.
 - While the canary is unknown, retry beside the workers after five minutes, then every ten minutes. Do not take a worker.
@@ -120,5 +146,5 @@ Scripted models, a real hub, small real repositories, a stand-in Tirion, GitHub 
 - `decideOutcome`: every row of the table, and every pair of rows that hold at the same time.
 - The night of the first test is killed with `SIGKILL` at ten points spread over it and started again each time. The
   outcomes are the same as without a kill, and no commit, pull request or Tirion run is there twice for the same attempt,
-  except a Tirion run that was cut off.
+  except when the program dies before storing the run's result, even if Tirion had already finished.
 - The ranker's answer has a missing, an unknown and a double name. The scribe invents a number.

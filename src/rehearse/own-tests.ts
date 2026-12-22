@@ -85,7 +85,8 @@ function protectBlocks(file: string, today: string, after: string, parent: strin
   const nextMap = new Map(next.blocks.map(block => [block.key, block]));
   const beforeMap = new Map(before.blocks.map(block => [block.key, block]));
   const problems = inventoryProblems(file, today, after, parent, changed);
-  problems.push(...preserveMixedBlocks(file, before.blocks, nextMap, parent, lines, own));
+  const allNext = new Map(nextMap).set(next.prefix.key, next.prefix);
+  problems.push(...preserveMixedBlocks(file, [before.prefix, ...before.blocks], allNext, parent, changed, lines, own));
   if (!strict.has('outside') && withoutBlank(before.prefix.text) !== withoutBlank(next.prefix.text) && !owned(before.prefix, lines, own)) {
     problems.push(`${file}:1: the text before the first test was changed but has no lines from this change.`);
   }
@@ -109,10 +110,13 @@ function protectBlocks(file: string, today: string, after: string, parent: strin
 function additions(file: string, patch: string): TraceLine[] {
   const added: TraceLine[] = [];
   let line = 0;
+  let inHunk = false;
   for (const row of patch.split('\n')) {
     const header = /^@@ -\d+(?:,\d+)? \+(\d+)/u.exec(row);
-    if (header) line = Number(header[1]);
-    else if (row.startsWith('+') && !row.startsWith('+++')) added.push({ file, line: line++, text: row.slice(1) });
+    if (header) { line = Number(header[1]); inHunk = true; }
+    else if (row.startsWith('diff --git ')) inHunk = false;
+    else if (!inHunk) continue;
+    else if (row.startsWith('+')) added.push({ file, line: line++, text: row.slice(1) });
     else if (row.startsWith(' ')) line++;
   }
   return added;

@@ -90,7 +90,7 @@ export function budgetReason(tools: Tools, shift: string): string {
   const amount = `$${left.toFixed(2)} of $${budget.toFixed(2)}`;
   return left * 1_000_000 >= attemptReservation(tools)
     ? `${amount} was not used: it did not cover another attempt while the last ones were running.`
-    : `${amount} is free, which is not enough for another attempt.`;
+    : `${amount} is free. The money left for this night does not pay for another attempt.`;
 }
 export function reserveTirion(tools: Tools, item: string, id: string): number {
   const ledger = tools.durable.ledger;

@@ -71,7 +71,7 @@ it('uses at least 85 percent of a default budget for full paid attempts', async 
       release();
     }
     expect(world.durable.ledger.spentMicros('night')).toBeGreaterThanOrEqual(12_750_000);
-    expect(budgetReason(world.tools, 'night')).toBe('$2.00 of $15.00 is free, which is not enough for another attempt.');
+    expect(budgetReason(world.tools, 'night')).toBe('$2.00 of $15.00 is free. The money left for this night does not pay for another attempt.');
   });
 });
 it('subtracts open reservations and explains money returned at the end', async () => {
@@ -82,7 +82,7 @@ it('subtracts open reservations and explains money returned at the end', async (
     ledger.reserve({ id: 'paid', item: item.key, source: 'tirion', capMicros: 103_900_000, budgetMicros: 110_000_000 });
     ledger.settle('paid', 103_900_000);
     ledger.reserve({ id: 'running', item: item.key, source: 'tirion', capMicros: 3_000_000, budgetMicros: 110_000_000 });
-    expect(budgetReason(world.tools, 'night')).toBe('$3.10 of $110.00 is free, which is not enough for another attempt.');
+    expect(budgetReason(world.tools, 'night')).toBe('$3.10 of $110.00 is free. The money left for this night does not pay for another attempt.');
     ledger.settle('running', 0);
     expect(budgetReason(world.tools, 'night')).toBe('$6.10 of $110.00 was not used: it did not cover another attempt while the last ones were running.');
   });

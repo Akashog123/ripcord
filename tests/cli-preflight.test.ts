@@ -23,7 +23,7 @@ it.each(['404 project not found', '401 invalid token', '403 forbidden'])('refuse
     expect(standIns.run.mock.calls.filter(([command]) => command === 'tirion')).toEqual([['tirion', ['--version']]]);
   });
 });
-it.each([new Unavailable('away'), new Error('HTTP 503'), new Error('fetch failed'), new Error('ECONNREFUSED'), new DOMException('time limit', 'TimeoutError')])('leaves temporary failures to the night: %s', async error => {
+it.each([new Error('API rate limit exceeded (HTTP 403)'), new Error('EOF'), new Unavailable('away'), new Error('HTTP 503'), new Error('fetch failed'), new Error('ECONNREFUSED'), new DOMException('time limit', 'TimeoutError')])('leaves temporary failures to the night: %s', async error => {
   await withDirectory(async cwd => {
     await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));
     const standIns = services(), io = terminal();
@@ -32,6 +32,23 @@ it.each([new Unavailable('away'), new Error('HTTP 503'), new Error('fetch failed
     expect(await preflight(cwd, {}, io.output, standIns)).toBe(true);
     expect(io.lines.filter(line => line.startsWith('note'))).toHaveLength(3);
     expect(io.lines.join('\n')).not.toContain('problem');
+  });
+});
+it.each([
+  { env: { MAX_USD_BUDGET: '1' }, allowed: false, amount: '$3' },
+  { env: { MAX_USD_BUDGET: '1', WORKERS: '1' }, allowed: false, amount: '$2' },
+  { env: { MAX_USD_BUDGET: '3' }, allowed: true, amount: '' },
+  { env: {}, allowed: true, amount: '' },
+])('checks the cost of an inspector question before contacting services: $env', async ({ env, allowed, amount }) => {
+  await withDirectory(async cwd => {
+    await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));
+    const standIns = services(), io = terminal();
+    expect(await preflight(cwd, env, io.output, standIns)).toBe(allowed);
+    if (!allowed) {
+      expect(standIns.run).not.toHaveBeenCalled();
+      expect(io.lines.join(' ')).toContain('can cost $0.10. Use at least ' + amount + ', or fewer workers.');
+      if (env.WORKERS !== '1') expect(io.lines.join(' ')).toContain('The limit of $1.00 is too small: each question to the crew gets $0.04');
+    }
   });
 });
 it('prints each definite problem and its remedy without exposing a secret', async () => {

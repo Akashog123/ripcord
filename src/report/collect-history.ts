@@ -130,7 +130,7 @@ export function lessonFacts(file: string | undefined, shift: string, cards: Card
       const metadata: unknown = typeof row.metadata_json === 'string' ? JSON.parse(row.metadata_json) : null;
       const key = object(metadata).key;
       if (typeof key !== 'string' || !key.startsWith(shift + '/')) return [];
-      return [{ text: String(row.content), from: key, usedBy: cards.filter(card => card.lessonsUsed.includes(String(row.id))).map(card => `${shift}/${card.name}`) }];
+      return [{ text: String(row.content), from: key.slice(shift.length + 1), usedBy: cards.filter(card => card.lessonsUsed.includes(String(row.id))).map(card => card.name) }];
     });
   } finally { database.close(); }
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { baselineOf, compare } from '../src/rehearse/baseline.js';
 import { judge } from '../src/rehearse/witness.js';
-import { refusalDescription } from '../src/pipeline/refusals.js';
+import { commitLabel, refusalDescription } from '../src/pipeline/refusals.js';
 import { file, record } from './fixtures/results.js';
 import { oldTest, withChange } from './fixtures/repo.js';
 
@@ -50,6 +50,18 @@ test('A later failing test explains a complete file that did not exit and names 
     expect(result.damage).toMatchObject([{ age: 'later', commit: base, title: 'Add the later feature test' }]);
     expect(result.damage).toHaveLength(1);
   });
+});
+
+test.each([
+  ['#5768 later fix', '#5768'],
+  ['#5768', '#5768'],
+  ['Later fix (#1234)', '#1234'],
+  ['Merge pull request #1234 from owner/fix', '#1234'],
+  ['Later #5768 fix', 'aaaaaaaaaa'],
+  ['#5768x later fix', 'aaaaaaaaaa'],
+  ['Later fix', 'aaaaaaaaaa'],
+])('Names refusal evidence from %s as %s', (title, expected) => {
+  expect(commitLabel('a'.repeat(40), title)).toBe(expected);
 });
 
 test('Suite descriptions count only damage with a test and name the first such test', () => {

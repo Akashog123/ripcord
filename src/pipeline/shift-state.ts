@@ -27,7 +27,7 @@ export interface Night {
   failures: { message: string; count: number }; active: Map<string, { item: WorkItem; since: number }>;
   lastProgress: number; lastIdle: number; progress: Promise<void>;
   cooldownUntil?: number; cooldowns?: number; trial?: boolean; waitingForMoney?: boolean;
-  canaryDue?: number; canaryTask?: Promise<void>;
+  canaryDue?: number; canaryTask?: Promise<void>; reportQueued?: Promise<void>;
 }
 export function resultOf(night: Night): ShiftResult {
   return { shift: night.tools.durable.ledger.requireShift(night.shift.id), items: changeItems(night.tools, night.shift.id),
@@ -52,9 +52,14 @@ export function safeHeartbeat(night: Night): void {
   catch (error) { safeEmit(night, 'heartbeat-failed', `Heartbeat could not be recorded: ${error instanceof Error ? error.message : String(error)}`); }
 }
 export function report(night: Night): Promise<void> {
-  night.progress = night.progress.then(() => night.options.onProgress?.(resultOf(night))).catch((error: unknown) => {
+  if (night.reportQueued) return night.reportQueued;
+  night.progress = night.progress.then(() => {
+    delete night.reportQueued;
+    return night.options.onProgress?.(resultOf(night));
+  }).catch((error: unknown) => {
     safeEmit(night, 'report-failed', `Progress report could not be written: ${error instanceof Error ? error.message : String(error)}`, 'WARN');
   });
+  night.reportQueued = night.progress;
   return night.progress;
 }
 export function remaining(night: Night): number {

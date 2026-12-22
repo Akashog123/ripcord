@@ -48,9 +48,12 @@ it('uses only visible log events and omits an empty reservation', async () => {
     const shift = ledger.startShift({ id: 'night', mode: 'live', baseCommit: 'a'.repeat(40), plannedEnd: new Date(Date.now() + 60_000) });
     ledger.appendEvent({ shift: shift.id, kind: 'take', level: 'INFO', message: 'A visible change.' });
     ledger.appendEvent({ shift: shift.id, kind: 'finished', level: 'INFO', message: 'Hidden duplicate.' });
+    ledger.appendEvent({ shift: shift.id, kind: 'folder-retained', level: 'WARN', message: 'Folder remains.' });
     const text = statusLines(ledger, shift).join('\n');
     expect(text).toContain('TAKE  A visible change.');
     expect(text).not.toContain('Hidden duplicate.');
+    expect(text).toContain('WARN  Folder remains.');
+    expect(text).not.toContain('WARN  WARN');
     expect(text).not.toContain('more reserved');
     return Promise.resolve();
   });
@@ -121,6 +124,7 @@ it('shows the last ended night while the crew still holds the lock', async () =>
     const io = terminal();
     expect(await runCli(['status'], { cwd, env: {}, terminal: io.output })).toBe(0);
     expect(io.lines[0]).toBe('Ripcord is running, but no night is open right now. This is the last one:');
+    expect(io.lines).toContain('Ripcord is still working in this folder.');
     expect(io.lines.join('\n')).toContain(`ended at ${localTime(ledger.requireShift('old').ended ?? '')}`);
     expect(io.lines.join('\n')).toContain('Base ' + 'a'.repeat(40));
     expect(io.lines.length).toBeLessThanOrEqual(25);

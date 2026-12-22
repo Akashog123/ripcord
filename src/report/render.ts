@@ -61,8 +61,8 @@ function mdCard(card: Card, f: ReportFacts): string {
   const sections = cardSections(card, f);
   const overview = [...sections.answer.map((value) => markdownText(value)),
     ...(sections.command === null ? [] : [markdownText(sections.command)])];
-  const groups = sections.readGroups.map((group) => '#### ' + group.title + '\n\n' + group.lines.map((value) => markdownText(value)).join('\n\n')
-    + ((group.items?.length ?? 0) === 0 ? '' : '\n\n' + (group.items ?? []).map(value => '- ' + markdownText(value)).join('\n')));
+  const groups = sections.readGroups.map((group) => '#### ' + markdownText(line`${group.title}`) + '\n\n' + group.lines.map((value) => markdownText(value)).join('\n\n')
+    + sourceCode(group) + ((group.items?.length ?? 0) === 0 ? '' : '\n\n' + (group.items ?? []).map(value => '- ' + markdownText(value)).join('\n')));
   const tests = sections.tests.length === 1 ? markdownText(sections.tests[0] ?? line``)
     : markdownText(sections.tests[0] ?? line``) + '\n\n' + sections.tests.slice(1).map((test) => '- ' + markdownText(test)).join('\n');
   const answer = [...overview, tests, ...sections.read.map((value) => markdownText(value)), ...groups, ...sections.kept.map((value) => markdownText(value))].join('\n\n');
@@ -71,6 +71,11 @@ function mdCard(card: Card, f: ReportFacts): string {
   const title = markdownText(cardTitle(card, f)).replace(/\\</gu, '&lt;');
   return tag('details', '\n' + tag('summary', title) + '\n\n<a id="' + html(cardAnchor(card)) + '"></a>\n\n' + answer + '\n\n'
     + tag('details', '<summary>Technical details</summary>\n\n' + technical + '\n\n' + references.join('\n\n') + '\n\n', ' class="technical"') + '\n\n', ' class="card"');
+}
+function sourceCode(group: { code?: string[]; more?: number }): string {
+  if (!group.code) return '';
+  return '<pre><code>' + group.code.map(row => html(row)).join('\n') + '</code></pre>'
+    + (group.more ? '<p>and ' + String(group.more) + ' more</p>' : '');
 }
 function cardParagraph(value: Text): string {
   const text = htmlText(value);
@@ -83,7 +88,7 @@ function commandBox(command: Text): string {
 }
 function htmlCard(card: Card, f: ReportFacts): string {
   const sections = cardSections(card, f);
-  const groups = sections.readGroups.map((group) => tag('h3', html(group.title)) + group.lines.map(cardParagraph).join('')
+  const groups = sections.readGroups.map((group) => tag('h3', html(group.title)) + group.lines.map(cardParagraph).join('') + sourceCode(group)
     + ((group.items?.length ?? 0) === 0 ? '' : tag('ul', (group.items ?? []).map(value => tag('li', htmlText(value))).join('')))).join('');
   const answer = sections.answer.map(cardParagraph).join('') + (sections.command === null ? '' : commandBox(sections.command))
     + htmlTests(sections.tests) + [...sections.read].map(cardParagraph).join('') + groups + sections.kept.map(cardParagraph).join('');

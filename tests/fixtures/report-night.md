@@ -62,7 +62,7 @@ We also looked for crashes, and found none.
 
 ## What the crew learned
 
-Keep the newer prefix. Learned from the first attempt at #7381, used in the second.
+#7381 Keep named params on nested routers. Keep the newer prefix. It helped with #7382.
 
 ## The numbers
 
@@ -107,7 +107,9 @@ Tests that notice this undo:
 - test/router.test.ts: keeps nested route parameters
 - 1 unstable test gave different results tonight and was not used.
 
-Read these lines: lib/router.ts:84: return match.parent.params;
+#### Read these lines in lib/router.ts, new in this rollback:
+
+<pre><code>84: return match.parent.params;</code></pre>
 
 Left as it is on purpose: docs/Reference/Reply.md.
 

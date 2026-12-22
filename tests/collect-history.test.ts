@@ -93,7 +93,7 @@ it('reads only lessons saved in this shift without creating or changing a store'
       const before = database.prepare('SELECT * FROM omega_memory ORDER BY id').all();
       const card = makeCard(2, 'ready', { lessonsUsed: [learned.id] });
       expect(lessonFacts(file, 'night', [card], 'owner/repo')).toEqual([
-        { text: 'Keep the prefix', from: 'night/c-aaaaaaaaa1', usedBy: [`night/${card.name}`] },
+        { text: 'Keep the prefix', from: 'c-aaaaaaaaa1', usedBy: [card.name] },
       ]);
       expect(database.prepare('SELECT * FROM omega_memory ORDER BY id').all()).toEqual(before);
     } finally { database.close(); }

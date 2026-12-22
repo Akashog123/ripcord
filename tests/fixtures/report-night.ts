@@ -100,7 +100,7 @@ export function fullNight(): ReportFacts {
     spend: { unknownRuns: 0, tirionMicros: 900_000, omegaMicros: 240_000, unknownCalls: 0, estimated: true, note: 'Local price estimates, not a bill.' },
     sonarFound: 1, gateErrors: 1, headline: 'Two cords, no midnight merges', sentence: 'Two tested rollbacks await a person. The c-aaaaaaaaa5 static-file fix must stay.',
     cards: [ready, control, unwitnessed, tangled, flaw, abandoned, unchecked, packages],
-    lessons: [{ text: 'Keep the newer prefix', from: 'c-aaaaaaaaa1 attempt 1', usedBy: ['c-aaaaaaaaa1 attempt 2'] }],
+    lessons: [{ text: 'Keep the newer prefix', from: 'c-aaaaaaaaa1', usedBy: ['c-aaaaaaaaa2'] }],
     confessions: [{ kind: 'step-result', item: '2026-05-02-2300/c-aaaaaaaaa1', at: '2026-05-02T03:40:20Z', text: 'c-aaaaaaaaa1: The first router attempt forgot that later code still has a job.' }],
     outages: [{ service: 'Models', minutes: 17 }],
   };

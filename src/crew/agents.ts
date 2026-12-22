@@ -1,5 +1,5 @@
 import { agent, createOmega } from '@future-agi/omega-sdk';
-import { OmegaSpendBudgetExceededError } from '@future-agi/omega-core';
+import { createSpendBudgetLedger, createSpendBudgetedModelProvider, OmegaSpendBudgetExceededError } from '@future-agi/omega-core';
 import { inspectionAnswer } from './inspection.js';
 import type { Git } from '../git/git.js';
 import { Unavailable } from '../durable/errors.js';
@@ -15,19 +15,26 @@ import type { Crew, CrewDeps, InspectInput, Inspection, PlanInput } from './type
 export type { Crew, CrewDeps, CrewConfig, CrewRunOptions, CrewSpend, RankInput, PlanInput, InspectInput, HeadlineFacts, PriceTable } from './types.js';
 
 export function createCrew(deps: CrewDeps): Crew {
-  const { options, spentMicros, spent } = createModels(deps.config, deps.providers, deps.traceFile);
+  const { options, providers, spentMicros, spent } = createModels(deps.config, deps.providers, deps.traceFile);
   return {
     spentMicros, spent,
-    rankChanges: (changes, control = {}) => bounded(4, control, () => rankChanges(changes, deps.config, options),
+    rankChanges: (changes, control = {}) => bounded(4, control, () => rankChanges(changes, deps.config, callOptions(options, providers, 16_000)),
       error => ({ ...rankingFallback(changes), reason: error.message })),
     planUndo: (input, control = {}) => bounded(5, control, () => planUndo(deps, input, options)),
-    inspectUndo: (input, control = {}) => bounded(5, control, () => inspectUndo(deps, input, options)),
+    inspectUndo: (input, control = {}) => bounded(5, control, () => inspectUndo(deps, input, callOptions(options, providers, 8_000))),
     writeHeadline: (facts, control = {}) => bounded(2, control, () => writeHeadline(facts, deps.config, options),
       error => ({ ...templateHeadline(facts), reason: error.message })),
   };
 }
 
 type Options = ReturnType<typeof createModels>['options'];
+
+function callOptions(options: Options, providers: ReturnType<typeof createModels>['providers'], reserveOutputTokens: number): Options {
+  const policy = { ...options.spendBudget, reserveOutputTokens };
+  const ledger = createSpendBudgetLedger({ policy });
+  return { ...options, spendBudget: policy,
+    providers: providers.map(provider => createSpendBudgetedModelProvider(provider, ledger, runOptions())) };
+}
 
 async function planUndo(deps: CrewDeps, input: PlanInput, options: Options) {
   const app = createOmega({ ...options, agents: [agent({ name: 'planner', model: deps.config.model,

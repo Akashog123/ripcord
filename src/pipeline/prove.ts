@@ -41,10 +41,25 @@ async function inspect(context: AttemptContext, final: string, results: Results,
   return { ...inspection, evidence: path };
 }
 
+async function checkBranch(context: AttemptContext, branch: string, head: string): Promise<void> {
+  if (!head) return;
+  const { tools, change } = context;
+  let message: string;
+  try { message = await tools.hub.git.run(['show', '-s', '--format=%B', head, '--']); }
+  catch (error) {
+    if (!tools.github.commitMessage) throw error;
+    message = await tools.github.commitMessage(head);
+  }
+  if (!message.split(/\r?\n/u).includes(`Ripcord-Change: ${change.commit}`)) {
+    throw new Verdict({ reason: `Not checked: a person pushed to ${branch}.`, personPushed: branch });
+  }
+}
+
 async function publish(context: AttemptContext, final: string, rewritten: RewriteResult, results: Results): Promise<PullRequest> {
   const { tools, change, base } = context;
   const branch = branchName(change.commit);
   const expected = await tools.github.branchHead(branch);
+  await checkBranch(context, branch, expected);
   await tools.github.pushBranch({ hub: tools.hub, commit: final, branch, expected });
   const measured = prior<WitnessResult>(results, 'suite');
   const pull = await tools.github.ensurePullRequest({ branch, base: tools.target.baseBranch, head: final,

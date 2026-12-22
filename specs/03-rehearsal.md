@@ -103,6 +103,8 @@ Documents in `change.files.other` that pass `isDocument` are allowed and exclude
 - `left`: lines of the undone change that are still in the candidate, with file, line and text. Blank lines and lines
   with only brackets or punctuation do not count.
   Within one diff hunk, each removed row excuses one added row differing only by one trailing comma (ignoring spaces at the ends), both for retained change lines and for restored older lines in `notRestored` and `olderLost`.
+  An equal line from a later commit excuses a retained change line only when that later line itself survives in the candidate.
+  File headers occur before the first `@@` of each file; inside hunks, every row starting with `+` or `-` is source, including `++` and `--` in the first column. Line numbers start at the hunk header's old and new positions.
 - `dropped`: lines of other, newer commits that the candidate no longer has, counted by commit with its title.
 - `added`: lines that are neither on the base commit nor in the version before the change. This is new code.
 - `sameAsGit`: for a control change, whether every source file equals Git's own undo, and the diff when not.
@@ -134,6 +136,7 @@ version before the change, or delete it when the change added it), `merged` (Git
 parent version if nobody edited it later, otherwise Git's clean undo. Follow later renames without treating a later
 edit of a test body as part of the rename. For other files, protect each test and the text outside its children separately;
 ignore whitespace-only lines. A block without a line of the change (`git blame -w`) must otherwise stay the same.
+For mixed blocks and text outside tests, including helpers and loop-declared tests, only lines of the change may be removed, and only lines the change removed may be added back. Compare every nonblank row, including punctuation, by counts, and keep the other rows in today's order. The comma and shared-line recount exceptions below still apply.
 Decode literal titles; identify a computed title by its name expression's source text. A unique computed title does not
 make its neighbours strict. Duplicate computed titles and declarations made in loops or unmatched helpers use the
 line-based rule only for their own blocks. A test introduced by the change belongs to it through its last line and the

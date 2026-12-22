@@ -130,6 +130,47 @@ it('reports a completed night when Ctrl+C races with a clean crew exit', async (
     expect(state.spawn).toHaveBeenCalledOnce();
   });
 });
+it('does not send a stop or kill an exited crew while its IPC is draining', async () => {
+  await withDirectory(async root => {
+    const state = world(root, []), events = new EventEmitter();
+    const send = vi.fn(), kill = vi.fn(() => true);
+    const child = Object.assign(events, { connected: true, send, kill }) as unknown as ChildProcess;
+    state.options.spawn = () => {
+      queueMicrotask(() => {
+        events.emit('message', { type: 'ended', code: 0 });
+        events.emit('exit', 0, null);
+        process.emit('SIGINT');
+        process.emit('SIGINT');
+        events.emit('disconnect');
+      });
+      return child;
+    };
+    expect(await startSupervisor(state.context, state.options)).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+    expect(kill).not.toHaveBeenCalled();
+    expect(state.io.lines.at(-1)).toBe('The night has ended. Report: runs/MORNING_REPORT.md');
+  });
+});
+it('sends one stop request to a live crew even when Ctrl+C is repeated', async () => {
+  await withDirectory(async root => {
+    const state = world(root, []), events = new EventEmitter();
+    const send = vi.fn(), kill = vi.fn(() => true);
+    const child = Object.assign(events, { connected: true, send, kill }) as unknown as ChildProcess;
+    state.options.spawn = () => {
+      queueMicrotask(() => {
+        process.emit('SIGINT');
+        process.emit('SIGINT');
+        events.emit('message', { type: 'ended', code: 130 });
+        events.emit('exit', 130, null);
+        events.emit('disconnect');
+      });
+      return child;
+    };
+    expect(await startSupervisor(state.context, state.options)).toBe(130);
+    expect(send).toHaveBeenCalledExactlyOnceWith({ type: 'stop' }, expect.any(Function));
+    expect(kill).not.toHaveBeenCalled();
+  });
+});
 it.each([0, 'crash'] as const)('restarts a crew that dies after the end exactly once: %s', async ending => {
   await withDirectory(async root => {
     const state = world(root, ['crash-after-end', ending]);

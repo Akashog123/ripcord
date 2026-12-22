@@ -18,6 +18,7 @@ export interface Card {
   suite: { passed: number; failed: number; knownRed: number; skipped: number } | null;
   // collectFacts must map crew.inspector.withdrawn to Card.inspector.withdrawn (missing becomes null), even for verdict no_objection.
   inspector: { withdrawn: string | null; verdict: 'no_objection' | 'objection' | 'ignored' | 'unproven_objection' | 'withdrawn'; text: string | null; sawWholeDiff: boolean } | null;
+  recounted?: { file: string; line: number; old: string; new: string }[];
   sonarReanalyses?: number;
   sonar: { gate: 'OK' | 'ERROR' | 'WARN' | 'NONE'; newLines: number | null; issues: { rule: string; message: string; file: string; line: number | null }[]; url: string } | null;
   blockedBy: CommitRef[]; pull: { number: number; url: string; draft: boolean } | null; branch: string | null; final: string | null;
@@ -34,6 +35,7 @@ export interface ReportFacts {
   changes?: (CommitRef & { name: string })[];
   started: string; ended: string | null; plannedEnd: string; workedMinutes: number | null; idleMinutes: number | null;
   traces?: { id: string; file: string }[];
+  starts?: { at: string; item: string }[];
   restarts: { at: string; downMinutes: number | null; item: string | null; step: string | null }[];
   scope: { taken: number; left: Record<string, number> };
   baseline: { tests: number; files: number; checks: { name: string; state: 'green' | 'red' }[]; knownRed: { file: string; name: string }[]; unstable: { file: string; name: string }[]; excluded: { file: string; reason: string }[] } | null;

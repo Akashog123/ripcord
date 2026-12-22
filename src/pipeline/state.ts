@@ -56,7 +56,7 @@ export async function factsFor(context: Pick<PipelineContext, 'tools' | 'item' |
   const records = await tools.durable.journal.list({ taskId: item.key });
   applyResults(facts, Object.fromEntries(records.filter(row => row.epochId === 'probe' && row.status === 'succeeded')
     .map(row => [row.stepId, row.result ?? null])), true);
-  for (let attempt = 1; attempt <= tools.config.maxAttemptsPerChange; attempt++) {
+  for (const attempt of recordedAttempts(records)) {
     const rows = records.filter(row => [`write-${String(attempt)}`, `prove-${String(attempt)}`].includes(row.epochId));
     if (!rows.length) continue;
     const results = Object.fromEntries(rows.filter(row => row.status === 'succeeded').map(row => [row.stepId, row.result ?? null]));
@@ -78,6 +78,12 @@ export async function factsFor(context: Pick<PipelineContext, 'tools' | 'item' |
   await account(tools, item.key, facts);
   return facts;
 }
+export function recordedAttempts(records: readonly { epochId: string }[]): number[] {
+  return [...new Set(records.flatMap(row => {
+    const number = /^(?:write|prove)-(\d+)$/u.exec(row.epochId)?.[1];
+    return number ? [Number(number)] : [];
+  }))].sort((a, b) => a - b);
+}
 function applyFinalResults(facts: ItemFacts, results: Results, final: string | undefined): void {
   if (results.tests || final) facts.witness = null;
   applyResults(facts, results, false);
@@ -88,6 +94,7 @@ function markCompleted(facts: ItemFacts, entry: AttemptFacts, failed: boolean, a
 }
 function applyFailure(facts: ItemFacts, step: string, evidence: Json): void {
   if (evidence === null || typeof evidence !== 'object' || Array.isArray(evidence)) return;
+  if (typeof evidence.personPushed === 'string') facts.unavailable = `a person pushed to ${evidence.personPushed}`;
   if (evidence.witness) facts.witness = value(evidence.witness);
   if (evidence.trace) facts.trace = value(evidence.trace);
   if (evidence.inspection) facts.inspection = value(evidence.inspection);

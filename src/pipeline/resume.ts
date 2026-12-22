@@ -2,6 +2,7 @@ import { closingEpoch } from './names.js';
 import type { Shift } from '../durable/index.js';
 import type { Tools } from './tools.js';
 import { logMessage } from './log.js';
+import { recordedAttempts } from './state.js';
 
 function completedEpoch(records: Awaited<ReturnType<Tools['durable']['journal']['list']>>, expected?: readonly string[]): boolean {
   return Boolean(expected && records.some(record => expected.every(id => records.some(row => row.epochId === record.epochId
@@ -42,8 +43,12 @@ export async function resumeLog(tools: Tools, shift: Shift): Promise<void> {
     epochs[`prove-${String(attempt)}`] = ['trace', 'suite', 'inspect', 'publish', 'sonar'];
   }
   for (const item of tools.durable.ledger.openItems(shift.id)) {
-    if (item.name.startsWith('c-')) continue;
     const records = await tools.durable.journal.list({ taskId: item.key });
+    for (const attempt of recordedAttempts(records)) {
+      epochs[`write-${String(attempt)}`] = ['plan', 'rewrite', 'tests'];
+      epochs[`prove-${String(attempt)}`] = ['trace', 'suite', 'inspect', 'publish', 'sonar'];
+    }
+    if (item.name.startsWith('c-')) continue;
     registerRetries(epochs, item.name, records);
     const expected = epochs[item.name.startsWith('rank-') ? 'rank' : item.name];
     if (completedEpoch(records, expected)) {

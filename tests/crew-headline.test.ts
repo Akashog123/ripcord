@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { scriptedModel } from '@future-agi/omega-core/testing';
 import { crewWith, free } from './fixtures/crew-data.js';
-import { templateHeadline } from '../src/crew/headline.js';
+import { validHeadline, templateHeadline } from '../src/crew/headline.js';
 
 const facts = { counts: { ready: 11, hard: 4 }, names: ['c-1234567890', '#123'], hours: 8, restarts: 0 };
+
+it.each(['merged', 'merging', 'merge', 'deployed', 'deploying', 'deployment', 'released', 'release', 'shipping', 'shipped', 'landed', 'approved', 'fixed', 'fixes', 'roll out', 'rolled out', 'rollout', 'production'])('refuses an unsupported action claim: %s', word => {
+  expect(validHeadline(`We ${word} {tested rollbacks} into main`, facts)).toBe(false);
+});
 
 describe('Scribe', () => {
   it.each([
@@ -80,6 +84,16 @@ describe('Scribe', () => {
       source: 'scribe', headline: '1 tested rollback, 1 of these Git could not do, 1 change checked, 1 must not be pulled.',
       sentence: '1 tangled rollback, 1 needs a person, 1 hour worked, 1 restart.',
     });
+  });
+
+  it('requires the ready count in the headline, not just the sentence, on both attempts', async () => {
+    const reply = JSON.stringify({ headline: 'Rollback review summary', sentence: '{tested rollbacks}.' });
+    const provider = scriptedModel({ id: 'test', ...free, turns: [reply, reply] });
+    expect(await (await crewWith(provider)).writeHeadline({ ...facts, counts: { ready: 9, readyHard: 4 } })).toMatchObject({
+      source: 'template', headline: '9 tested rollbacks are waiting, 4 of them beyond what Git can undo',
+    });
+    expect(provider.calls).toBe(2);
+    for (const request of provider.requests) expect(JSON.stringify(request.messages)).toContain('The headline must contain {tested rollbacks}');
   });
 
   it('retries an ungrounded answer once with corrective instructions', async () => {

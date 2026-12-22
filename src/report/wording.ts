@@ -47,19 +47,18 @@ export function topWarning(f: ReportFacts): Text {
     ...(tangled === 0 ? [] : [line`${tangled} ${tangled === 1 ? 'needs' : 'need'} another undo first.`]),
   ], ' ');
 }
-function ordinal(value: string): string {
-  return ({ '1': 'first', '2': 'second', '3': 'third' } as Record<string, string>)[value] ?? 'attempt ' + value;
-}
 export function lessonLine(lesson: ReportFacts['lessons'][number], f: ReportFacts): Text {
-  const text = narrative(lesson.text, knownChanges(f));
+  const known = knownChanges(f);
+  const source = namedText(lesson.from, known);
+  const sourceStop = /[.!?]$/u.test(plainText(source)) ? '' : '.';
+  const text = narrative(lesson.text, known);
   const punctuation = /[.!?]$/u.test(plainText(text)) ? '' : '.';
-  const from = /^(c-[a-fA-F\d]{10}) attempt (\d+)$/u.exec(lesson.from);
-  const used = lesson.usedBy.length === 1 ? /^(c-[a-fA-F\d]{10}) attempt (\d+)$/u.exec(lesson.usedBy[0] ?? '') : null;
-  const card = knownChanges(f).find((item) => item.name === from?.[1]);
-  if (card !== undefined && from !== null && used !== null && used[1] === from[1]) {
-    return line`${text}${punctuation} Learned from the ${ordinal(from[2] ?? '')} attempt at ${changeName(card)}, used in the ${ordinal(used[2] ?? '')}.`;
-  }
-  return line`${text}${punctuation} Learned from ${namedText(lesson.from, knownChanges(f))}. Used by ${namedText(lesson.usedBy.join(', ') || 'none', knownChanges(f))}.`;
+  const used = [...new Set(lesson.usedBy)].filter(name => name !== lesson.from).map(name => {
+    const change = known.find(item => item.name === name);
+    return change === undefined ? namedText(name, known) : changeName(change);
+  });
+  const helped = used.length === 0 ? line`` : line` It helped with ${joinText(used, ', ')}.`;
+  return line`${source}${sourceStop} ${text}${punctuation}${helped}`;
 }
 export function specialSentence(s: Summary, f: ReportFacts): Text {
   if (s.outcomes.ready > 0) return line`Nothing was merged.`;

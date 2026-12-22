@@ -3,7 +3,7 @@ import { collectedCard } from '../src/report/collect-card.js';
 import { confessionDetails } from '../src/report/confessions.js';
 import { renderCard, renderHtml, renderMarkdown, summarize } from '../src/report/index.js';
 import { plainText } from '../src/report/presentation.js';
-import { refusalDescription } from '../src/pipeline/refusals.js';
+import { commitLabel, refusalDescription } from '../src/pipeline/refusals.js';
 import { humanReason } from '../src/report/attempt-reason.js';
 import { readyFacts } from './fixtures/pipeline-data.js';
 import { fullNight, makeCard } from './fixtures/report-night.js';
@@ -29,6 +29,16 @@ it.each([
     expect(output).not.toContain('Witness is unclear');
   }
   expect(humanReason('Witness is unclear')).toBe('could not get a clear test result');
+});
+
+it.each([
+  ['#5768 later fix', '#5768'],
+  ['Later fix (#5768)', '#5768'],
+  ['Merge pull request #5768 from owner/fix', '#5768'],
+  ['Later fix mentioning #5768', 'aaaaaaaaaa'],
+  ['#5768word is not a pull number', 'aaaaaaaaaa'],
+])('labels stored refusal origin %s without losing its identity', (title, expected) => {
+  expect(commitLabel('a'.repeat(40), title)).toBe(expected);
 });
 
 const why = 'broke 3 tests of #5768, "Ensure that non-existing errors are not in Errors.md documented"';

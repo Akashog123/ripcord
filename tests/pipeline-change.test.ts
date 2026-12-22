@@ -3,7 +3,7 @@ import { BudgetExceeded, Unavailable, Verdict } from '../src/durable/index.js';
 import { closeChange, undoChange } from '../src/pipeline/change.js';
 import { itemEvidence } from '../src/report/collect-journal.js';
 import { collectedCard } from '../src/report/collect-card.js';
-import { readyFacts } from './fixtures/pipeline-data.js';
+import { readyFacts, rewriteResult } from './fixtures/pipeline-data.js';
 import { SnapshotRefused } from '../src/git/hub.js';
 import { contextFor, evidenceName, factsFor } from '../src/pipeline/state.js';
 import { meteredTools } from '../src/pipeline/meter.js';
@@ -43,7 +43,7 @@ it.each(['revert', 'plan', 'rewrite', 'trace'])('closes typed budget exhaustion 
     const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
     expect(result.status).toBe('closed');
     expect(result.facts.budgetExceeded).toBe(true);
-    expect(world.durable.ledger.requireItem(item.key)).toMatchObject({ outcome: 'not_checked', reason: 'The budget for this night is used up' });
+    expect(world.durable.ledger.requireItem(item.key)).toMatchObject({ outcome: 'not_checked', reason: 'The money left for this night does not pay for another attempt.' });
     expect(world.durable.ledger.events().filter(event => event.kind === 'crashed')).toEqual([]);
     expect(world.durable.ledger.events().filter(event => event.kind === 'poisoned')).toMatchObject([
       { data: { step: stage, starts: 1, reason: 'The budget for this night is used up' } },
@@ -65,7 +65,36 @@ it('retries a verdict, keeps its evidence and saves a lesson after success', asy
     expect(result.decision?.outcome).toBe('ready');
     expect(result.facts.attempts.map(attempt => attempt.result)).toEqual(['failed', 'passed']);
     expect(result.facts.attempts[0]?.why).toBe('Lost the later guard');
-    expect(remember).toHaveBeenCalledOnce();
+    expect(remember).toHaveBeenCalledExactlyOnceWith({ key: item.key, files: result.facts.change.files.source,
+      text: 'Refused: Lost the later guard. What worked: Removed the feature. Kept the later fix.' });
+  } finally { await world.close(); }
+});
+
+it.each([
+  ['Restored direct logging while preserving later timeout and HTTP/2 fixes. The logger tests failed before the fix. Unfinished tail',
+    'Restored direct logging while preserving later timeout and HTTP/2 fixes. The logger tests failed before the fix.'],
+  ['Restored logging. ' + 'Later work remains intact '.repeat(15) + '.', 'Restored logging.'],
+  ['Restored ' + 'logging '.repeat(40) + '.', 'Restored ' + 'logging '.repeat(28).trimEnd() + ' ...'],
+])('stores whole successful sentences within the lesson budget: %s', async (words, expected) => {
+  const world = await nightWorld(await temporary());
+  try {
+    const item = await world.addItem();
+    const facts = readyFacts();
+    const pull = facts.pull;
+    if (!pull) throw new Error('Missing pull');
+    world.tools.github.reopenPullRequest = () => Promise.resolve(pull);
+    facts.attempts = [
+      { number: 1, result: 'failed', step: 'trace', why: 'Lines of the change remain', minutes: 1, rewrite: null, final: null,
+        evidence: { trace: { leftCount: 2, left: [{ file: 'lib/hooks.js', line: 37 }] } } },
+      { number: 2, result: 'passed', step: 'sonar', why: null, evidence: null, minutes: 1,
+        rewrite: { ...rewriteResult(), words }, final: facts.final },
+    ];
+    const remember = vi.spyOn(world.tools.lessons, 'remember');
+    await closeChange({ tools: world.tools, item, change: facts.change, shift: world.durable.ledger.requireShift(item.shift) }, facts);
+    expect(remember).toHaveBeenCalledWith({ key: item.key, files: facts.change.files.source,
+      text: 'Refused: 2 lines of the change were still there, first lib/hooks.js:37. What worked: ' + expected });
+    expect(remember.mock.calls[0]?.[0].text.length).toBeLessThanOrEqual(400);
+    expect(expected.length).toBeLessThanOrEqual(240);
   } finally { await world.close(); }
 });
 

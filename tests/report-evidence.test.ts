@@ -42,7 +42,8 @@ describe('evidence is not prose', () => {
         expect(output).toContain('Written by ' + value);
         expect(output).toContain('Tests that notice this undo:');
         expect(output).toContain(value + ': ' + value);
-        expect(output).toContain('Read these lines: ' + value + ':3: ' + value);
+        expect(output).toContain('Read these lines in ' + value + ', new in this rollback:');
+        expect(output).toContain('3: ' + value);
         expect(output).toContain('Attempt 1 failed at the full suite after 1 min: ' + value);
         expect(output).toContain('rule: ' + value + ' (' + value + ':3)');
         expect(output).toContain('Model, note.');

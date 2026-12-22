@@ -13,7 +13,7 @@ vi.mock('../src/durable/index.js', async original => ({ ...await original<typeof
 }));
 vi.mock('../src/pipeline/tools.js', () => ({ createTools: () => Promise.resolve({ lessons: { close: () => Promise.resolve() } }) }));
 vi.mock('../src/process/programs.js', () => ({ findProgram: () => process.execPath }));
-vi.mock('../src/target/target.js', () => ({ loadTarget: () => ({}) }));
+vi.mock('../src/target/target.js', async original => ({ ...await original<typeof import('../src/target/target.js')>(), loadTarget: () => ({}) }));
 afterEach(() => { vi.resetAllMocks(); });
 
 it.each([false, true])('starts without querying old missing reports and uses the exact end, resumed: %s', async resumed => {

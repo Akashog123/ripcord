@@ -34,7 +34,6 @@ function gitDifference(card: Card): Text[] {
 function readLines(card: Card): Text[] {
   const trace = card.trace;
   const lines = trace === null ? [] : [
-    ...trace.added.map((entry) => line`Read these lines: ${entry.file}:${entry.line}: ${entry.text.trimStart()}`),
     ...trace.dropped.map((ref) => line`Also lost: ${plural(ref.lines, 'line')} from ${reference(ref)}.`),
   ];
   if (card.blockedBy.length > 0) lines.push(line`Blocked by: ${joinText(card.blockedBy.map(reference))}.`);
@@ -68,7 +67,12 @@ function tirionLines(card: Card): Text[] {
   return lines;
 }
 function evidenceLines(card: Card): Text[] {
-  const lines = [...controlLines(card), ...suiteLines(card)];
+  const lines = [...controlLines(card), ...suiteLines(card), ...(card.recounted ?? []).map(entry => {
+    const numbers = (text: string): string => (text.match(/\b\d+(?:\.\d+)?\b/gu) ?? []).join(', ');
+    const from = numbers(entry.old), to = numbers(entry.new);
+    const detail = from && to && from !== to ? `${from} became ${to}` : `${entry.old.trim()} became ${entry.new.trim()}`;
+    return line`Recounted: ${entry.file}:${entry.line}, ${detail}.`;
+  })];
   if (card.trace !== null) lines.push(line`Trace: ${plural(card.trace.left, 'line')} of the original source change left.`);
   if (card.sonar !== null) {
     lines.push(line`SonarQube: ${card.sonar.gate}.`);
@@ -132,7 +136,20 @@ function attemptLine(attempt: Card['attempts'][number]): Text {
   const end = detail && !/[.!?]$/u.test(detail) ? '.' : '';
   return line`Attempt ${attempt.number} ${attempt.result} at ${step} after ${duration(attempt.minutes)}${why}${end}`;
 }
-interface ReadGroup { title: string; lines: Text[]; items?: Text[] }
+interface ReadGroup { title: string; lines: Text[]; items?: Text[]; code?: string[]; more?: number }
+function newLines(card: Card): ReadGroup[] {
+  const entries = card.trace?.added ?? [];
+  const files = new Map<string, string[]>();
+  for (const entry of entries.slice(0, 12)) {
+    const rows = files.get(entry.file) ?? [];
+    rows.push(`${String(entry.line)}: ${entry.text}`);
+    files.set(entry.file, rows);
+  }
+  const groups: ReadGroup[] = Array.from(files, ([file, code]) => ({ title: `Read these lines in ${file}, new in this rollback:`, lines: [], code }));
+  const last = groups.at(-1);
+  if (last && entries.length > 12) last.more = entries.length - 12;
+  return groups;
+}
 function readGroups(card: Card): ReadGroup[] {
   const groups = [
     { title: 'Not restored', lines: card.notRestored.map((entry) => line`${entry.file}:${entry.line}: ${entry.text.trimStart()}`) },
@@ -142,7 +159,7 @@ function readGroups(card: Card): ReadGroup[] {
     ], items: card.olderLost.map((entry) => line`${entry.file}:${entry.line}: ${entry.text.trimStart()}`) },
     { title: 'Outside the change', lines: card.outside.map((path) => line`${path}`) },
   ];
-  return groups.filter((group) => group.lines.length > 0);
+  return [...newLines(card), ...groups.filter((group) => group.lines.length > 0)];
 }
 function testLines(card: Card): Text[] {
   const count = card.noticedCount ?? card.noticed.length;
@@ -198,7 +215,7 @@ export function cardSections(card: Card, facts: CardFacts): CardSections {
 export function cardLines(card: Card, facts: CardFacts): Text[] {
   const sections = cardSections(card, facts);
   return [...sections.answer, ...(sections.command === null ? [] : [sections.command]), ...sections.tests, ...sections.read,
-    ...sections.readGroups.flatMap((group) => [line`${group.title}:`, ...group.lines, ...(group.items ?? []).map(item => line`- ${item}`)]), ...sections.kept,
+    ...sections.readGroups.flatMap((group) => [line`${group.title}${group.code ? '' : ':'}`, ...group.lines, ...(group.code ?? []).map(row => line`${row}`), ...(group.more ? [line`and ${group.more} more`] : []), ...(group.items ?? []).map(item => line`- ${item}`)]), ...sections.kept,
     line`Technical details`, ...sections.attempts, ...sections.technical];
 }
 export function checkingCard(card: Card): Text {

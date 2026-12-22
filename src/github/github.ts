@@ -40,8 +40,8 @@ function confirmedMerge(current: z.infer<typeof viewedRequest>, head: string): s
   catch { throw new Unavailable(unconfirmedMerge); }
   return commit;
 }
-function transient(message: string): boolean {
-  return /rate limit|(?:HTTP |The requested URL returned error: )(?:429|5\d\d)\b|was submitted too quickly/iu.test(message) ||
+export function transient(message: string): boolean {
+  return /fetch failed|ENOTFOUND|EAI_AGAIN|socket|timed? ?out|timeout|time limit|unavailable|\b5\d\d\b|\b429\b/iu.test(message) || /rate limit|(?:HTTP |The requested URL returned error: )(?:429|5\d\d)\b|was submitted too quickly/iu.test(message) ||
     /network|ECONN|ETIMEDOUT|connection|TLS handshake|temporary failure|no such host|could not resolve|failed to connect|could not connect to server|remote end hung up unexpectedly|\bEOF\b|context deadline exceeded|Client\.Timeout|stream error|Something went wrong while executing your query|i\/o timeout|timed out|time limit/iu.test(message);
 }
 const credentials = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', '-c', 'credential.useHttpPath=true'];
@@ -71,7 +71,7 @@ export class GitHub {
   private async gh(args: readonly string[], retry = true): Promise<string> {
     const operation = async (): Promise<string> => {
       const result = await (this.options.runner ?? runProcess)({ command: findProgram(this.options.command ?? 'gh', this.env),
-        args: [...this.options.commandArgs ?? [], ...args, '--repo', this.options.fork], cwd: this.options.cwd ?? process.cwd(),
+        args: [...this.options.commandArgs ?? [], ...args, ...(args[0] === 'api' ? [] : ['--repo', this.options.fork])], cwd: this.options.cwd ?? process.cwd(),
         env: this.env, redact: this.redact, timeoutMs: 30_000 });
       const error = this.redact(`${result.stderr}\n${result.spawnError?.message ?? ''}`);
       if (result.timedOut || result.exitCode !== 0 && transient(error)) throw new Retryable('GitHub is unavailable');
@@ -92,6 +92,11 @@ export class GitHub {
         throw new Error(message);
       }
     }, this.options);
+  }
+
+  async commitMessage(commit: string): Promise<string> {
+    requireCommit(commit);
+    return this.gh(['api', `repos/${this.options.fork}/commits/${commit}`, '--jq', '.commit.message']);
   }
 
   async branchHead(branch: string): Promise<string> {

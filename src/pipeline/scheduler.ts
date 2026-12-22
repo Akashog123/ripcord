@@ -1,6 +1,7 @@
 import { BudgetExceeded, Unavailable, type WorkItem } from '../durable/index.js';
 import { closeChange, postpone, undoChange } from './change.js';
 import { retryCanary } from './canary-retry.js';
+import { checkCanary } from './canary.js';
 import { changeItems, probeAndRank, survey } from './survey.js';
 import { idleLine } from './texts.js';
 import { crashReason, payload } from './state.js';
@@ -84,9 +85,14 @@ async function wait(night: Night, milliseconds: number, idle: boolean): Promise<
 async function poll(night: Night, steps: Steps): Promise<void> {
   await night.tools.workspace.hub.fetch();
   const head = (await night.tools.hub.git.run(['rev-parse', '--verify', `refs/remotes/origin/${night.tools.target.baseBranch}^{commit}`])).trim();
-  if (head === night.base || stopTaking(night)) return;
-  const epoch = await surveyEpoch(night.tools, night.shift.id, `survey-${head.slice(0, 10)}`);
+  if (night.surveyed && (head === night.base || stopTaking(night))) return;
+  const epoch = await surveyEpoch(night.tools, night.shift.id, night.surveyed ? `survey-${head.slice(0, 10)}` : 'survey');
   night.base = (await survey(night.tools, night.shift, epoch, night.signal)).base;
+  if (!night.surveyed) {
+    night.surveyed = true;
+    night.canary = await checkCanary(night.tools, night.shift, night.base, night.signal);
+    if (night.canary === 'unknown') night.canaryDue = night.tools.clock.now().getTime() + 300_000;
+  }
   await probeAndRank(night.tools, night.shift, epoch, steps, night.signal, error => probeResult(night, error));
 }
 async function whenWaiting(night: Night, steps: Steps): Promise<boolean> {

@@ -1,5 +1,7 @@
 import { loadConfig, type Config } from '../config.js';
 import { Unavailable } from '../durable/errors.js';
+import { budgetProblem } from './question-budget.js';
+import { transient } from '../github/github.js';
 import { priceTableFor } from '../model-prices.js';
 import { createSonarClient } from '../sonar/client.js';
 import { resolveSonarHost, sonarCloudHosts } from '../sonar/host.js';
@@ -34,9 +36,10 @@ export async function pushPermission(services: NightChecks, target: Target): Pro
 export function temporaryFailure(error: unknown): boolean {
   if (error instanceof Unavailable) return true;
   const text = error instanceof Error ? error.message : String(error);
-  return /network|connection|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|socket|timed? ?out|timeout|time limit|unavailable|HTTP 5\d\d|\b5\d\d\b|\b429\b/iu.test(text);
+  return transient(text);
 }
 export function sonarNext(host: string, error: unknown): string {
+  if (temporaryFailure(error)) return 'The service is unavailable; try npx ripcord doctor again later.';
   const text = error instanceof Error ? error.message : String(error);
   if (/not found|\b404\b/iu.test(text) && sonarCloudHosts.some(cloud => cloud === host)) {
     return `${host} does not know it. Import the repository at ${host}/projects/create, or set sonarHost in the target file when the project is in another region; then run npx ripcord doctor again.`;
@@ -52,6 +55,8 @@ export async function preflight(cwd: string, env: NodeJS.ProcessEnv, terminal: T
     terminal.write(`problem Prices and settings: ${checkReason(error, env)} Fix .env and MODEL_PRICES, then run npx ripcord start again.`);
     return false;
   }
+  const budget = budgetProblem(config);
+  if (budget) { terminal.write(budget); return false; }
   let problems = 0;
   async function check(name: string, next: string, action: () => unknown, remote = false): Promise<void> {
     try { await action(); }

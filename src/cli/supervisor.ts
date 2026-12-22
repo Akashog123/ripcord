@@ -92,8 +92,10 @@ async function runCrew(state: SupervisorState, args: string[]): Promise<ChildEnd
   try {
     state.startedAt = state.now();
     state.firstCrewAt ??= state.startedAt;
-    state.child = spawnCrew(state.context, state.options, state.shift ? ['--shift', state.shift] : args);
-    return await watch(state.child, id => {
+    const child = spawnCrew(state.context, state.options, state.shift ? ['--shift', state.shift] : args);
+    state.child = child;
+    child.once('exit', () => { if (state.child === child) state.child = undefined; });
+    return await watch(child, id => {
       state.shift = id;
       const open = state.readShift();
       if (open?.id === id) state.plannedEnd = Date.parse(open.end);

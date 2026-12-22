@@ -61,9 +61,15 @@ function eventLines(events: ReportFacts['confessions'], f: ReportFacts): Text[] 
     if (entries.length === 1) return line`${reportTime(first.at, f.utcOffsetMinutes)}: ${sentence(narrative(humanReason(first.text), knownChanges(f)))}`;
     const last = ordered.at(-1) ?? first;
     const times = line`${entries.length} times between ${clock(first.at, f.utcOffsetMinutes)} and ${clock(last.at, f.utcOffsetMinutes)}`;
-    return key === 'model-overload' ? line`The model server was overloaded ${times}. Those changes waited and were tried again.`
+    return key === 'model-overload' ? line`The model server was overloaded ${times}. ${overloadRetries(entries, f)}`
       : line`${sentence(narrative(humanReason(first.text), knownChanges(f)))} Repeated ${times}.`;
   });
+}
+function overloadRetries(entries: ReportFacts['confessions'], f: ReportFacts): string {
+  const retried = entries.filter(entry => entry.item !== null && f.starts?.some(start => start.item === entry.item && start.at > entry.at)).length;
+  if (retried === entries.length) return 'Those changes waited and were tried again.';
+  if (retried === 0) return 'Those changes waited and were not tried again before the end.';
+  return 'Some changes were tried again; the others waited and were not tried again before the end.';
 }
 function gaveUp(f: ReportFacts): Text[] {
   return f.cards.filter((card) => card.outcome === 'gave_up').map((card) =>
@@ -99,7 +105,7 @@ function unchecked(f: ReportFacts): Text[] {
     const label = /undo changes installed packages/iu.test(clean)
       ? line`Not checked, because the undo changes installed packages`
       : line`Not checked (${namedText(clean, f.cards)})`;
-    return line`${label}: ${joinText(cards.slice(0, 5).map(reference), ', ')}.${cards.length > 5 ? ' and ' + String(cards.length - 5) + ' more, listed under "Not checked" in the technical details' : ''}`;
+    return line`${label}: ${joinText(cards.slice(0, 5).map(reference), ', ')}${cards.length > 5 ? ', and ' + String(cards.length - 5) + ' more, listed under "Not checked" in the technical details' : ''}.`;
   });
   const pending = Math.max(0, f.scope.taken - f.cards.length);
   if (f.ended === null && f.scope.taken === 0) lines.push(line`The list of changes was not complete when this report was written.`);
@@ -179,7 +185,7 @@ export function confessions(f: ReportFacts, s: Summary): Confessions {
   const groups = confessionDetails(f, s);
   const absent: string[] = [];
   if (f.cards.length > 0 && f.cards.every((card) => card.inspector !== null && card.inspector.verdict === 'no_objection' && card.inspector.withdrawn === null)) absent.push('wrong objections');
-  if (f.restarts.length === 0) absent.push('crashes');
+  if (f.restarts.length === 0 && !f.confessions.some(entry => entry.kind === 'crashed')) absent.push('crashes');
   if (f.outages.length === 0) absent.push('outages');
   if (f.baseline?.excluded.length === 0) absent.push('excluded files');
   let remaining = 12;

@@ -24,7 +24,7 @@ function markdownUnderscores(value: string): string {
   });
 }
 function markdownLiteral(value: string, table: boolean, start: boolean): string {
-  let escaped = value.replace(/\\(?=[!"#$%&'()*+,\-./:;<=>?@[\]\\^_`{|}~])/gu, '\\\\')
+  let escaped = value.replace(/\\/gu, '\\\\')
     .replace(/&(?=(?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);)/giu, '&amp;')
     .replace(/[`*\[\]<~]/gu, '\\$&');
   escaped = markdownUnderscores(escaped);
@@ -42,8 +42,7 @@ export function markdown(value: string, table = false): string {
   let end = 0;
   for (const match of text.matchAll(addresses)) {
     const prefix = markdownLiteral(text.slice(end, match.index), table, end === 0);
-    const protectBacktick = !text.includes('`') && !(table && match[0].includes('|')) && prefix.endsWith('\\');
-    result.push(prefix + (protectBacktick ? '\\' : ''));
+    result.push(prefix);
     const address = match[0];
     if (text.includes('`') || (table && address.includes('|'))) {
       result.push(markdownLiteral(address, table, false).replace(/[.:/@]/gu, (character) => `&#${String(character.codePointAt(0) ?? 0)};`));

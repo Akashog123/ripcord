@@ -75,7 +75,7 @@ export function statusLines(ledger: Ledger, shift: Shift, now = new Date(), runn
   const workers = running && shift.ended === null ? open.map(item => worker(item, events, now)).filter((line): line is string => line !== null) : [];
   const recent = events.flatMap(event => {
     const word = logWord(event);
-    return word === undefined ? [] : [`  ${localTime(event.time)}  ${event.level}  ${word}  ${event.message}`];
+    return word === undefined ? [] : [`  ${localTime(event.time)}  ${event.level === word ? word : event.level + '  ' + word}  ${event.message}`];
   }).slice(-5);
   return [...header, ...(shift.ended === null && running === false ? ['npx ripcord start goes on with it.'] : []), `Base ${shift.baseCommit}`, ...wrap(counts(items), 100), spend(ledger, shift, events), '', 'Working now',
     ...workers.slice(0, 5), ...(workers.length ? [] : ['  No change is running.']), ...(workers.length > 5 ? ['  More changes are running; use npx ripcord report.'] : []),
@@ -92,5 +92,5 @@ export function showStatus(paths: Locations, terminal: Terminal): void {
   if (!shift) { empty(); return; }
   const prefix = running && shift.ended !== null
     ? ['Ripcord is running, but no night is open right now. This is the last one:'] : [];
-  for (const line of [...prefix, ...statusLines(ledger, shift, new Date(), running)].slice(0, 25)) terminal.write(line);
+  for (const line of [...prefix, ...(running ? ['Ripcord is still working in this folder.'] : []), ...statusLines(ledger, shift, new Date(), running)].slice(0, 25)) terminal.write(line);
 }

@@ -51,6 +51,19 @@ it.each(['problem', 'note'] as const)('reports a Tirion sign-in %s instead of an
     expect(io.lines.join('\n')).toContain(level === 'problem' ? 'TIRION_ENV_PASS' : 'Tirion sign-in was not checked');
   });
 });
+it.each(['API rate limit exceeded (HTTP 403)', 'EOF'])('reports a temporary GitHub failure without recommending login: %s', async reason => {
+  await withDirectory(async cwd => {
+    await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));
+    const standIns = services(), io = terminal();
+    standIns.run.mockImplementation((command, args) => {
+      if (command === 'gh') return Promise.reject(new Error(reason));
+      return Promise.resolve(args[0] === '/query' ? '0x00000000 0x00000000' : '1.2.3');
+    });
+    expect(await doctor(cwd, {}, io.output, standIns)).toBe(1);
+    expect(io.lines.join(' ')).toContain('unavailable');
+    expect(io.lines.join(' ')).not.toContain('gh auth login');
+  });
+});
 it('does not say Ready when only the inspector model fails', async () => {
   await withDirectory(async cwd => {
     await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));

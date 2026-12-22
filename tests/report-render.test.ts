@@ -161,7 +161,8 @@ describe('morning report', () => {
     expect(document.match(/<h1>/gu)).toHaveLength(1);
     expect(document).not.toMatch(/<script|<link|<img|<iframe|\ssrc=|url\(/giu);
     expect(document).toContain('<th scope="col">');
-    expect(document).toContain('<code>Read these lines:');
+    expect(document).toContain('Read these lines in lib/router.ts, new in this rollback:');
+    expect(document).toContain('<pre><code>84: return match.parent.params;</code></pre>');
     expect(document).toContain('overflow-x:auto');
     expect(document).toContain('max-width:880px');
     expect(document).toContain('@media print');

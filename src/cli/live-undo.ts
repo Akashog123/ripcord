@@ -5,7 +5,7 @@ import { createGitHub } from '../github/github.js';
 import { createEvidence, type Baseline } from '../pipeline/tools.js';
 import { payload } from '../pipeline/state.js';
 import { createRedactor } from '../redact.js';
-import { compare } from '../rehearse/baseline.js';
+import { compare, recountedBaseline } from '../rehearse/baseline.js';
 import { compareChecks, runChecks } from '../rehearse/checks.js';
 import { runSuite } from '../rehearse/suite.js';
 import { removedTests } from '../rehearse/witness.js';
@@ -18,11 +18,11 @@ import { storedValue } from '../report/collect-journal.js';
 import { requireCommit } from '../git/git.js';
 import { storedCard } from './read.js';
 import { openLedger, type Locations } from './stored.js';
-import { CommandError, type Terminal } from './terminal.js';
+import { CommandError, terminalText, type Terminal } from './terminal.js';
 import { MergeDifference, undoCard, type UndoServices } from './undo.js';
 import { refreshMergeBaseline } from './merge-baseline.js';
 
-async function servicesFor(paths: Locations, env: NodeJS.ProcessEnv, shift: string, card: Card): Promise<{ branch: string; services: UndoServices }> {
+async function servicesFor(paths: Locations, env: NodeJS.ProcessEnv, shift: string, card: Card, terminal: Terminal, warnings: string[]): Promise<{ branch: string; services: UndoServices }> {
   const config = loadConfig(env, paths.cwd);
   const target = loadTarget(paths.target);
   const workspace = await Workspace.open({ path: config.targetRepoPath, target, redact: createRedactor(config.secrets) });
@@ -60,29 +60,42 @@ async function servicesFor(paths: Locations, env: NodeJS.ProcessEnv, shift: stri
         const removed = await removedTests({ hub, base: data.base, final: card.final, change: data.change, baseline });
         const suite = await runSuite({ folder, target, baseline });
         const checks = await runChecks({ folder, target, nodeModules: prepared.nodeModules, baselineChecks: baseline.checks });
-        const comparison = compare(suite, baseline, removed);
+        const comparison = compare(suite, recountedBaseline(suite, baseline, card.recounted ?? []), removed);
         if (comparison.unclear?.length) throw new Error(comparison.unclear.slice(0, 3).join('; '));
         const names = [...comparison.differences.map(entry => `${entry.file}: ${entry.test?.name ?? entry.kind}`),
           ...compareChecks(baseline.checks, checks).map(entry => entry.name)];
         if (names.length) throw new MergeDifference(names);
       } finally {
-        const result = await hub.close(folder);
-        if (!result.removed) throw new Error('Could not remove the merge folder');
+        try {
+          const result = await hub.close(folder);
+          if (!result.removed) warnings.push('Could not remove the merge folder; remove it when it is no longer in use.');
+        } catch {
+          warnings.push('Could not remove the merge folder; remove it when it is no longer in use.');
+        }
       }
+      for (const warning of warnings.splice(0)) terminal.write(warning);
     },
   } };
 }
+function mergeFailure(error: unknown, warnings: string[]): CommandError {
+  const message = terminalText(error instanceof Error ? error.message : String(error));
+  const reason = error instanceof CommandError ? error.message
+    : `The merge could not be checked: ${message}; nothing was merged by this command. Inspect the target and try again.`;
+  return new CommandError(`${reason}\n${warnings.join('\n')}`, error instanceof CommandError ? error.exitCode : 3);
+}
 export async function undoStored(paths: Locations, env: NodeJS.ProcessEnv, query: string, yes: boolean, terminal: Terminal): Promise<void> {
+  const warnings: string[] = [];
   try {
     using lock = acquireInstanceLock(join(paths.state, 'instance.lock'));
     lock.assertHeld();
     const { facts, card } = await storedCard(paths, query, terminal);
     terminal.write(renderCard(card, facts));
     if (!['ready', 'brings_back'].includes(card.outcome)) throw new CommandError('Card outcome: refused; inspect npx ripcord show before trying to merge.', 3);
-    const live = await servicesFor(paths, env, facts.shift, card);
+    const live = await servicesFor(paths, env, facts.shift, card, terminal, warnings);
     await undoCard(card, card.base || facts.base, live.branch, yes, live.services, terminal, facts.canary.result);
   } catch (error) {
     if (error instanceof AlreadyRunningError) throw new CommandError('The night is still running and holds the lock; wait for it to finish before running npx ripcord undo.', 3);
+    if (warnings.length) throw mergeFailure(error, warnings);
     throw error;
   }
 }

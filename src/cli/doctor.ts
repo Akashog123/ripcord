@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { ConfigError, loadConfig, type Config } from '../config.js';
 import { priceTableFor } from '../model-prices.js';
 import { resolveSonarHost } from '../sonar/host.js';
-import { checkReason, nightChecks, pushPermission, sonarNext } from './night-checks.js';
+import { checkReason, nightChecks, pushPermission, sonarNext, temporaryFailure } from './night-checks.js';
 import { duration, wrap } from './presentation.js';
 import { loadTarget, type Target } from '../target/target.js';
 import type { Terminal } from './terminal.js';
@@ -80,7 +80,9 @@ export async function doctor(cwd: string, env: NodeJS.ProcessEnv, terminal: Term
       doctorLine(terminal, 'ok', name + value);
     } catch (error) {
       problems++;
-      doctorLine(terminal, 'problem', name, `${next} ${checkReason(error, env)}`);
+      doctorLine(terminal, 'problem', name, temporaryFailure(error)
+        ? `The service is unavailable; try npx ripcord doctor again later. ${checkReason(error, env)}`
+        : `${next} ${checkReason(error, env)}`);
     }
   }
   await check(`Node ${services.node}`, 'Install Node 22.18 or later.', () => { if (!supportedNode(services.node)) throw new Error('Old Node'); });

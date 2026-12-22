@@ -31,6 +31,15 @@ describe('plain morning reading regressions', () => {
     expect(text.match(/^- Not checked \(Changes installed packages\):/gmu)).toHaveLength(1);
   });
 
+  it('ends a shortened unchecked list after the technical-details pointer', () => {
+    const cards = Array.from({ length: 103 }, (_, index) => makeCard(index + 1, 'not_checked', { sentence: 'Service was down.' }));
+    for (const render of [renderMarkdown, renderHtml]) {
+      const text = render({ ...emptyNight(), cards, scope: { taken: cards.length, left: {} } });
+      expect(text.replaceAll('&quot;', '"')).toContain('Example change 5, and 98 more, listed under "Not checked" in the technical details.');
+      expect(text).not.toContain('Example change 5. and');
+    }
+  });
+
   it('omits empty groups and zero time entries without losing the green baseline', () => {
     const facts = fullNight();
     facts.cards = [];

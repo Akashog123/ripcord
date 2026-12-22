@@ -14,7 +14,8 @@ keep.
 ## When is a rollback ready?
 
 Code decides. Every line below is a check with stored evidence, and all of them must hold for one commit:
-1. **Written by Tirion** on today's main, only in the source files the change touched or that are in conflict.
+1. **Written by Tirion** on today's main, only in the source files the change touched or that are in conflict,
+   following later renames to today's paths for both source and tests.
 2. **No trace:** `git blame` finds no line of the undone change left in those files. Lines of later changes that the
    rollback removed are counted by change and shown on the card.
 3. **The witness:** today's own tests notice. At least one test fails on the rolled-back source that passes again once
@@ -98,7 +99,8 @@ in the hub, kept under `refs/ripcord/...`; a step result holds its id. Each chec
 1. `trace`: check 2, on `final-<n>`.
 2. `suite`: runs A and B, which give checks 3 and 4.
 3. `inspect`: check 5.
-4. `publish`: push `final-<n>` and open or update the one pull request on the fork.
+4. `publish`: push `final-<n>` and open or update the one pull request on the fork. Replace an existing branch only
+   when its head has the exact `Ripcord-Change: <change commit>` trailer; never overwrite a person's commit.
 5. `sonar`: check 6. Store the gate, its conditions, the number of new lines it judged, and the new issues.
 
 A failed check is a verdict: its evidence goes to the next attempt. A service that is down is not a verdict: the
@@ -138,6 +140,8 @@ One per change, written by code from the ledger, the journal and Git. In this or
 2. The advisory, when there is one.
 3. **Comes back if you undo this:** the names of the tests that notice.
 4. **Read these lines:** lines Tirion wrote that exist neither on main nor before the change. Usually none.
+   Group them by file under `Read these lines in <file>, new in this rollback:`, as numbered code rows.
+   Show at most 12 rows in total, then `and N more`.
 5. **Also lost:** lines of later changes that the rollback removed, by change.
 6. For a control change: identical to Git's reverse patch, or the difference.
 7. SonarQube: the gate, how many new lines it judged, new issues.
@@ -151,7 +155,9 @@ One per change, written by code from the ledger, the journal and Git. In this or
 - `ripcord show <change>`: the card.
 - `ripcord undo <change>`: prints the card, then checks again: the pull request's head is the commit we verified,
   SonarQube says OK for it, and main is still the base commit. When main has moved, it builds the merge result in a new
-  folder and runs the suite first. Then a person types the name of the change (and the advisory, when there is one),
+  folder and runs the suite first, using the stored accepted recounts when comparing test titles with the baseline.
+  Failure to remove that folder is a separate warning, never a replacement for a failed check or a refusal by itself.
+  Then a person types the name of the change (and the advisory, when there is one),
   and only then the pull request on the fork is merged. Any failed check stops it with the reason.
 
 ## Limits it states openly

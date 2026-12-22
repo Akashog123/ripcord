@@ -1,6 +1,7 @@
 import type { Step } from '../durable/index.js';
 import type { PipelineContext, ProbeResult } from './tools.js';
 import { changeRoles, isDocument } from '../rehearse/revert.js';
+import { currentFiles } from './paths.js';
 import { commitAuthor, keptName } from './names.js';
 import { inFolder, json, prior, snapshot, witness } from './step-support.js';
 
@@ -33,7 +34,7 @@ export function probe(context: PipelineContext): Step[] {
       async run(results, signal) {
         const undo = prior<ProbeResult>(results, 'revert');
         if (undo.state !== 'clean' || undo.commit === null) return null;
-        const candidate = await tools.hub.compose({ base, take: [{ from: undo.commit, paths: [...change.files.source, ...(undo.documents ?? [])] }],
+        const candidate = await tools.hub.compose({ base, take: [{ from: undo.commit, paths: [...(await currentFiles(context)).source, ...(undo.documents ?? [])] }],
           message: 'Ripcord probe source', author: commitAuthor });
         return json(context, await witness(context, candidate.commit, undo.commit, 'probe-witness', signal ?? context.signal));
       },

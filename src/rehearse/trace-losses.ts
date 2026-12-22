@@ -27,8 +27,18 @@ export function missingLines(before: BlameLine[], after: BlameLine[]): BlameLine
 export async function laterRemovals(hub: Hub, change: string, base: string, file: string): Promise<BlameLine[]> {
   const patch = await hub.git.run(['--literal-pathspecs', 'log', '--format=', '--no-ext-diff', '--no-textconv',
     '--unified=0', '-p', base, `^${change}`, '--', file]);
-  return patch.split('\n').filter(line => line.startsWith('-') && !line.startsWith('---'))
-    .map(text => ({ text: text.slice(1), commit: '', original: 0, line: 0, title: '', time: 0 }));
+  const removed: BlameLine[] = [];
+  let inHunk = false;
+  let old = 0;
+  for (const row of patch.split('\n')) {
+    const header = /^@@ -(\d+)(?:,\d+)? \+\d+/u.exec(row);
+    if (header) { inHunk = true; old = Number(header[1]); }
+    else if (row.startsWith('diff --git ')) inHunk = false;
+    else if (!inHunk) continue;
+    else if (row.startsWith('-')) removed.push({ text: row.slice(1), commit: '', original: old, line: old++, title: '', time: 0 });
+    else if (row.startsWith(' ')) old++;
+  }
+  return removed;
 }
 
 export function losses(options: {

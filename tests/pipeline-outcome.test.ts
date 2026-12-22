@@ -44,7 +44,7 @@ const sentences: Record<string, string> = {
   unavailable: 'Not checked: GitHub is down.',
   poisoned: 'Not checked: a step crashed five times.',
   gone: 'Nothing of the change is left on main.',
-  'spending limit': 'The budget for this night is used up',
+  'spending limit': 'The money left for this night does not pay for another attempt.',
   'night ended': 'Not checked: the night ended before all checks finished.',
   advisory: 'Do not undo: a known flaw comes back.',
   'all checks hold': 'Tested rollback. 2 tests notice it, the other 2,515 give the same result as today.',

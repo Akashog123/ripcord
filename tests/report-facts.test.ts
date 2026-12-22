@@ -156,10 +156,17 @@ describe('report facts regressions', () => {
     expect(renderMarkdown(facts)).toContain('| SonarQube test | ' + value + ' |');
     expect(renderHtml(facts)).toContain('<dt>SonarQube test</dt><dd>' + value + '</dd>');
   });
-  it('shows one mistake line per change and avoids duplicate top warnings', () => {
+  it('keeps mistake lines unique, puts final failures in their sections and avoids duplicate top warnings', () => {
     const report = renderMarkdown(fullNight());
     const mistakes = report.split('**What we got wrong**')[1]?.split('**What we could not do**')[0] ?? '';
-    for (const number of [7381, 7384, 7385, 7386]) expect(Array.from(mistakes.matchAll(new RegExp('#' + String(number), 'gu')))).toHaveLength(1);
+    for (const number of [7381, 7386]) expect(Array.from(mistakes.matchAll(new RegExp('#' + String(number), 'gu')))).toHaveLength(1);
+    expect(mistakes).toContain("The inspector's objection was ignored.");
+    expect(mistakes).not.toContain('One changed parser line remains.');
+    for (const number of [7384, 7385]) expect(mistakes).not.toContain('#' + String(number));
+    const warnings = report.split('## Do not pull these')[1]?.split('## No test would notice')[0] ?? '';
+    for (const number of [7384, 7385]) expect(Array.from(warnings.matchAll(new RegExp('#' + String(number), 'gu')))).toHaveLength(1);
+    const gaveUp = report.split('**What we could not do**')[1]?.split('**What we did not check**')[0] ?? '';
+    expect(gaveUp.trim()).toBe('- #7386 Parse quoted cookie values: One cookie-parser line remains after the rewrite budget ran out.');
     const top = report.split('| Fact | Value |')[0] ?? '';
     expect(top).toContain('# 2 tested rollbacks are waiting, 1 of them beyond what Git can undo');
     expect(top).toContain('Nothing was merged.');
@@ -167,7 +174,9 @@ describe('report facts regressions', () => {
     expect(top).toContain('[**Do not undo 1 of these changes: a known flaw would come back. 1 needs another undo first.**](#do-not-pull-these)');
     expect(top.indexOf('Do not undo')).toBeLessThan(top.indexOf("Tirion matched Git's exact undo"));
     expect(top).not.toContain('Keep these on main');
-    expect(report).toContain('Learned from the first attempt at #7381, used in the second.');
+    const lessons = report.split('## What the crew learned')[1]?.split('## The numbers')[0] ?? '';
+    expect(lessons.trim()).toBe('#7381 Keep named params on nested routers. Keep the newer prefix. It helped with #7382.');
+    expect(report).not.toContain('Learned from the first attempt');
     expect(renderHtml(fullNight())).toContain('white-space:nowrap');
     expect(fullNight().shift).toMatch(/^\d{4}-\d{2}-\d{2}-\d{4}$/u);
   });

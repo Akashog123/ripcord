@@ -3,7 +3,7 @@ import type { AttemptFacts, ItemFacts } from './tools.js';
 
 export function commitLabel(commit: string, title: string): string {
   const pr = pullRequest(title);
-  return pr === null ? commit.slice(0, 10) : `#${String(pr)}`;
+  return pr === null ? /^#\d+\b/u.exec(title)?.[0] ?? commit.slice(0, 10) : `#${String(pr)}`;
 }
 
 export function fields(value: unknown): Record<string, unknown> {

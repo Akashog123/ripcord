@@ -27,6 +27,7 @@ export function addedRows(patch: string): TraceRows {
   let added: Row[] = [];
   let oldLine = 0;
   let nextLine = 0;
+  let inHunk = false;
   for (const row of patch.split('\n')) {
     const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/u.exec(row);
     if (header) {
@@ -35,8 +36,11 @@ export function addedRows(patch: string): TraceRows {
       added = [];
       oldLine = Number(header[1]);
       nextLine = Number(header[2]);
-    } else if (row.startsWith('-') && !row.startsWith('---')) removed.push({ line: oldLine++, text: row.slice(1) });
-    else if (row.startsWith('+') && !row.startsWith('+++')) added.push({ line: nextLine++, text: row.slice(1) });
+      inHunk = true;
+    } else if (row.startsWith('diff --git ')) inHunk = false;
+    else if (!inHunk) continue;
+    else if (row.startsWith('-')) removed.push({ line: oldLine++, text: row.slice(1) });
+    else if (row.startsWith('+')) added.push({ line: nextLine++, text: row.slice(1) });
     else if (row.startsWith(' ')) { oldLine++; nextLine++; }
   }
   pairRows(removed, added, result);

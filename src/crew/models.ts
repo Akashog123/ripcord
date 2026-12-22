@@ -73,10 +73,15 @@ function modelDiagnostics(trace: FileTraceSink, apiKey?: string): NonNullable<Om
   } };
 }
 
+export function modelProvider(model: string, baseUrl?: string, apiKey?: string, probe = false): ModelProvider {
+  const options = { ...(apiKey === undefined ? {} : { apiKey }), ...(probe ? { totalTimeoutMs: 30_000 } : {}) };
+  return baseUrl ? chatCompletionsModel({ id: model, model: model.slice(model.indexOf(':') + 1), baseUrl, ...options })
+    : createProviderFromModel(model, { ...options, ...(probe ? { retry: false } : {}) });
+}
+
 export function createModels(config: CrewConfig, providers?: ModelProvider[], traceFile?: string) {
   const supplied = providers ?? [...new Set([config.model, config.inspectorModel])].map(model =>
-    config.baseUrl ? chatCompletionsModel({ id: model, model: model.slice(model.indexOf(':') + 1), baseUrl: config.baseUrl,
-      ...(config.apiKey === undefined ? {} : { apiKey: config.apiKey }) }) : createProviderFromModel(model));
+    modelProvider(model, config.baseUrl, config.apiKey));
   const spending = trackSpend(config.priceTable, config.maxRunUsd);
   const safeProviders = supplied.map(provider => guarded(provider, spending, config.apiKey));
   const trace = new FileTraceSink(traceFile ?? join('.ripcord', 'traces', `${randomUUID()}.json`));

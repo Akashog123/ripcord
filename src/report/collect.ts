@@ -37,7 +37,10 @@ function recordedMinutes(events: DurableEvent[], kind: string, field: string, di
 }
 function excludedCounts(items: WorkItem[]): Record<string, number> {
   const left: Record<string, number> = {};
-  for (const item of items.filter(item => /^survey(?:-|$)/u.test(item.name))) {
+  const newest = items.filter(item => /^survey(?:-|$)/u.test(item.name) && item.closed !== null)
+    .sort((a, b) => a.added.localeCompare(b.added) || a.name.localeCompare(b.name, undefined, { numeric: true })).at(-1);
+  if (newest) {
+    const item = newest;
     for (const [reason, count] of Object.entries(object(object(item.payload).excluded))) {
       if (typeof count === 'number') left[reason] = (left[reason] ?? 0) + count;
     }
@@ -75,6 +78,7 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
     const records = await journal.list({ taskId: item.key });
     gateErrors += gateErrorCount(records);
     const card = collectedCard(item, await itemEvidence(item, records, evidence));
+    card.sonarReanalyses = Math.max(card.sonarReanalyses ?? 0, ledger.events(0, { item: item.key, kind: 'sonar-reanalysis-start' }).length);
     card.kept = await keptFiles(git, item, card);
     (item.closed === null ? pendingCards : cards).push(card);
   }
@@ -95,6 +99,7 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
     baseTitle: (options.redact ?? createRedactor([]))((await optionalGit(git, ['show', '-s', '--format=%s', shift.baseCommit]) ?? '').trimEnd()),
     writtenAt: (options.now ?? new Date()).toISOString(), started: shift.started, ended: shift.ended, plannedEnd: shift.plannedEnd,
     workedMinutes: workingMinutes(events), traces,
+    starts: events.filter(event => event.kind === 'started' && event.item !== undefined).map(event => ({ at: event.time, item: event.item ?? '' })),
     idleMinutes, restarts, scope: { taken: changes.length, left }, baseline,
     canary: { result: gate.result === 'rejected' || gate.result === 'not_rejected' ? gate.result : 'unknown',
       pull: typeof published.url === 'string' ? published.url : null,

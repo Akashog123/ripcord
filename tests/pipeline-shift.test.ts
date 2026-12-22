@@ -143,7 +143,7 @@ it.each(['revert', 'plan', 'rewrite', 'trace'])('stops with budget, never errors
         for (const item of state.items) failedJournals.set(item.key, await world.durable.journal.list({ taskId: item.key, status: 'failed' }));
       } });
     expect(result.stopped).toBe('budget');
-    expect(result.items.every(item => item.outcome === 'not_checked' && item.reason === 'The budget for this night is used up')).toBe(true);
+    expect(result.items.every(item => item.outcome === 'not_checked' && item.reason === 'The money left for this night does not pay for another attempt.')).toBe(true);
     const events = world.durable.ledger.events();
     expect(events.some(event => ['item-error', 'repeated-error', 'crashed', 'shift-error'].includes(event.kind))).toBe(false);
     expect(events.filter(event => event.kind === 'poisoned')).toMatchObject([
@@ -177,7 +177,7 @@ it.each(['survey', 'canary', 'rank', 'rewrite'] as const)('recognizes settled-bu
     const result = await runShift({ ...world.tools, tools: world.tools, steps: world.steps, shiftId: 'night' });
     expect(result.stopped).toBe('budget');
     expect(result.shift.ended).not.toBeNull();
-    expect(result.items.every(item => item.outcome === 'not_checked' && item.reason === 'The budget for this night is used up')).toBe(true);
+    expect(result.items.every(item => item.outcome === 'not_checked' && item.reason === 'The money left for this night does not pay for another attempt.')).toBe(true);
     const events = ledger.events();
     expect(events.filter(event => event.kind === 'poisoned')).toHaveLength(1);
     expect(events.some(event => ['crashed', 'item-error', 'repeated-error', 'shift-error'].includes(event.kind))).toBe(false);

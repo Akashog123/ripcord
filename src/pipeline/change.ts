@@ -7,7 +7,7 @@ import { refusalDescription, sameRefusal } from './refusals.js';
 import { decideOutcome, type OutcomeDecision } from './outcome.js';
 import * as defaults from './steps.js';
 import type { Steps } from './steps.js';
-import { applyAttemptStatus, contextFor, evidenceName, factsFor, json, payload, reasonOf, throwIfBudgetExceeded } from './state.js';
+import { applyAttemptStatus, contextFor, evidenceName, factsFor, json, payload, reasonOf, recordedAttempts, throwIfBudgetExceeded } from './state.js';
 import { changeLabel, outcomeLine, pullRequestTitle, stepLine } from './texts.js';
 import { branchName, closingEpoch, keptName } from './names.js';
 import { waitingForCanary } from './canary-retry.js';
@@ -85,8 +85,27 @@ export async function postpone(context: ItemContext, evidence: string, retryAfte
 }
 async function rememberLesson(context: ItemContext, facts: ItemFacts): Promise<void> {
   if (facts.status !== 'verified' || facts.attempts.length < 2) return;
+  const shorten = (text: string, limit: number): string => {
+    if (text.length <= limit) return text;
+    const prefix = text.slice(0, limit - 4);
+    const boundary = prefix.lastIndexOf(' ');
+    return (boundary < 0 ? prefix : prefix.slice(0, boundary)).trimEnd() + ' ...';
+  };
+  const before = facts.attempts.at(-2);
+  const refusal = refusalDescription(before?.step ?? '', before?.evidence) ?? before?.why ?? 'required checks failed';
+  const words = (facts.attempts.at(-1)?.rewrite?.words || 'All required checks passed.').replace(/\s+/gu, ' ').trim();
+  const sentences = words.split(/(?<=[.!?]) /u).filter(sentence => /[.!?]$/u.test(sentence));
+  let worked = '';
+  for (const sentence of sentences) {
+    const next = (worked + ' ' + sentence.trim()).trim();
+    if (next.length > 240) break;
+    worked = next;
+  }
+  worked ||= shorten(sentences[0]?.trim() ?? words + ' ...', 240);
+  const reason = shorten(refusal.replace(/\s+/gu, ' ').trim().replace(/[.!?]$/u, ''), 400 - worked.length - 'Refused: . What worked: '.length);
+  const stop = /[.!?]$/u.test(reason) ? '' : '.';
   await context.tools.lessons.remember({ key: context.item.key, files: context.change.files.source,
-    text: `Earlier attempt: ${facts.attempts.at(-2)?.why ?? 'required checks failed'}. Later attempt: ${facts.attempts.at(-1)?.rewrite?.words ?? 'all required checks passed'}` });
+    text: `Refused: ${reason}${stop} What worked: ${worked}` });
 }
 export async function closeChange(context: ItemContext, facts: ItemFacts, decision = decideOutcome(facts), signal?: AbortSignal): Promise<ChangeResult> {
   const { tools, item } = context;
@@ -113,12 +132,14 @@ export async function closeChange(context: ItemContext, facts: ItemFacts, decisi
   }
 }
 export function fallbackClosure(context: ItemContext, facts: ItemFacts, decision: OutcomeDecision, error: unknown): ChangeResult {
+  if (error instanceof PullChanged) return recordClosure(context, facts,
+    { outcome: 'not_checked', sentence: error.message, blockedBy: [] });
   const pull = facts.pull;
   const reference = pull ? `Pull request #${String(pull.number)} (${pull.url})` : `The pull request for branch ${branchName(context.change.commit)}`;
   const warning = context.tools.redact(`${reference} may still be open. Final evidence or pull request update failed: ${error instanceof Error ? error.message : String(error)}.`);
   context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key, kind: 'closure-failed', level: 'WARN', message: warning });
   const final: OutcomeDecision = { ...decision, outcome: decision.outcome === 'ready' ? 'not_checked' : decision.outcome,
-    sentence: `${decision.sentence} ${warning}` };
+    sentence: `${decision.outcome === 'ready' ? 'Not checked: final evidence or pull request update failed.' : decision.sentence} ${warning}` };
   return recordClosure(context, facts, final);
 }
 export function recordClosure(context: ItemContext, facts: ItemFacts, decision: OutcomeDecision): ChangeResult {
@@ -138,10 +159,17 @@ async function confirmReadyPull(context: ItemContext, facts: ItemFacts): Promise
   try {
     const pull = tools.github.pullRequest ? await tools.github.pullRequest(facts.pull.number)
       : await tools.github.reopenPullRequest(facts.pull.number, facts.final);
-    if (pull.headRefOid !== facts.final || pull.baseRefName !== tools.target.baseBranch || pull.isCrossRepository || pull.state === 'MERGED') {
-      throw new PullChanged('The pull request no longer matches the verified rollback');
+    if (pull.state === 'MERGED') throw new PullChanged(`Not checked: a person merged pull request #${String(pull.number)} during the night.`);
+    if (pull.headRefOid !== facts.final || pull.headRefName !== facts.pull.headRefName || pull.baseRefName !== tools.target.baseBranch || pull.isCrossRepository) {
+      throw new PullChanged(`Not checked: a person changed the branch of pull request #${String(pull.number)} during the night.`);
     }
-    if (pull.state === 'CLOSED') await tools.github.reopenPullRequest(pull.number, facts.final);
+    if (pull.state === 'CLOSED') {
+      try { await tools.github.reopenPullRequest(pull.number, facts.final); }
+      catch (error) {
+        if (error instanceof Unavailable) throw error;
+        throw new PullChanged('The pull request was closed and GitHub did not open it again.');
+      }
+    }
   } catch (error) {
     if (error instanceof PullChanged) throw error;
     throw new Unavailable(tools.redact(error instanceof Error ? error.message : String(error)));
@@ -150,8 +178,10 @@ async function confirmReadyPull(context: ItemContext, facts: ItemFacts): Promise
 export async function finishPull(context: ItemContext, decision: OutcomeDecision, facts?: ItemFacts): Promise<void> {
   if (decision.outcome === 'ready') return confirmReadyPull(context, facts ?? await factsFor(context, 'unknown'));
   const { tools, change } = context;
-  const finals: string[] = [];
-  for (let attempt = 1; attempt <= tools.config.maxAttemptsPerChange; attempt++) {
+  const finals: string[] = facts?.final ? [facts.final] : [];
+  const attempts = [...recordedAttempts(await tools.durable.journal.list({ taskId: context.item.key })),
+    ...Array.from({ length: tools.config.maxAttemptsPerChange }, (_, index) => index + 1)];
+  for (const attempt of new Set([...attempts, ...(facts?.attempts.map(entry => entry.number) ?? [])])) {
     const commit = await tools.hub.kept(keptName(context.shift.id, change.commit, 'final', attempt));
     if (commit) finals.push(commit);
   }
@@ -196,8 +226,12 @@ async function execute(context: PipelineContext, options: UndoChangeOptions): Pr
 async function attemptsFor(context: PipelineContext, steps: Steps, canary: ItemFacts['canary']) {
   const { tools, item } = context;
   let result: Awaited<ReturnType<Tools['durable']['runAttempts']>> = { status: 'exhausted', attempts: 0, evidence: null, results: {} };
-  for (let limit = 1; limit <= tools.config.maxAttemptsPerChange; limit++) {
+  const stored = await factsFor(context, canary);
+  if (stored.status === 'verified') return { ...result, status: 'verified' as const, attempts: stored.attempts.length };
+  const unfinished = stored.attempts.findLast(attempt => attempt.result === 'stopped')?.number ?? 0;
+  for (let limit = 1; limit <= Math.max(tools.config.maxAttemptsPerChange, unfinished); limit++) {
     const facts = await factsFor(context, canary);
+    if (facts.unavailable !== null) return { ...result, evidence: facts.lastEvidence };
     if (sameRefusal(facts.attempts)) return { ...result, evidence: facts.lastEvidence };
     const failed = facts.attempts.filter(attempt => attempt.result === 'failed').length;
     if (limit <= failed) continue;

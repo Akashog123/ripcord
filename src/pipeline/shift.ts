@@ -2,7 +2,7 @@ import { basename, resolve } from 'node:path';
 import { endLine, logLine, logMessage, logWord, shiftName, startLine } from './log.js';
 import { budgetReason, releaseUnusedAttemptReservations } from './meter.js';
 import type { Shift } from '../durable/index.js';
-import { BudgetExceeded } from '../durable/index.js';
+import { BudgetExceeded, Unavailable } from '../durable/index.js';
 import { checkCanary, finishCanary, storedGate } from './canary.js';
 import { decideOutcome } from './outcome.js';
 import { closeAtEnd, closingFacts, closingWindow, guardClosure } from './finalize.js';
@@ -50,7 +50,9 @@ async function start(tools: Tools, options: RunShiftOptions, signal: AbortSignal
   if (options.resumeShiftId) throw new Error('A pinned restart cannot create a new shift');
   if (previous) await retire(tools, options, previous, signal);
   const plannedEnd = options.plannedEnd ?? new Date(tools.clock.now().getTime() + options.config.shiftDurationHours * 3_600_000).toISOString();
-  await retrySurvey(tools, plannedEnd, signal, () => tools.workspace.hub.fetch(), message => { logLine(tools, '', 'WARN', tools.redact(message)); });
+  const fetched = await retrySurvey(tools, plannedEnd, signal, async () => { await tools.workspace.hub.fetch(); return true; },
+    message => { logLine(tools, '', 'WARN', tools.redact(message)); });
+  if (!fetched) throw new Unavailable('The night ended before the first origin fetch succeeded');
   const baseCommit = (await tools.hub.git.run(['rev-parse', '--verify', `refs/remotes/origin/${tools.target.baseBranch}^{commit}`])).trim();
   const shift = ledger.startShift({ id: options.shiftId && options.shiftId !== previous?.id ? options.shiftId : shiftName(tools),
     mode: options.mode ?? 'live', baseCommit, plannedEnd, settings: { repo: tools.target.repo,
@@ -68,16 +70,22 @@ function nightState(tools: Tools, options: RunShiftOptions, shift: Shift, signal
     failures: { message: '', count: 0 }, active: new Map(), lastProgress: tools.clock.now().getTime(),
     lastIdle: Math.floor(idleMs / 900_000) * 900_000, progress: Promise.resolve() };
 }
-async function finishItems(night: Night, window: ReturnType<typeof closingWindow>): Promise<void> {
+async function finishItems(night: Night, expiredReason?: string): Promise<void> {
   const { tools } = night;
+  const closures: ((window: ReturnType<typeof closingWindow>) => Promise<void>)[] = [];
   for (const item of changeItems(tools, night.shift.id, true)) await guardClosure(tools, item, async () => {
-    const saved = payload(item);
-    const facts = await closingFacts({ item, tools, shift: night.shift, change: saved.change }, night.canary, window);
+    const context = { item, tools, shift: night.shift, change: payload(item).change };
+    const facts = await closingFacts(context, night.canary);
     facts.ended = true; facts.budgetExceeded = night.stopped === 'budget' && facts.status !== 'verified';
     if (facts.status !== 'verified' && item.notBefore) { facts.status = 'unavailable'; facts.unavailable = item.reason; }
-    const decision = decideOutcome(facts);
-    await closeAtEnd({ tools, item, shift: night.shift, change: saved.change }, facts, decision, window);
+    const decision = expiredReason && facts.status !== 'verified'
+      ? { outcome: 'not_checked' as const, sentence: expiredReason, blockedBy: [] } : decideOutcome(facts);
+    closures.push(window => guardClosure(tools, item, () => closeAtEnd(context, facts, decision, window)));
   });
+  const window = closingWindow(tools);
+  for (const close of closures) await close(window);
+  try { await window.attempt(() => finishCanary(tools, night.shift)); }
+  catch (error) { emit(night, 'canary-close-failed', `Canary pull request could not be closed: ${error instanceof Error ? error.message : String(error)}`, 'WARN'); }
 }
 async function run(night: Night): Promise<void> {
   const { tools, shift, signal, options } = night;
@@ -99,10 +107,7 @@ async function finish(night: Night): Promise<ShiftResult> {
     logLine(night.tools, night.shift.id, 'END', 'Stopped by hand. The same command goes on with this shift.');
     return resultOf(night);
   }
-  const window = closingWindow(night.tools);
-  try { await window.attempt(() => finishCanary(night.tools, night.shift)); }
-  catch (error) { emit(night, 'canary-close-failed', `Canary pull request could not be closed: ${error instanceof Error ? error.message : String(error)}`, 'WARN'); }
-  await finishItems(night, window);
+  await finishItems(night);
   night.tools.durable.ledger.endShift(night.shift.id);
   await report(night);
   const reasons = { time: 'The planned end was reached', budget: budgetReason(night.tools, night.shift.id), errors: 'Stopped after errors' };
@@ -125,20 +130,8 @@ async function retire(tools: Tools, options: RunShiftOptions, shift: Shift, sign
   const reason = 'the night ended while Ripcord was not running';
   logLine(tools, shift.id, 'END', `Closing expired shift ${shift.id}: ${reason}.`);
   settleResumed(tools, shift);
-  const window = closingWindow(tools);
-  try { await window.attempt(() => finishCanary(tools, shift)); }
-  catch (error) { emit(night, 'canary-close-failed', `Canary pull request could not be closed: ${error instanceof Error ? error.message : String(error)}`, 'WARN'); }
-  for (const item of changeItems(tools, shift.id, true)) {
-    signal.throwIfAborted();
-    await guardClosure(tools, item, async () => {
-      const { change } = payload(item);
-      const context = { tools, shift, item, change };
-      const facts = await closingFacts(context, night.canary, window);
-      facts.ended = true;
-      await closeAtEnd(context, facts, facts.status === 'verified' ? decideOutcome(facts)
-        : { outcome: 'not_checked', sentence: reason, blockedBy: [] }, window);
-    });
-  }
+  signal.throwIfAborted();
+  await finishItems(night, reason);
   for (const item of tools.durable.ledger.openItems(shift.id)) tools.durable.ledger.closeItem(item.key, 'not_checked', reason);
   tools.durable.ledger.endShift(shift.id);
   await report(night);

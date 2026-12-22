@@ -125,7 +125,7 @@ export async function written(world: World): Promise<Record<string, Json>> {
   const candidate = await tools.hub.compose({ base: context.base, take: [{ from: context.change.parent, paths: context.change.files.source }],
     message: 'candidate', author: commitAuthor });
   const final = await tools.hub.compose({ base: context.base, take: [{ from: candidate.commit, paths: context.change.files.source },
-    { from: context.change.parent, paths: context.change.files.tests }], message: 'final', author: commitAuthor });
+    { from: context.change.parent, paths: context.change.files.tests }], message: `Undo fixture\n\nRipcord-Change: ${context.change.commit}\n`, author: commitAuthor });
   await tools.hub.keep(keptName(context.shift.id, context.change.commit, 'git-undo'), final.commit);
   return { rewrite: { commit: candidate.commit, words: 'Undo.', sessionId: 'sess_aabbcc', toolCalls: 1, refused: 0, minutes: 1, micros: 17, evidence: 'shift/change/run.json' },
     tests: { commit: final.commit, evidence: 'shift/change/tests.json', tirion: null } };
