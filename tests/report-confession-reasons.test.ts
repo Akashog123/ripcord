@@ -3,8 +3,33 @@ import { collectedCard } from '../src/report/collect-card.js';
 import { confessionDetails } from '../src/report/confessions.js';
 import { renderCard, renderHtml, renderMarkdown, summarize } from '../src/report/index.js';
 import { plainText } from '../src/report/presentation.js';
+import { refusalDescription } from '../src/pipeline/refusals.js';
+import { humanReason } from '../src/report/attempt-reason.js';
 import { readyFacts } from './fixtures/pipeline-data.js';
 import { fullNight, makeCard } from './fixtures/report-night.js';
+
+it.each([
+  ['damaged', 'broke 2 tests of #1234, "later test"'],
+  ['unclear', 'the test file test/unfinished.js did not end as it does today'],
+  ['unclear-without-file', 'could not get a clear test result'],
+])('explains %s suite evidence without claiming unclear tests broke', (scenario, expected) => {
+  const damage = [
+    { kind: 'fail', file: 'test/later.js', test: { name: 'later test' }, title: 'Later fix (#1234)' },
+    { kind: 'fail', file: 'test/other.js', test: { name: 'another test' } },
+    ...(scenario === 'unclear-without-file' ? [] : [{ kind: 'file', file: 'test/unfinished.js', test: { name: 'not a broken test' } }]),
+  ];
+  const evidence = { witness: { verdict: scenario === 'damaged' ? 'damaged' : 'unclear', damage } };
+  expect(refusalDescription('suite', evidence)).toBe(expected);
+  const facts = readyFacts(), template = makeCard(1, 'gave_up');
+  facts.attempts = [{ number: 1, result: 'failed', step: 'suite', why: 'Witness is unclear', evidence, minutes: 1, rewrite: null, final: null }];
+  const card = collectedCard({ key: 'night/change', shift: 'night', name: facts.change.name, title: facts.change.title,
+    payload: { base: template.base }, outcome: 'gave_up', reason: 'Given up.', priority: 0, added: facts.change.date, notBefore: null, closed: facts.change.date }, facts);
+  expect(card.attempts[0]?.why).toBe(expected);
+  for (const output of [renderMarkdown({ ...fullNight(), cards: [card] }), renderHtml({ ...fullNight(), cards: [card] })]) {
+    expect(output).not.toContain('Witness is unclear');
+  }
+  expect(humanReason('Witness is unclear')).toBe('could not get a clear test result');
+});
 
 const why = 'broke 3 tests of #5768, "Ensure that non-existing errors are not in Errors.md documented"';
 function groups(cards = fullNight().cards) {
@@ -54,7 +79,7 @@ it('keeps withdrawn objections and groups repeated recorded events without repea
   expect(text.split('A recorded mistake.')).toHaveLength(2);
   expect(text).toContain('Repeated 2 times');
 });
-it.each(['Witness is damaged', 'Witness is tangled', 'Lines of the change remain'])('does not print the old shorthand %s in reports or cards', shorthand => {
+it.each(['Witness is damaged', 'Witness is tangled', 'Witness is unclear', 'Lines of the change remain'])('does not print the old shorthand %s in reports or cards', shorthand => {
   const card = makeCard(1, 'ready', { sentence: shorthand, attempts: [{ number: 1, result: 'failed', step: 'suite', why: shorthand, minutes: 1 }] });
   const facts = { ...fullNight(), cards: [card], confessions: [] };
   for (const output of [renderCard(card, facts), renderHtml(facts), renderMarkdown(facts)]) expect(output).not.toContain(shorthand);

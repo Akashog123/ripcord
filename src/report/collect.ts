@@ -1,6 +1,6 @@
 import { createRedactor, type Redactor } from '../redact.js';
 import type { DurableEvent, Ledger, Shift, WorkItem } from '../durable/ledger.js';
-import type { Git } from '../git/git.js';
+import { GitError, type Git } from '../git/git.js';
 import type { Baseline, Evidence } from '../pipeline/tools.js';
 import { payload } from '../pipeline/state.js';
 import type { Card, ReportFacts } from './types.js';
@@ -50,6 +50,20 @@ function nightContext(events: DurableEvent[], fallback: string | undefined): Pic
   return { repo, ...(typeof data.utcOffsetMinutes === 'number' && Number.isInteger(data.utcOffsetMinutes)
     ? { utcOffsetMinutes: data.utcOffsetMinutes } : {}) };
 }
+async function optionalGit(git: Git, args: readonly string[]): Promise<string | undefined> {
+  try { return await git.run(args); }
+  catch (error) {
+    if (error instanceof GitError && !error.aborted) return undefined;
+    throw error;
+  }
+}
+async function keptFiles(git: Git, item: WorkItem, card: Card): Promise<string[]> {
+  if (card.final === null) return [];
+  const diff = await optionalGit(git, ['diff', '--name-only', '--no-renames', '-z', card.base, card.final, '--']);
+  if (diff === undefined) return [];
+  const changed = new Set(diff.split('\0').filter(Boolean));
+  return payload(item).change.files.other.filter(file => !changed.has(file));
+}
 export async function collectFacts(options: CollectOptions): Promise<ReportFacts> {
   const { ledger, journal, evidence, git } = options;
   const shift = typeof options.shift === 'string' ? ledger.requireShift(options.shift) : options.shift;
@@ -61,11 +75,7 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
     const records = await journal.list({ taskId: item.key });
     gateErrors += gateErrorCount(records);
     const card = collectedCard(item, await itemEvidence(item, records, evidence));
-    card.kept = [];
-    if (card.final !== null) {
-      const changed = new Set((await git.run(['diff', '--name-only', '--no-renames', '-z', card.base, card.final, '--'])).split('\0').filter(Boolean));
-      card.kept = payload(item).change.files.other.filter(file => !changed.has(file));
-    }
+    card.kept = await keptFiles(git, item, card);
     (item.closed === null ? pendingCards : cards).push(card);
   }
   const records = await journal.list({ taskId: `${shift.id}/canary` });
@@ -82,7 +92,7 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
     .flatMap(data => typeof data.id === 'string' && typeof data.file === 'string' ? [{ id: data.id, file: data.file }] : []);
   const facts: ReportFacts = { mode: shift.mode, shift: shift.id, ...context, base: shift.baseCommit,
     spans: changeSpans(changes, events), versions: collectedVersions(events), program: collectedProgram(events),
-    baseTitle: (options.redact ?? createRedactor([]))((await git.run(['show', '-s', '--format=%s', shift.baseCommit])).trimEnd()),
+    baseTitle: (options.redact ?? createRedactor([]))((await optionalGit(git, ['show', '-s', '--format=%s', shift.baseCommit]) ?? '').trimEnd()),
     writtenAt: (options.now ?? new Date()).toISOString(), started: shift.started, ended: shift.ended, plannedEnd: shift.plannedEnd,
     workedMinutes: workingMinutes(events), traces,
     idleMinutes, restarts, scope: { taken: changes.length, left }, baseline,

@@ -53,7 +53,7 @@ test('A later failing test explains a complete file that did not exit and names 
 });
 
 test('Suite descriptions count only damage with a test and name the first such test', () => {
-  const damage = [{ file: 'test/reply-error.test.js', test: null, age: 'older' },
+  const damage = [{ kind: 'file', file: 'test/reply-error.test.js', test: { name: 'not a broken test' }, age: 'older' },
     { test: { name: 'later test' }, title: 'Later fix (#1234)' },
     { test: { name: 'another test' }, title: 'Later fix (#1234)' }];
   expect(refusalDescription('suite', { witness: { verdict: 'damaged', damage } }))
@@ -61,9 +61,9 @@ test('Suite descriptions count only damage with a test and name the first such t
 });
 
 test('Suite descriptions explain file-only damage and count additional files', () => {
-  const row = { file: 'test/reply-error.test.js', test: null };
+  const row = { kind: 'file', file: 'test/reply-error.test.js', test: null };
   expect(refusalDescription('suite', { witness: { verdict: 'unclear', damage: [row] } }))
     .toBe('the test file test/reply-error.test.js did not end as it does today');
-  expect(refusalDescription('suite', { damage: [row, row, { file: 'test/b.js' }, { file: 'test/c.js' }] }))
+  expect(refusalDescription('suite', { damage: [row, row, { kind: 'file', file: 'test/b.js' }, { kind: 'file', file: 'test/c.js' }] }))
     .toBe('the test file test/reply-error.test.js did not end as it does today (and 2 more)');
 });

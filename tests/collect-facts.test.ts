@@ -9,6 +9,53 @@ import { withWorld } from './fixtures/pipeline-world.js';
 import { nightWorld } from './fixtures/night-world.js';
 import { withDirectory } from './fixtures/repo.js';
 import { finalCommit } from './fixtures/pipeline-data.js';
+import { GitError } from '../src/git/git.js';
+import { readFacts } from '../src/cli/read.js';
+import { locations } from '../src/cli/paths.js';
+import { runCli } from '../src/cli/commands.js';
+import { terminal, withStored } from './fixtures/cli-world.js';
+import { vitalSigns } from '../src/report/document.js';
+import { plainText } from '../src/report/presentation.js';
+
+it('keeps a card with an unknown final commit in both reports and offline commands', async () => {
+  await withStored(async ({ repo, env, name }) => {
+    await expect(repo.hub.git.resolveCommit(finalCommit)).rejects.toBeInstanceOf(GitError);
+    const facts = await readFacts(locations(repo.root, env));
+    expect(facts.cards[0]).toMatchObject({ name, final: finalCommit, kept: [] });
+    for (const report of [renderMarkdown(facts), renderHtml(facts)]) expect(report).toContain(name);
+    const io = terminal();
+    for (const args of [['show', name], ['find', './src/a.mjs:1'], ['report']]) {
+      expect(await runCli(args, { cwd: repo.root, env, terminal: io.output })).toBe(0);
+    }
+  });
+}, 90_000);
+
+it.each(['diff', 'show'])('omits optional %s facts on Git failure but propagates aborts and other errors', async command => {
+  await withDirectory(async root => {
+    const world = await nightWorld(root);
+    try {
+      const item = await world.addItem();
+      const change = world.changes[0];
+      if (!change) throw new Error('Missing change');
+      world.durable.ledger.updateItem(item.key, { payload: json({ ...item.payload as object,
+        change: { ...change, files: { ...change.files, other: ['README.md'] } } }) });
+      await world.durable.runSteps({ item: item.key, epoch: 'write-1', steps: [{ id: 'tests', run: () => ({ commit: finalCommit }) }] });
+      const run = vi.spyOn(world.tools.hub.git, 'run');
+      const collect = () => collectFacts({ ...world.durable, evidence: world.tools.evidence, git: world.tools.hub.git, shift: 'night' });
+      const failure = new GitError(command, 'fatal: bad object', 128);
+      run.mockImplementation(args => args[0] === command ? Promise.reject(failure) : Promise.resolve(''));
+      const facts = await collect();
+      expect(facts.pendingCards?.[0]?.kept).toEqual(command === 'diff' ? [] : ['README.md']);
+      expect(facts.baseTitle).toBe('');
+      const base = vitalSigns(facts, summarize(facts)).find(row => row.label === 'Base');
+      expect(base && plainText(base.value)).toBe(facts.base.slice(0, 10));
+      for (const error of [new GitError(command, 'stopped', null, { aborted: true }), new Error('Unexpected failure'), new DOMException('Stopped', 'AbortError')]) {
+        run.mockImplementation(args => args[0] === command ? Promise.reject(error) : Promise.resolve(''));
+        await expect(collect()).rejects.toBe(error);
+      }
+    } finally { await world.close(); }
+  });
+});
 
 it('redacts secrets in the base title before either report sees them', async () => {
   await withDirectory(async root => {

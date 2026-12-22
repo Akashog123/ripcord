@@ -26,13 +26,18 @@ times in an hour. The parent does nothing else and does not load Omega. This was
 again. A person who kills the child sees the resume banner within seconds.
 The supervisor computes the new night's end once and passes that exact ISO time to the child as the hidden
 `night --until` argument. It must be in the future and at most 24 hours away. Resumes use the stored end instead.
+While the lock is held with no open night, `status` shows the last ended night and its end time after
+`Ripcord is running, but no night is open right now. This is the last one:`. With no stored night it still
+says that no night is open yet. The output stays within 25 lines of 100 characters.
 Only the supervisor repairs the last ended night without a report, with `--shift`; a failed repair prints one
 line and does not prevent a new night. The crew does not search earlier nights for missing reports.
 
 ## src/report/
 `runs/MORNING_REPORT.md` for people on GitHub, and `runs/morning-report.html`, one file without scripts or outside
 resources. Both come from the same facts object, which is built from the ledger, the journal and Git. Nothing is
-written by a model except the headline, which is checked.
+written by a model except the headline, which is checked. Git lookups are optional: a Git failure leaves
+files kept and the base title unknown rather than losing stored cards. The base line then shows only the
+commit. Aborts and errors other than Git failures still propagate.
 
 Order of the report:
 1. **RIPCORD, repository and night, headline and one sentence.** Count usable rollbacks, say how many Git alone could
@@ -58,7 +63,10 @@ Order of the report:
    belong under Do not pull these, not the confessions. Attempt reasons prefer the pipeline's refusal description
    from evidence, falling back to the stored reason only when no description exists. Do not print internal witness
    verdict shorthand as an explanation. Suite refusal descriptions count and name only damage entries with a test.
-   File-only damage says `the test file <file> did not end as it does today`, with `(and N more)` for other files.
+   For verdicts other than `unclear`, count only entries with a test and a kind other than `file`.
+   Otherwise, entries of kind `file` say `the test file <file> did not end as it does today`, with
+   `(and N more)` for other such files. An unclear result without file entries says
+   `could not get a clear test result`, also replacing stored `Witness is unclear` shorthand.
 7. **What the crew learned:** lessons with the changes that used them, only when present.
 8. **The numbers:** a short SonarQube paragraph, small outcome table and label/value vital signs. Include pending
    results; leave out unknown durations rather than displaying a finished night. Derive aggregates in `summarize`.

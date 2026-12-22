@@ -48,6 +48,18 @@ describe('GitHub publication boundaries', () => {
       await expect(action()).rejects.not.toBeInstanceOf(Unavailable);
     }
   });
+  it('ignores a foreign fork with the same branch name before our own pull request', async () => {
+    const calls: string[][] = [];
+    const github = new GitHub({ fork: 'example/fork', redact, command: process.execPath, runner: execution => {
+      calls.push([...execution.args]);
+      return Promise.resolve(output(execution.args.includes('list')
+        ? [{ ...pr, number: 8, isCrossRepository: true }, pr] : pr));
+    } });
+    await expect(github.ensurePullRequest(request)).resolves.toEqual(pr);
+    expect(calls.filter(args => args.includes('edit'))).toHaveLength(1);
+    expect(calls.filter(args => args.includes('view') || args.includes('edit')).every(args => args[2] === '7')).toBe(true);
+    expect(calls.some(args => args.includes('create'))).toBe(false);
+  });
   it('takes a verified draft out of draft once and rechecks a ready retry', async () => {
     let draft = true;
     const calls: string[] = [];

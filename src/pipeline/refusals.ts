@@ -75,19 +75,19 @@ function traceDescription(evidence: Record<string, unknown>): string | undefined
 function suiteDescription(evidence: Record<string, unknown>): string | undefined {
   const witness = fields(evidence.witness ?? evidence);
   const entries = list(witness.damage);
-  const damage = entries.filter(row => Boolean(fields(row).test));
+  const damage = entries.filter(row => fields(row).kind !== 'file' && Boolean(fields(row).test));
   const first = fields(damage[0]);
-  if (damage.length) {
+  if (witness.verdict !== 'unclear' && damage.length) {
     const origin = commitLabel(text(first.commit), text(first.title)) || text(first.age) + ' work';
     const test = text(fields(first.test).name) || text(first.key);
     return `broke ${String(damage.length)} ${damage.length === 1 ? 'test' : 'tests'} of ${origin}, ${JSON.stringify(test)}`;
   }
-  const files = [...new Set(entries.map(row => text(fields(row).file)).filter(Boolean))];
+  const files = [...new Set(entries.filter(row => fields(row).kind === 'file').map(row => text(fields(row).file)).filter(Boolean))];
   if (files.length) {
     const more = files.length > 1 ? ` (and ${String(files.length - 1)} more)` : '';
     return `the test file ${files[0] ?? ''} did not end as it does today${more}`;
   }
-  if (witness.verdict === 'unclear') return undefined;
+  if (witness.verdict === 'unclear') return 'could not get a clear test result';
   const checks = list(witness.checks);
   if (checks.length) return 'Failed checks: ' + checks.map(row => text(fields(row).name)).join(', ');
   return undefined;

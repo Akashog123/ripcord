@@ -98,20 +98,33 @@ it.each([
     return Promise.resolve();
   });
 });
-it.each(['missing', 'empty', 'ended'])('shows preparation while the lock is held with a %s ledger', async state => {
+it.each(['missing', 'empty'])('shows preparation while the lock is held with a %s ledger', async state => {
   await withDirectory(async cwd => {
     using lock = acquireInstanceLock(join(cwd, '.ripcord', 'instance.lock'));
     lock.assertHeld();
     if (state !== 'missing') {
       using ledger = new Ledger(join(cwd, '.ripcord', 'state.db'), { outcomes });
-      if (state === 'ended') {
-        ledger.startShift({ id: 'old', mode: 'live', baseCommit: 'a'.repeat(40), plannedEnd: new Date() });
-        ledger.endShift('old');
-      }
+      expect(ledger.openShift('live')).toBeUndefined();
     }
     const io = terminal();
     expect(await runCli(['status'], { cwd, env: {}, terminal: io.output })).toBe(0);
     expect(io.lines).toEqual(['Ripcord is running, but no night is open yet. See runs/night-shift.log.']);
+  });
+});
+it('shows the last ended night while the crew still holds the lock', async () => {
+  await withDirectory(async cwd => {
+    using lock = acquireInstanceLock(join(cwd, '.ripcord', 'instance.lock'));
+    lock.assertHeld();
+    using ledger = new Ledger(join(cwd, '.ripcord', 'state.db'), { outcomes });
+    ledger.startShift({ id: 'old', mode: 'live', baseCommit: 'a'.repeat(40), plannedEnd: new Date() });
+    ledger.endShift('old');
+    const io = terminal();
+    expect(await runCli(['status'], { cwd, env: {}, terminal: io.output })).toBe(0);
+    expect(io.lines[0]).toBe('Ripcord is running, but no night is open right now. This is the last one:');
+    expect(io.lines.join('\n')).toContain(`ended at ${localTime(ledger.requireShift('old').ended ?? '')}`);
+    expect(io.lines.join('\n')).toContain('Base ' + 'a'.repeat(40));
+    expect(io.lines.length).toBeLessThanOrEqual(25);
+    expect(io.lines.every(line => line.length <= 100)).toBe(true);
   });
 });
 it('makes an empty folder useful without creating a night', async () => {

@@ -89,6 +89,8 @@ export function showStatus(paths: Locations, terminal: Terminal): void {
   if (!existsSync(join(paths.state, 'state.db'))) { empty(); return; }
   using ledger = openLedger(paths);
   const shifts = liveShifts(ledger), shift = shifts.find(value => value.ended === null) ?? shifts[0];
-  if (!shift || running && shift.ended !== null) { empty(); return; }
-  for (const line of statusLines(ledger, shift, new Date(), running)) terminal.write(line);
+  if (!shift) { empty(); return; }
+  const prefix = running && shift.ended !== null
+    ? ['Ripcord is running, but no night is open right now. This is the last one:'] : [];
+  for (const line of [...prefix, ...statusLines(ledger, shift, new Date(), running)].slice(0, 25)) terminal.write(line);
 }

@@ -42,7 +42,7 @@ export function vitalSigns(f: ReportFacts, s: Summary): Vital[] {
     { label: 'Worked', value: line`${duration(s.workedMinutes)}` }, { label: 'Idle', value: line`${duration(s.idleMinutes)}` },
     { label: 'Restarts', value: line`${s.restarts === 0 ? 'no restarts' : s.restarts}` }, { label: 'Changes looked at', value: line`${s.total}` }, { label: 'Left out', value: line`${s.leftOut}` },
     { label: 'Spend', value: spendingValue(f) },
-    { label: 'Base', value: line`${commit(f.base)} ${f.baseTitle}` },
+    { label: 'Base', value: line`${commit(f.base)}${f.baseTitle ? ' ' + f.baseTitle : ''}` },
     { label: 'Shift', value: f.repo === 'unknown' ? line`${f.shift}` : line`${f.shift} (${f.repo})` }, { label: 'SonarQube test', value: line`${canaryValue(f)}` },
   ].filter((row) => plainText(row.value) !== 'unknown');
 }
