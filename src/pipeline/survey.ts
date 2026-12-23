@@ -19,7 +19,10 @@ async function comparedSurvey(tools: Tools, shift: Shift, epoch: string,
   const advisories = result.advisories ?? await tools.github.securityAdvisories(tools.target.advisoriesFrom ?? tools.target.repo);
   rememberAdvisories(tools.durable.ledger, shift.id, advisories);
   await compareAdvisories(tools, shift, epoch, result.changes, advisories, signal);
-  return { ...result, advisories, changes: result.changes.map(change => payload(tools.durable.ledger.requireItem(`${shift.id}/${change.name}`)).change) };
+  return { ...result, advisories, changes: result.changes.map(change => {
+    const { flaw, flawFrom } = payload(tools.durable.ledger.requireItem(`${shift.id}/${change.name}`)).change;
+    return { ...change, flaw, flawFrom };
+  }) };
 }
 export function changeItems(tools: Tools, shift: string, open = false): WorkItem[] {
   const ledger = tools.durable.ledger;

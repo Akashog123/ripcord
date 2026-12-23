@@ -200,9 +200,21 @@ async function closingPull(context: ItemContext, decision: OutcomeDecision, fact
     throw error;
   }
 }
-async function checkClosedPull(tools: Tools, number: number, keepDraft = true): Promise<boolean> {
+class KnownFlawPullChanged extends Error {
+  readonly number: number;
+  readonly state: 'CLOSED' | 'MERGED';
+  constructor(number: number, state: 'CLOSED' | 'MERGED') {
+    super(`Known-flaw pull request #${String(number)} is ${state}`);
+    this.number = number;
+    this.state = state;
+  }
+}
+async function checkClosedPull(tools: Tools, number: number, decision: OutcomeDecision): Promise<boolean> {
   const pull = await tools.github.pullRequest?.(number);
-  if (!keepDraft) return pull?.state === 'MERGED';
+  if (decision.outcome === 'brings_back' && (pull?.state === 'CLOSED' || pull?.state === 'MERGED')) {
+    throw new KnownFlawPullChanged(number, pull.state);
+  }
+  if (decision.outcome !== 'unwitnessed') return pull?.state === 'MERGED';
   if (pull?.state === 'MERGED') throw new PullChanged(`Not checked: a person merged pull request #${String(number)} during the night.`);
   if (pull?.state === 'CLOSED') throw new PullChanged(`Not checked: a person closed pull request #${String(number)} during the night.`);
   return false;
@@ -214,11 +226,11 @@ async function lastPublishedPull(context: ItemContext): Promise<ItemFacts['pull'
   if (!result) return null;
   return value<{ pull?: ItemFacts['pull'] }>(result).pull ?? value<NonNullable<ItemFacts['pull']>>(result);
 }
-async function closingRequest(context: ItemContext, keepDraft: boolean, stored: ItemFacts['pull']) {
+async function closingRequest(context: ItemContext, decision: OutcomeDecision, stored: ItemFacts['pull']) {
   const { tools, change } = context;
   const pulls = await tools.github.openPullRequests();
   const merged = stored && !pulls.some(pull => pull.number === stored.number)
-    && await checkClosedPull(tools, stored.number, keepDraft) ? stored.number : null;
+    && await checkClosedPull(tools, stored.number, decision) ? stored.number : null;
   const pull = pulls.find(pull => pull.headRefName === branchName(change.commit)
     && pull.baseRefName === tools.target.baseBranch && !pull.isCrossRepository);
   return { pull, merged };
@@ -226,11 +238,18 @@ async function closingRequest(context: ItemContext, keepDraft: boolean, stored: 
 export function mergeWasSeen(decision: OutcomeDecision): boolean {
   return /\ba person merged pull request #\d+\b/iu.test(decision.sentence);
 }
-function personMerged(decision: OutcomeDecision, number: number): OutcomeDecision {
-  const note = `A person merged pull request #${String(number)} during the night.`;
+function personMerged(decision: OutcomeDecision, number: number, action: 'merged' | 'closed' = 'merged'): OutcomeDecision {
+  const note = `A person ${action} pull request #${String(number)} during the night.`;
   return { ...decision, sentence: decision.sentence.endsWith(note) ? decision.sentence : `${decision.sentence} ${note}` };
 }
 export async function finishPull(context: ItemContext, decision: OutcomeDecision, facts?: ItemFacts): Promise<OutcomeDecision> {
+  try { return await updateClosingPull(context, decision, facts); }
+  catch (error) {
+    if (error instanceof KnownFlawPullChanged) return personMerged(decision, error.number, error.state === 'MERGED' ? 'merged' : 'closed');
+    throw error;
+  }
+}
+async function updateClosingPull(context: ItemContext, decision: OutcomeDecision, facts?: ItemFacts): Promise<OutcomeDecision> {
   if (decision.outcome === 'ready') {
     await confirmReadyPull(context, facts ?? await factsFor(context, 'unknown'));
     return decision;
@@ -246,14 +265,14 @@ export async function finishPull(context: ItemContext, decision: OutcomeDecision
   const keepDraft = ['unwitnessed', 'brings_back'].includes(decision.outcome);
   const stored = facts?.pull ?? await lastPublishedPull(context);
   if (!finals.length && !stored) return decision;
-  const { pull, merged } = await closingRequest(context, keepDraft, stored);
+  const { pull, merged } = await closingRequest(context, decision, stored);
   if (merged !== null) return personMerged(decision, merged);
   if (!pull || !finals.includes(pull.headRefOid)) return decision;
   if (keepDraft) {
     if (!pull.isDraft) await tools.github.ensurePullRequest({ branch: pull.headRefName, base: pull.baseRefName,
       head: pull.headRefOid, draft: true, title: pullRequestTitle(change), body: `${decision.sentence}\n\n${pull.body ?? ''}`,
       beforeCreate: async () => {
-        await checkClosedPull(tools, pull.number);
+        await checkClosedPull(tools, pull.number, decision);
         throw new PullChanged(`Not checked: a person closed pull request #${String(pull.number)} during the night.`);
       } });
     return decision;

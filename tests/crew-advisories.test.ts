@@ -1,7 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { scriptedModel } from '@future-agi/omega-core/testing';
-import { BadAdvisoryAnswer } from '../src/crew/advisories.js';
-import { httpStatus } from '../src/crew/errors.js';
+import { BadAdvisoryAnswer, httpStatus } from '../src/crew/errors.js';
 import { advisory, advisoryDiff } from './fixtures/advisories.js';
 import { change, crewWith, free } from './fixtures/crew-data.js';
 

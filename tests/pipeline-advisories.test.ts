@@ -3,7 +3,7 @@ import { scriptedModel } from '@future-agi/omega-core/testing';
 import { crewWith, free } from './fixtures/crew-data.js';
 import { compareAdvisories } from '../src/pipeline/advisories.js';
 import { probeAndRank, survey } from '../src/pipeline/survey.js';
-import { BadAdvisoryAnswer } from '../src/crew/advisories.js';
+import { BadAdvisoryAnswer } from '../src/crew/errors.js';
 import { Unavailable } from '../src/durable/index.js';
 import { json, payload } from '../src/pipeline/state.js';
 import { temporary } from './helpers.js';

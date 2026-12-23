@@ -1,6 +1,6 @@
 import { dateFlaws, recentAdvisories } from '../changes/published.js';
 import { countText } from '../durable/count.js';
-import { BadAdvisoryAnswer } from '../crew/advisories.js';
+import { BadAdvisoryAnswer } from '../crew/errors.js';
 import type { PublishedAdvisory } from '../github/github.js';
 import { Unavailable, type Shift, type WorkItem } from '../durable/index.js';
 import type { EventInput } from '../durable/ledger.js';

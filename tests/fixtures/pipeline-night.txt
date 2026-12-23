@@ -3,6 +3,7 @@
 2030-01-01T05:30:00+05:30 SURVEY   7 changes from the last 1000 days. Left out: 21 by title, 12 without source files, 4 over the limit.
 2030-01-01T05:30:00+05:30 BASE     0 tests in 0 files before we start. 0 already fail, 0 are unstable.
 2030-01-01T05:30:00+05:30 SKIPPED  #105: Not checked: this undo changes installed packages.
+2030-01-01T05:30:00+05:30 ADVISORY 0 published advisories compared with 7 changes. 0 changes fixed one: 0 say so, 0 matched by the crew, 0 by their dates.
 2030-01-01T05:30:00+05:30 CANARY   SonarQube rejected our planted bug after 0 s, as it should.
 2030-01-01T05:30:06+05:30 PROBE    Git alone can undo 1 of 6 changes. 5 conflict, 0 have nothing left to undo.
 2030-01-01T05:30:06+05:30 RANK     The crew put #100 first: script.

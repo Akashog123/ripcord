@@ -94,9 +94,14 @@ it.each([
         create();
         return pull;
       });
-      const operation = finishPull(context, { outcome: state === 'MERGED' ? 'unwitnessed' : 'brings_back', sentence: 'Keep the draft.', blockedBy: [] }, facts);
-      await expect(operation).rejects.toBeInstanceOf(PullChanged);
-      await expect(operation).rejects.toThrow(`Not checked: a person ${state === 'MERGED' ? 'merged' : 'closed'} pull request #${String(pull.number)} during the night.`);
+      const decision = { outcome: state === 'MERGED' ? 'unwitnessed' as const : 'brings_back' as const, sentence: 'Keep the draft.', blockedBy: [] };
+      const operation = finishPull(context, decision, facts);
+      if (decision.outcome === 'brings_back') {
+        await expect(operation).resolves.toEqual({ ...decision, sentence: `Keep the draft. A person closed pull request #${String(pull.number)} during the night.` });
+      } else {
+        await expect(operation).rejects.toBeInstanceOf(PullChanged);
+        await expect(operation).rejects.toThrow(`Not checked: a person merged pull request #${String(pull.number)} during the night.`);
+      }
       expect(world.tools.github.pullRequest).toHaveBeenCalledExactlyOnceWith(pull.number);
       expect(world.tools.github.ensurePullRequest).toHaveBeenCalledTimes(race ? 1 : 0);
       expect(close).not.toHaveBeenCalled();

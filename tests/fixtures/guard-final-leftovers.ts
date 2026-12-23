@@ -110,17 +110,17 @@ export async function loopSuiteAliases(): Promise<void> {
     const options = { hub: repo.hub, base: commit, final, change, baseline };
     assert.deepEqual(await removedTests(options), []);
     for (const status of ['pass', 'skip', 'fail'] as const) {
-      const suite = { files: [file([record('old'), record('one', status), record('two')])] };
+      const suite = { files: [file([record('old'), record('one', status, { line: 5 }), record('two', 'pass', { line: 5 })])] };
       const renamed = await unwrappedBaseline({ ...options, suite });
       assert.deepEqual(compare(suite, renamed).differences.map(entry => entry.kind), status === 'pass' ? [] : [status]);
       assert.deepEqual(renamed.files[0]?.tests[1]?.parents, []);
     }
-    const missing = { files: [file([record('old'), record('one')])] };
+    const missing = { files: [file([record('old'), record('one', 'pass', { line: 5 })])] };
     const renamed = await unwrappedBaseline({ ...options, suite: missing });
     assert.deepEqual(compare(missing, renamed).differences.map(entry => entry.kind), ['missing']);
-    const redTests = [record('old'), record('one', 'fail', { parents: ['suite'], path: 'suite > one' })];
+    const redTests = [record('old'), record('one', 'fail', { parents: ['suite'], path: 'suite > one', line: 6 })];
     const red = { files: [file(redTests)] };
-    const failing = { files: [file([record('old'), record('one', 'fail')])] };
+    const failing = { files: [file([record('old'), record('one', 'fail', { line: 5 })])] };
     const knownRed = await unwrappedBaseline({ ...options, baseline: baselineOf(red, red), suite: failing });
     assert.deepEqual(compare(failing, knownRed).differences, []);
   });

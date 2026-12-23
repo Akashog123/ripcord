@@ -3,13 +3,11 @@ import { CrewTaskError, defineCrew, OmegaSpendBudgetExceededError, type OmegaApp
 import { Unavailable } from '../durable/errors.js';
 import type { PublishedAdvisory } from '../github/github.js';
 import { changedLines } from '../changes/advisories.js';
-import { httpStatus, isModelDown, modelUnavailable } from './errors.js';
+import { BadAdvisoryAnswer, httpStatus, isModelDown, modelUnavailable } from './errors.js';
 import { quote, dataInstruction, cutLines } from './prompts.js';
 import { advisoryCheckerSchema, advisoryReaderSchema, jsonSchema } from './schemas.js';
 import { runOptions, throwIfStopped } from './run.js';
 import type { AdvisoryChange, AdvisoryMatch, CrewConfig, ReadAdvisoryDiff } from './types.js';
-
-export class BadAdvisoryAnswer extends Error {}
 
 function preserveFailure(error: unknown): void {
   let current = error;
