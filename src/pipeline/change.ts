@@ -283,14 +283,34 @@ async function updateClosingPull(context: ItemContext, decision: OutcomeDecision
   const state = await tools.github.closePullRequest(pull.number, `Ripcord closed this: ${decision.sentence}`);
   return state === 'MERGED' ? personMerged(decision, pull.number) : decision;
 }
+function preparationFiles(data: { file?: unknown; files?: unknown; facts?: unknown }): string {
+  const listed: unknown = data.files ?? value<{ files?: unknown }>(data.facts ?? {}).files;
+  const files = Array.isArray(listed) ? listed.filter((file: unknown): file is string => typeof file === 'string') : [];
+  if (!files.length && typeof data.file === 'string') files.push(data.file);
+  if (!files.length) return '';
+  const more = files.length > 1 ? ` and ${String(files.length - 1)} more` : '';
+  return ` (${files[0] ?? ''}${more})`;
+}
+function shortPreparationQuote(reason: string): string {
+  return reason.replace(/"([\s\S]*)"/u, (_match: string, quote: string) => {
+    const room = Math.max(12, Math.min(60, 200 - 'Not checked: '.length - 1 - (reason.length - quote.length)));
+    if (quote.length <= room) return `"${quote}"`;
+    let short = '';
+    for (const character of quote) {
+      if (short.length + character.length > room - 3) break;
+      short += character;
+    }
+    return `"${short}..."`;
+  });
+}
 function preparationReason(evidence: unknown): string {
-  const data = value<{ problems?: unknown; file?: unknown }>(evidence ?? {});
+  const data = value<{ problems?: unknown; file?: unknown; files?: unknown; facts?: unknown }>(evidence ?? {});
   const first: unknown = Array.isArray(data.problems) ? data.problems[0] : undefined;
   const reason = typeof first === 'string' ? first : reasonOf(evidence);
   const description = reason === 'Candidate and final differ outside the change test files'
     ? "Git's undo and the prepared tests do not agree about a file outside the tests of this change" : reason;
-  const file = typeof first !== 'string' && typeof data.file === 'string' ? ` (${data.file})` : '';
-  return `${description.replace(/\.$/u, '')}${file}`;
+  const files = typeof first === 'string' ? '' : preparationFiles(data);
+  return shortPreparationQuote(`${description.replace(/\.$/u, '')}${files}`);
 }
 function preparationRefusal(facts: ItemFacts, evidence: unknown): OutcomeDecision {
   if (facts.flaw !== null || facts.change.flaw !== null) return decideOutcome(facts);

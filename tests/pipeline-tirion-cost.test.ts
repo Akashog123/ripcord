@@ -34,7 +34,7 @@ it('closes resumed unfinished work without wrapping its reason twice', async () 
   }, repo => repo.commit('later source change', { 'src/a.mjs': source(3) }));
 }, 90_000);
 
-it.each(['unpriced-text', 'unpriced-tool'])('bounds real provider failures with unknown cost after %s', async mode => {
+it.each(['unpriced-text', 'unpriced-tool', 'unpriced-result-text', 'unpriced-result-tool'])('bounds real provider failures with unknown cost after %s', async mode => {
   await withWorld(async world => {
     const { context, tools } = world;
     const ledger = tools.durable.ledger;

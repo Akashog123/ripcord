@@ -35,7 +35,7 @@ export interface Evidence {
   read(path: string): Promise<Json>;
 }
 export interface ProbeResult {
-  state: UndoResult['state']; conflicts: UndoResult['conflicts']; documents?: string[]; commit: string | null;
+  state: UndoResult['state']; conflicts: UndoResult['conflicts']; documents?: string[]; commit: string | null; disputed?: string[];
 }
 export interface WitnessResult {
   verdict: Witness['verdict']; same: number; noticedCount: number; noticed: { file: string; name: string }[];

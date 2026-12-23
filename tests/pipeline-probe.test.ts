@@ -34,6 +34,19 @@ it('records actual source conflicts and does not run a witness', async () => {
   });
 }, 90_000);
 
+it('accepts an explained source-only conflict after tracing it', async () => {
+  await withWorld(async world => {
+    const base = await world.repo.commit('tests already undone and independent source edit', { 'src/a.mjs': source(3),
+      'test/a.mjs': await world.tools.changes.readVersion(world.repo.hub, world.context.change.parent, 'test/a.mjs') });
+    const run = vi.spyOn(world.tools.hub.git, 'run');
+    const results = await execute(probe({ ...world.context, base }));
+    expect(results.revert).toEqual({ state: 'conflict', conflicts: { source: ['src/a.mjs'], tests: [], other: [] }, documents: [], commit: null });
+    expect(results.witness).toBeNull();
+    expect(run.mock.calls.some(([args]) => args.includes('--ancestry-path'))).toBe(true);
+    await noFolders(world);
+  });
+}, 90_000);
+
 it('records a change that is already gone and skips the witness', async () => {
   await withWorld(async world => {
     const base = await world.repo.commit('already undone', { 'src/a.mjs': source(1),

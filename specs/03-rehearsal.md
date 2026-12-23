@@ -142,6 +142,21 @@ judged again. Skip run A's files that B shows to be equal: run A only needs the 
 and B, because the source is the same.
 
 ## src/rehearse/own-tests.ts
+Before planning or paying for a rollback, collect every path in Git's `files` and `conflicts` in all three roles,
+plus `kept` and `documents`, each once. With no paths, stop before any trace. Otherwise `disputedFiles` follows all
+files of the change (source, tests and other) from the change to the base with `followFiles`. A Git path is disputed
+only when one of these holds:
+- It is an original name whose traced current name is neither null nor that original name, even if another file now uses it.
+- It exists in the base and is neither an original name nor a current name of any file of the change.
+- It is the changed current name of a test of the change, but Git lists it in neither `files.tests` nor `conflicts.tests`.
+For otherwise unexplained paths only, read base existence with one `git --literal-pathspecs ls-tree -r --name-only -z` call.
+A path Git recreates that is absent from the base is accepted. So are an original name of a file later deleted,
+a source file later moved into tests, and a clean rename that Git and the trace both follow.
+The `revert` step keeps Git's state and conflicts and adds `disputed`, the disputed Git paths, sorted and unique.
+With disputes it takes no snapshot and keeps no commit. The survey still counts Git's result. The `witness` step
+refuses disputed files first with `Git's undo and the crew do not agree about a file of this change`, `file` naming
+the first path and `files` all of them. This refusal precedes every plan and paid call.
+
 `planTests({ hub, base, change })` says for each test file of the change: `restore` (nobody touched it since, so take the
 version before the change, or delete it when the change added it), `merged` (Git's undo of this file is clean), or `edit`
 (in conflict).
