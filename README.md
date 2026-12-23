@@ -188,7 +188,7 @@ Tirion wrote nearly all of the product code: at least 49 sessions with 6,991 too
 - **Path traversal in the guard** (S8707). The hook that keeps Tirion inside its folder read its own rules from a path on the command line. It now reads them from the folder it lies in ([d8863f0](https://github.com/Akashog123/ripcord/commit/d8863f0)).
 - **Forgotten security facts** (S7737). In `undo`, the facts about later security fixes had an empty default, so a caller that left them out would have got no warning. They are required now ([59b6aa6](https://github.com/Akashog123/ripcord/commit/59b6aa6)).
 
-Other AI tools: Claude Code planned, wrote the specs in [`specs/`](specs), joined the branches, made small fixes by hand and reviewed every change. Codex did a second, independent review. ElevenLabs reads the video's narration. During the night, Tirion and the inspector ran on `gpt-6.1-sol`, and the other agents on `gpt-6.1-terra`.
+Other AI tools: Claude Code planned, wrote the specs in [`specs/`](specs), joined the branches, made small fixes by hand and reviewed every change. Codex did a second, independent review. ElevenLabs made the video's narration, music and sound effects. Codex drew the video's characters, and code animates them around real recordings. During the night, Tirion and the inspector ran on `gpt-6.1-sol`, and the other agents on `gpt-6.1-terra`.
 
 The installed APIs of Omega and Tirion were checked one by one before use: [`docs/VERIFIED_APIS.md`](docs/VERIFIED_APIS.md).
 
