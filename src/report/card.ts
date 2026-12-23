@@ -108,8 +108,6 @@ function metadataLines(card: Card, facts: CardFacts): Text[] {
   if (card.checkMinutes !== null) lines.push(line`A new check takes ${duration(card.checkMinutes)}.`);
   if (card.branch !== null) lines.push(line`Branch: ${card.branch}.`);
   if (card.traceId !== null) lines.push(line`Trace id: ${card.traceId}.`);
-  const lessons = card.lessonsUsed.map((value) => line`${prose(value)}`);
-  if (lessons.length > 0) lines.push(line`Lessons used: ${joinText(lessons)}.`);
   return lines;
 }
 function unknownLine(card: Card): Text[] {
@@ -183,10 +181,9 @@ export function technicalGroups(card: Card, facts: CardFacts): ReadGroup[] {
   const metadata = metadataLines(card, facts);
   const change = metadata.filter((value) => plainText(value).startsWith('Written by '));
   const checked = metadata.filter((value) => /^(?:Git:|Tested at |A new check)/u.test(plainText(value)));
-  const made = metadata.filter((value) => plainText(value).startsWith('Lessons used:'));
-  const where = metadata.filter((value) => !change.includes(value) && !checked.includes(value) && !made.includes(value));
+  const where = metadata.filter((value) => !change.includes(value) && !checked.includes(value));
   return [
-    { title: 'How it was made', lines: [...card.attempts.map(attemptLine), ...tirionLines(card), ...made] },
+    { title: 'How it was made', lines: [...card.attempts.map(attemptLine), ...tirionLines(card)] },
     { title: 'What was checked', lines: [...evidenceLines(card), ...reanalysisLines(card), ...checked] },
     { title: 'Where it is', lines: where },
     { title: 'The change', lines: change },

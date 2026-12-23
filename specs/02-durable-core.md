@@ -65,7 +65,8 @@ These outcomes of a step must never be confused:
   as `{ status: 'poisoned', step, evidence }`, with the last error text. Rescue passes are tracked per step id.
 An abort is passed on as an abort. The step stays `started`, and the start does not count.
 
-How it is done. This was tested with a `SIGKILL` at all 114 points of an item with three attempts:
+How it is done. A trial before the code killed a small program at all 114 points of an item with three attempts.
+`tests/durable-kill.test.ts` repeats this on the finished code at 60 points:
 1. Plan the recovery with `staleAfterMs: 0`. When the plan has failed steps, return the stored verdict and do not run
    the epoch: Omega treats `failed` as final and throws when it is run again.
 2. Pass `startedStepIds` (not `unsafeStartedStepIds`, which is empty when the clock went back) as

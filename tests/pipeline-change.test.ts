@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { Lessons } from '../src/durable/lessons.js';
 import { GitError } from '../src/git/git.js';
+import { GitHub } from '../src/github/github.js';
 import { lessonFacts } from '../src/report/collect-history.js';
 import { renderMarkdown } from '../src/report/index.js';
 import { fullNight } from './fixtures/report-night.js';
@@ -39,6 +40,62 @@ it('carries recalled plan lessons through closed facts to the report sentence', 
     expect(report.lessons[0]?.usedBy).toEqual([card.name]);
     expect(renderMarkdown(report)).toContain('The planner read it before #100.');
   } finally { await lessons.close(); await world.close(); }
+});
+
+it.each([false, true])('keeps a GitHub push refusal through undoChange when saving Git evidence fails=%s', async failWrite => {
+  const world = await nightWorld(await temporary());
+  const stderr = 'remote: error: GH013: Repository rule violations found\nerror: failed to push some refs\nhint: Review repository rules';
+  const failure = new GitError('git push --porcelain', stderr, 1);
+  const git = { ...world.tools.hub.git, run: vi.fn(() => Promise.reject(failure)) };
+  const github = new GitHub({ fork: 'owner/repo', redact: world.tools.redact });
+  world.steps.writeSteps = () => [{ id: 'plan', run: async () => {
+    await github.pushBranch({ hub: { git }, commit: 'a'.repeat(40), branch: 'ripcord/undo-a', expected: '' });
+    return null;
+  } }];
+  const original = world.tools.evidence.write.bind(world.tools.evidence);
+  const write = vi.spyOn(world.tools.evidence, 'write').mockImplementation((path, value) => {
+    if (failWrite && path.includes('plan-git-')) return Promise.reject(new Error('Evidence disk is full'));
+    return original(path, value);
+  });
+  try {
+    const item = await world.addItem();
+    await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(write).toHaveBeenCalledWith(expect.stringContaining('plan-git-'), {
+      command: failure.command, stderr, exitCode: 1, timedOut: false, aborted: false,
+    });
+    if (!failWrite) {
+      const saved = write.mock.calls.find(([path]) => path.includes('plan-git-'));
+      if (!saved) throw new Error('Missing Git evidence');
+      expect(await world.tools.evidence.read(saved[0])).toMatchObject({ stderr });
+    }
+    const events = world.durable.ledger.events();
+    expect(events.filter(event => event.kind === 'crashed').map(event => event.message).join('\n')).toContain('GH013: Repository rule violations found');
+    const warnings = events.filter(event => event.kind === 'git-evidence-failed');
+    if (failWrite) {
+      expect(warnings.length).toBeGreaterThan(0);
+      expect(warnings.every(event => event.level === 'WARN' && event.message.includes('Evidence disk is full'))).toBe(true);
+    } else expect(warnings).toEqual([]);
+  } finally { await world.close(); }
+});
+
+it('joins recalled lesson ids from every journal attempt when closed evidence is absent', async () => {
+  const world = await nightWorld(await temporary());
+  const write = world.steps.writeSteps, prove = world.steps.proveSteps;
+  world.steps.writeSteps = (context, attempt) => write(context, attempt).map(step => step.id === 'plan' ? {
+    ...step, run: () => Promise.resolve(json({ files: context.change.files.source,
+      lessonsUsed: attempt === 1 ? ['mem_first', 'mem_shared'] : ['mem_shared', 'mem_second'] })),
+  } : step);
+  world.steps.proveSteps = (context, attempt, written) => attempt === 1
+    ? [{ id: 'trace', run: () => { throw new Verdict('Keep the later guard'); } }]
+    : prove(context, attempt, written);
+  try {
+    const item = await world.addItem();
+    const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(result.decision?.outcome).toBe('ready');
+    const rows = (await world.durable.journal.list({ taskId: item.key })).filter(row => row.stepId !== 'facts');
+    const facts = await itemEvidence({ ...world.durable.ledger.requireItem(item.key), closed: null }, rows, world.tools.evidence);
+    expect(facts.lessonsUsed).toEqual(['mem_first', 'mem_shared', 'mem_second']);
+  } finally { await world.close(); }
 });
 
 it('keeps full Git diagnostics in evidence but not in shared step messages or the closed reason', async () => {

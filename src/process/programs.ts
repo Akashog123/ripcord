@@ -1,8 +1,11 @@
 import { accessSync, constants, statSync } from 'node:fs';
-import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, delimiter, extname, isAbsolute, join, resolve } from 'node:path';
 
 export class ProgramNotFound extends Error {
-  constructor(name: string) { super(`${name} was not found in PATH`); this.name = 'ProgramNotFound'; }
+  constructor(name: string) {
+    super(isAbsolute(name) ? `${basename(name)} was not found at its configured path` : `${name} was not found in PATH`);
+    this.name = 'ProgramNotFound';
+  }
 }
 
 export function findProgram(name: string, env: NodeJS.ProcessEnv): string {

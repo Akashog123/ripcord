@@ -65,7 +65,8 @@ export async function preflight(cwd: string, env: NodeJS.ProcessEnv, terminal: T
     catch (error) {
       if (remote && temporaryFailure(error)) { terminal.write(`note ${name} is unavailable; the night will wait for it.`); return; }
       problems++;
-      terminal.write(`problem ${name}: ${checkReason(error, env)} ${next}`);
+      const reason = checkReason(error, env);
+      terminal.write(`problem ${name}: ${reason}${/[.!?]$/u.test(reason) ? '' : '.'} ${next}`);
     }
   }
   let target: Target | undefined;

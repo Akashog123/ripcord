@@ -45,16 +45,27 @@ function gitDiagnostic(text: string, state: GitFailureState): string {
     const variants = new Set([path, path.replaceAll('\\', '/'), path.replaceAll('\\', '\\\\')]);
     for (const variant of [...variants].sort((a, b) => b.length - a.length)) {
       const pattern = variant.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-      text = text.replaceAll(new RegExp(pattern, process.platform === 'win32' ? 'giu' : 'gu'), label);
+      const prefix = variant.startsWith('/') ? '(?:/private)?' : '';
+      text = text.replaceAll(new RegExp(`${prefix}${pattern}(?=[/\\\\'" :,]|$)`, process.platform === 'win32' ? 'giu' : 'gu'), label);
     }
   }
   return text;
 }
 
+function gitCause(stderr: string): string {
+  const lines = stderr.split(/\r?\n/u).map(line => line.trim()).filter(line => line && !line.startsWith('hint:'));
+  const specific = lines.filter(line => !line.startsWith('error: failed to push some refs'));
+  for (const prefix of ['remote: error:', 'fatal:', 'error:']) {
+    const cause = specific.find(line => line.startsWith(prefix));
+    if (cause) return cause;
+  }
+  return lines.at(-1) ?? '';
+}
+
 function gitMessage(command: string, stderr: string, exitCode: number | null, state: GitFailureState): string {
   const subcommand = state.subcommand ?? /^(?:git )?([a-z][a-z-]*)\b/u.exec(command)?.[1] ?? 'command';
-  const last = gitDiagnostic(stderr.split(/\r?\n/u).findLast(line => line.trim())?.trim() ?? '', state);
-  return `Git ${subcommand} ${gitEnding(exitCode, state)}${last ? ': ' + last : ''}${gitNotices(command, stderr, state)}`;
+  const cause = gitDiagnostic(gitCause(stderr), state).slice(0, 300);
+  return `Git ${subcommand} ${gitEnding(exitCode, state)}${cause ? ': ' + cause : ''}${gitNotices(command, stderr, state)}`;
 }
 
 export class GitError extends Error {

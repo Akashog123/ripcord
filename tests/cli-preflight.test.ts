@@ -20,6 +20,20 @@ it('recognizes an earlier transient Git diagnostic without changing ordinary err
   expect(temporaryFailure(new GitError('git push', 'permission denied\nthe command ended', 128))).toBe(false);
 });
 
+it.each(['tirion was not found in PATH', 'Stopped.', 'Stopped!', 'Stopped?'])('separates a preflight reason from its remedy: %s', async reason => {
+  await withDirectory(async cwd => {
+    await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));
+    const standIns = services(), io = terminal();
+    standIns.run.mockImplementation((command, args) => {
+      if (command === 'tirion') return Promise.reject(new Error(reason));
+      return Promise.resolve(command === 'gh' && args[0] === 'api' ? 'true' : '1.2.3');
+    });
+    expect(await preflight(cwd, {}, io.output, standIns)).toBe(false);
+    const end = /[.!?]$/u.test(reason) ? '' : '.';
+    expect(io.lines).toContain(`problem Tirion: ${reason}${end} Install Tirion or set TIRION_BIN.`);
+  });
+});
+
 it.each(['404 project not found', '401 invalid token', '403 forbidden'])('refuses a new night after a definite SonarQube no: %s', async reason => {
   await withDirectory(async cwd => {
     await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));

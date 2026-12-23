@@ -109,6 +109,7 @@ export class GitHub {
       catch (error) {
         const message = this.redact(error instanceof Error ? error.message : String(error));
         if (transient(error instanceof GitError ? error.stderr : message) || error instanceof GitError && (error.exitCode === null || now() - started >= 30_000)) throw new Retryable('GitHub git is unavailable');
+        if (error instanceof GitError) throw error;
         throw new Error(message);
       }
     }, this.options);

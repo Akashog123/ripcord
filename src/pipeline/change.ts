@@ -48,14 +48,23 @@ function timedSteps(context: PipelineContext, steps: readonly Step[], attempt: n
       return result;
     } catch (error) {
       emitStep(context, step.id, attempt, started, null, error);
-      if (error instanceof GitError) await evidence(context, `${step.id}-git-${context.tools.randomId()}`, {
-        command: error.command, stderr: error.stderr, exitCode: error.exitCode, timedOut: error.timedOut, aborted: error.aborted,
-      });
+      if (error instanceof GitError) await gitEvidence(context, step.id, error);
       if (error instanceof PullChanged) throw new Unavailable(error.message);
       if (error instanceof SnapshotRefused) throw new Verdict({ reason: error.message, step: step.id });
       throw error;
     }
   } }));
+}
+async function gitEvidence(context: PipelineContext, step: string, error: GitError): Promise<void> {
+  try {
+    await evidence(context, `${step}-git-${context.tools.randomId()}`, {
+      command: error.command, stderr: error.stderr, exitCode: error.exitCode, timedOut: error.timedOut, aborted: error.aborted,
+    });
+  } catch (failure) {
+    context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key, level: 'WARN', kind: 'git-evidence-failed',
+      message: context.tools.redact(`Git evidence could not be saved: ${failure instanceof Error ? failure.message : String(failure)}`),
+      data: { step } });
+  }
 }
 function failureReason(error: unknown): string {
   if (error instanceof Verdict) return reasonOf(error.evidence);

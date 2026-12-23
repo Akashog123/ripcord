@@ -15,6 +15,17 @@ test.each(['git', 'ps', 'powershell'])('names the missing program %s', name => {
   expect(() => findProgram(name, {})).toThrow(`${name} was not found in PATH`);
 });
 
+test('does not expose the local folder of a missing configured program', async () => {
+  const root = await temporary();
+  const name = process.platform === 'win32' ? 'tirion.exe' : 'tirion';
+  expect(() => findProgram(join(root, 'private-person', name), {})).toThrow(`${name} was not found at its configured path`);
+  try { findProgram(join(root, 'private-person', name), {}); }
+  catch (error) {
+    expect(String(error)).not.toContain(root);
+    expect(String(error)).not.toContain('private-person');
+  }
+});
+
 test('respects PATH order, case-insensitive variable names and Windows PATHEXT', async () => {
   const root = await temporary();
   const first = join(root, 'first');

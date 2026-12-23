@@ -97,7 +97,8 @@ async function checkSelected(app: ReturnType<typeof createOmega>, advisory: Publ
   const answers: Checked = [];
   const changes = names.map(name => ({ name, diff: chunks(diffs.get(name) ?? '') }));
   for (const batch of advisoryGroups(advisory, changes, 4)) {
-    answers.push(...advisoryCheckerSchema.parse(await question(app, false, { advisory, changes: batch })).changes);
+    const allowed = new Set(batch.map(change => change.name));
+    answers.push(...advisoryCheckerSchema.parse(await question(app, false, { advisory, changes: batch })).changes.filter(answer => allowed.has(answer.name)));
   }
   return answers;
 }
@@ -117,21 +118,26 @@ function advisoryGroups<T>(advisory: PublishedAdvisory, changes: T[], maximum: n
   return batches;
 }
 
+function readerChange(change: AdvisoryChange): AdvisoryChange & { moreFiles?: number } {
+  const files: string[] = [];
+  let size = 0;
+  for (const file of change.files) {
+    if (size + file.length > 3000 || files.length >= CREW_TASK_LIMITS.entries) break;
+    files.push(file);
+    size += file.length;
+  }
+  const moreFiles = change.files.length - files.length;
+  return { ...change, title: change.title.slice(0, 300), files, ...(moreFiles ? { moreFiles } : {}) };
+}
+
 function readerBatches(advisory: PublishedAdvisory, changes: AdvisoryChange[]): AdvisoryChange[][] {
-  const selected = changes.map(change => {
-    let entry = change;
-    while (!inputFits({ advisory, changes: [entry] }) && entry.files.length) {
-      entry = { ...entry, files: entry.files.slice(0, Math.floor(entry.files.length / 2)) };
-    }
-    return entry;
-  });
-  return advisoryGroups(advisory, selected);
+  return advisoryGroups(advisory, changes.map(readerChange));
 }
 
 async function selectedNames(app: ReturnType<typeof createOmega>, advisory: PublishedAdvisory, changes: AdvisoryChange[]): Promise<string[]> {
-  const allowed = new Set(changes.map(change => change.name));
   const names = new Set<string>();
   for (const batch of readerBatches(advisory, changes)) {
+    const allowed = new Set(batch.map(change => change.name));
     const reader = advisoryReaderSchema.parse(await question(app, true, { advisory, changes: batch }));
     for (const name of reader.names) if (allowed.has(name)) names.add(name);
   }

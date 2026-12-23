@@ -177,9 +177,9 @@ export async function listChanges({ hub, base, target, now = new Date() }: Histo
   for (let index = 0; index < pending.length; index++) {
     const entry = pending[index];
     if (!entry || seen.has(entry.info.commit)) continue;
-    if (entry.tooLarge || entry.files.reduce((size, file) => size + file.length + 1, 0) > maxChangedPathChars) { count('too-large'); continue; }
+    seen.add(entry.info.commit);
+    if (entry.tooLarge) { count('too-large'); continue; }
     const { info, files } = entry;
-    seen.add(info.commit);
     const pr = pullRequest(info.title);
     if (branchMerge(info, pr, target)) {
       count('branch-merge');
@@ -190,9 +190,10 @@ export async function listChanges({ hub, base, target, now = new Date() }: Histo
     const reason = exclusion(info, files, target, cutoff);
     if (reason) { count(reason); continue; }
     if (changes.length >= target.limit) { count('limit'); continue; }
+    if (files.reduce((size, file) => size + file.length + 1, 0) > maxChangedPathChars) { count('too-large'); continue; }
     const change = await boundedDescription(hub, info, target, files, pr);
-    if (change) changes.push(change);
-    else count('too-large');
+    if (!change) { count('too-large'); continue; }
+    changes.push(change);
   }
   return { changes, excluded };
 }

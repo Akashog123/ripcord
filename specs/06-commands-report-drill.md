@@ -19,7 +19,7 @@ that is ready to start. `bin` in `package.json` names `ripcord`.
 
 Exit codes: 0 fine, 1 failed, 2 wrong usage, 3 refused by a check, 130 stopped. Errors are one plain sentence with the
 next step, and no stack trace unless `RIPCORD_DEBUG=1`.
-For every command, a missing program prints `<name> was not found in PATH` and returns 1, including Git and process-listing tools in the drill.
+For every command, a missing program prints `<name> was not found in PATH` and returns 1, including Git and process-listing tools in the drill. For an absolute name, use `<base name> was not found at its configured path` without its local folder. Separate a preflight reason from its remedy with a full stop unless it already ends with `.`, `!` or `?`.
 
 **Supervisor.** `start` runs the night in a child process and starts it again when it dies without a clean end, at most 5
 times in an hour. The parent does nothing else and does not load Omega. This was needed: on the build computer 2 of
@@ -158,7 +158,7 @@ Order of the report:
    with the actual cap. Older stored reservation wording gets the same explanation without inventing a cap.
 7. **What the crew learned:** lessons with the changes that used them, only when present. Lesson facts use plain
    `c-<10 hex>` change names, not shift keys or attempt labels. Name the source change and title first, then the stored
-   lesson, including older `Earlier attempt: ... Later attempt: ...` text. Read lesson ids from the closed card's saved facts, including replayed plan results. Exclude crew call-cap refusals from this section
+   lesson, including older `Earlier attempt: ... Later attempt: ...` text. Read lesson ids from the closed card's saved facts, including replayed plan results. When reconstructing from the journal, join unique lesson ids across all attempts. Keep raw lesson ids internal; do not print a `Lessons used` line on cards. Exclude crew call-cap refusals from this section
    and from new lessons: they say nothing about how to write a rollback. Add `The planner read it before #7217.` only
    when the lesson was supplied to the planner for another change; do not claim that it helped. Never print `Used by none`. Shortened unchecked lists put `, and N more, listed under "Not checked"
    in the technical details.` before the final full stop.

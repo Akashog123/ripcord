@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { createGit } from '../src/git/git.js';
+import { createGit, GitError } from '../src/git/git.js';
 import { runProcess } from '../src/process/run-process.js';
 import { createRedactor } from '../src/redact.js';
 import { changeTitle, listChanges } from '../src/changes/history.js';
@@ -82,6 +82,60 @@ test('All changed paths count toward the command-line cap without hiding a norma
     expect(result.excluded['too-large']).toBe(1);
     expect(result.changes.map(entry => entry.commit)).toEqual([earlier.commit]);
     expect(run.mock.calls.some(([args]) => args.includes('diff') && args.includes(base) && args.includes('--unified=0'))).toBe(false);
+  });
+});
+
+test('A large branch merge keeps both side fixes and excludes only its oversized change', async () => {
+  await withRepo(async repo => {
+    const first = await repo.commit('first fix (#41)', { 'src/a.mjs': source(2), 'test/a.mjs': oldTest + ownTest });
+    const documents = Object.fromEntries(Array.from({ length: 200 }, (_, index) =>
+      [`docs/${String(index)}-${'long-document-name-'.repeat(5)}.md`, 'notes\n']));
+    const big = await repo.commit('large fix (#42)', { ...documents, 'src/a.mjs': source(3), 'test/a.mjs': oldTest + ownTest + '// large\n' });
+    const last = await repo.commit('second fix (#43)', { 'src/a.mjs': source(4), 'test/a.mjs': oldTest + ownTest + '// last\n' });
+    const merge = await repo.commit('Merge next', {}, [repo.initial, last]);
+    const run = repo.hub.git.run.bind(repo.hub.git);
+    vi.spyOn(repo.hub.git, 'run').mockImplementation(async (args, options) => {
+      const output = await run(args, options);
+      if (!args.includes(merge) || !args.some(arg => arg.startsWith('--format=%x00RIPCORD'))) return output;
+      const duplicate = await run(args.map(arg => {
+        if (arg === merge) return big;
+        return arg.startsWith('--max-count=') ? '--max-count=1' : arg;
+      }), options);
+      return output + duplicate;
+    });
+    const result = await listChanges({ hub: repo.hub, base: merge, target });
+    expect(result.changes.map(change => change.commit)).toEqual([last, first]);
+    expect(result.excluded['branch-merge']).toBe(1);
+    expect(result.excluded['too-large']).toBe(1);
+  });
+});
+
+test('An oversized history record reached twice is counted only once', async () => {
+  await withChange(async (repo, change) => {
+    const run = repo.hub.git.run.bind(repo.hub.git);
+    vi.spyOn(repo.hub.git, 'run').mockImplementation((args, options) => {
+      const skip = Number(args.find(arg => arg.startsWith('--skip='))?.slice(7) ?? 0);
+      if (args.some(arg => arg.startsWith('--format=%x00RIPCORD'))) {
+        if (skip < 2) return Promise.reject(new GitError('git log', 'output limit', 0));
+        return Promise.resolve('');
+      }
+      if (args.includes('--format=%H')) return Promise.resolve(change.commit);
+      return run(args, options);
+    });
+    const result = await listChanges({ hub: repo.hub, base: change.commit, target });
+    expect(result.changes).toEqual([]);
+    expect(result.excluded['too-large']).toBe(1);
+  });
+});
+
+test('An oversized chore keeps its title exclusion', async () => {
+  await withRepo(async repo => {
+    const documents = Object.fromEntries(Array.from({ length: 200 }, (_, index) =>
+      [`docs/${String(index)}-${'long-document-name-'.repeat(5)}.md`, 'notes\n']));
+    const base = await repo.commit('chore: many documents', { ...documents, 'src/a.mjs': source(2), 'test/a.mjs': oldTest + ownTest });
+    const result = await listChanges({ hub: repo.hub, base, target: { ...target, skipTitles: ['^chore:'] } });
+    expect(result.excluded['title']).toBe(1);
+    expect(result.excluded['too-large']).toBeUndefined();
   });
 });
 

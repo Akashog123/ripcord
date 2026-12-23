@@ -5,7 +5,7 @@ import { crewInputLimit } from '../src/crew/prompts.js';
 import { advisory, advisoryDiff } from './fixtures/advisories.js';
 import { change, crewWith, free } from './fixtures/crew-data.js';
 
-type Input = { advisory: { description: string | string[] }; changes: { name: string; files?: string[]; diff?: string[] }[] };
+type Input = { advisory: { description: string | string[] }; changes: { name: string; title?: string; files?: string[]; moreFiles?: number; diff?: string[] }[] };
 function inputOf(request: ScriptedModel['requests'][number]): Input {
   const text = request.messages.map(message => typeof message.content === 'string' ? message.content : '').join('\n');
   const json = /REPOSITORY_DATA_BEGIN_[^\n]+\n([\s\S]*?)\nREPOSITORY_DATA_END_/u.exec(text)?.[1];
@@ -34,6 +34,63 @@ const quote = '+const url = validateUrl(request.url);';
 const claim = (name: string) => ({ name, fixes: true, quote, why: 'Rejects malformed URLs.' });
 const changes = () => Array.from({ length: 100 }, (_, index) => ({ ...change(index + 1),
   files: Array.from({ length: 60 }, (_, file) => `src/${String(file)}-${'long-name-'.repeat(12)}.js`) }));
+
+it('limits reader titles and whole file names, reports omissions and leaves other inputs intact', async () => {
+  const entry = { ...change(), title: 'x'.repeat(500), files: Array.from({ length: 80 }, (_, index) => `src/${String(index)}-${'name'.repeat(25)}.js`) };
+  const ordinary = change(2);
+  const readers: Input[] = [];
+  const provider = functionModel({ id: 'test', ...free, respond: request => {
+    const input = inputOf(request);
+    expectInputFits(input);
+    readers.push(input);
+    return JSON.stringify({ names: [] });
+  } });
+  expect(await (await crewWith(provider)).matchAdvisory(advisory(), [entry, ordinary], vi.fn())).toEqual({ matches: [], unchecked: [] });
+  const submitted = readers[0]?.changes[0];
+  const files = submitted?.files ?? [];
+  expect(submitted?.title).toBe(entry.title.slice(0, 300));
+  expect(files.length).toBeGreaterThan(0);
+  expect(files.reduce((size, file) => size + file.length, 0)).toBeLessThanOrEqual(3000);
+  expect(files).toEqual(entry.files.slice(0, files.length));
+  expect(submitted?.moreFiles).toBe(entry.files.length - files.length);
+  expect(readers[0]?.changes[1]).not.toHaveProperty('moreFiles');
+  expect(entry.title).toHaveLength(500);
+  expect(entry.files).toHaveLength(80);
+});
+
+it('ignores reader names belonging to a different batch', async () => {
+  const entries = changes();
+  const last = entries.at(-1)?.name ?? '';
+  let readers = 0;
+  const provider = functionModel({ id: 'test', ...free, respond: request => {
+    if (request.agent.id !== 'advisory-reader') return JSON.stringify({ changes: [claim(last)] });
+    readers++;
+    const input = inputOf(request);
+    return JSON.stringify({ names: input.changes.some(entry => entry.name === last) ? [] : [last] });
+  } });
+  const read = vi.fn(() => Promise.resolve(advisoryDiff));
+  expect(await (await crewWith(provider)).matchAdvisory(advisory(), entries, read)).toEqual({ matches: [], unchecked: [] });
+  expect(readers).toBeGreaterThan(1);
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('ignores checker answers about names belonging to another group', async () => {
+  const entries = Array.from({ length: 4 }, (_, index) => change(index + 1));
+  const diff = advisoryDiff + '+' + '"'.repeat(12_000 - advisoryDiff.length - 2) + '\n';
+  let groups = 0;
+  const provider = functionModel({ id: 'test', ...free, respond: request => {
+    if (request.agent.id === 'advisory-reader') return JSON.stringify({ names: entries.map(entry => entry.name) });
+    const input = inputOf(request);
+    groups++;
+    const other = entries.find(entry => !input.changes.some(asked => asked.name === entry.name));
+    if (!other) throw new Error('Expected multiple checker groups');
+    return JSON.stringify({ changes: [{ ...claim(other.name), fixes: false }, ...input.changes.map(entry => claim(entry.name))] });
+  } });
+  expect(await (await crewWith(provider)).matchAdvisory(advisory(), entries, () => Promise.resolve(diff))).toEqual({
+    matches: entries.map(entry => ({ name: entry.name, quote, why: claim(entry.name).why })), unchecked: [],
+  });
+  expect(groups).toBeGreaterThan(1);
+});
 
 it('batches all 100 changes below the shared JSON limit and finds a fix in the last batch', async () => {
   const entries = changes();

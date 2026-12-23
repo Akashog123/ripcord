@@ -49,8 +49,8 @@ Ask the checker once more only for missing answers and unproved positive claims.
 and why, alongside unresolved reasons: `the checker gave no answer about <change>` or
 `it may have been fixed by <change>, but the quoted line is not in its diff`. A negative answer stays a plain no. All advisory text enters prompts through
 `quote` and `dataInstruction`. Use `advisory-reader` and `advisory-checker` as both agent names and task references.
-Reader batches, including the advisory, stay below the shared ranking limit of 56,000 JSON characters and Omega's limits on values and list entries; trim a single oversized change's file list rather than dropping the change.
-Join all batches' allowed names once before checking in groups of at most four that fit the same limits, retaining unresolved names in `unchecked` through the existing follow-up.
+Reader batches, including the advisory, stay below the shared ranking limit of 56,000 JSON characters and Omega's limits on values and list entries. Give the reader each title cut to 300 characters and at most 3,000 characters of whole file names, also respecting the list-entry limit. Include `moreFiles` with the omitted count only when files were omitted; leave the original change untouched.
+Accept only reader names in the batch asked, then join them once before checking in groups of at most four that fit the same limits. Accept checker answers only for names in that group, retaining unresolved names in `unchecked` through the existing follow-up. All questions for one advisory share the same four-minute limit.
 The reader looks first at the weeks before publication; a later change counts only if it closes a part still open.
 The checker excludes rewrites of already-safe code and unrelated tightening. Only schema validation failures after
 retries become `BadAdvisoryAnswer`. Programming faults pass on; outages and budget refusals keep their types.
@@ -108,7 +108,7 @@ Each file exports a function that returns the steps for `runSteps`, exactly as l
 step"). A step does one thing and returns small JSON: ids of commits, counts, names, at most 20 KB. Long evidence (full
 test output, Tirion's events) goes to `.ripcord/evidence/<shift>/<change>/`, and the step result holds the path.
 Flush each evidence file before renaming it into place. An unreadable evidence file affects only its card, which says
-`Its evidence could not be read.`; complete the other cards.
+`Its evidence could not be read.`; complete the other cards. If saving a Git failure's evidence fails, append a WARN event describing the failed write and pass on the original Git error, not the write error.
 - Dependencies come in one object `Tools` with interfaces for the hub, the workspace, the suite, Tirion, GitHub,
   SonarQube and the crew. Nothing in these files starts a process or reads the environment by itself.
 - Resolve the change's source and test paths on today's base once with `followFiles`. Use those paths for probe

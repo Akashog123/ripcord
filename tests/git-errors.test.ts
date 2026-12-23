@@ -19,6 +19,42 @@ it.each([
   expect(error.exitCode).toBe(exitCode);
 });
 
+it('shows the cause of an index.lock failure instead of its final advice', () => {
+  const gitDir = join(tmpdir(), 'private-repository', '.git');
+  const stderr = `fatal: Unable to create '${join(gitDir, 'index.lock')}': File exists.\n\nAnother git process seems to be running in this repository.\nhint: close your editor\nremove the file manually to continue.\n`;
+  const error = new GitError('git reset --hard', stderr, 128, { gitDir });
+  expect(error.message).toContain('fatal: Unable to create');
+  expect(error.message).toContain('File exists.');
+  expect(error.message).not.toContain('remove the file manually');
+  expect(error.message).not.toContain(gitDir);
+  expect(error.stderr).toBe(stderr);
+});
+
+it('prefers the remote refusal, skips generic push errors and caps the anonymized diagnostic', () => {
+  const cause = 'remote: error: GH013: Repository rule violations found';
+  const stderr = `error: failed to push some refs\nfatal: push refused\n${cause}\nremote: error: later detail\nhint: visit the repository\nadvice at the end`;
+  expect(new GitError('git push', stderr, 1).message).toBe(`Git push failed (exit 1): ${cause}`);
+  expect(new GitError('git push', 'error: failed to push some refs\nerror: specific cause\nhint: advice', 1).message)
+    .toContain('error: specific cause');
+  const gitDir = join(tmpdir(), 'repository-with-a-long-path', '.git');
+  const long = `fatal: ${gitDir}: ${'x'.repeat(400)}`;
+  expect(new GitError('git reset', long, 1, { gitDir }).message)
+    .toBe(`Git reset failed (exit 1): ${('fatal: the repository: ' + 'x'.repeat(400)).slice(0, 300)}`);
+});
+
+it('replaces only complete folders and includes the macOS private prefix', () => {
+  const gitDir = join(parse(resolve('hub.git')).root, 'work', 'ripcord');
+  const sibling = gitDir + '-old';
+  const error = new GitError('git reset', `fatal: '${sibling}', '${join(gitDir, 'index.lock')}'`, 1, { gitDir });
+  expect(error.message).not.toContain('the repository-old');
+  expect(error.message).toContain('ripcord-old');
+  expect(error.message).toContain('the repository');
+  if (process.platform !== 'win32') {
+    expect(new GitError('git reset', "fatal: '/private/work/ripcord/index.lock'", 1, { gitDir: '/work/ripcord' }).message)
+      .toBe("Git reset failed (exit 1): fatal: 'the repository/index.lock'");
+  }
+});
+
 it.each([false, true])('keeps a truncation notice without earlier diagnostics or command arguments, flagged=%s', truncated => {
   const stderr = 'earlier diagnostic\n[... output truncated ...]\nEND\n';
   const error = new GitError('git status --private-argument', stderr, 1, { truncated });
