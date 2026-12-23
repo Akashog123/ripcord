@@ -1,0 +1,288 @@
+2026-12-22T16:25:39+05:30 START    Shift 8219cbcc-0d6b-44be-b53f-0da4cb775da3 on Akashog123/fastify at ae312eea4e. Planned end 17:25. 2 workers, spending limit $25.00.
+2026-12-22T16:26:00+05:30 SURVEY   125 changes from the last 365 days. Left out: 171 without source files, 84 by title, 22 without tests, 7 branch merges, 52 outside the date range.
+2026-12-22T16:28:42+05:30 BASE     2,527 tests in 203 files before we start. 2 already fail, 0 are unstable. lint passes.
+2026-12-22T16:28:42+05:30 SKIPPED  #7273: Not checked: this undo changes installed packages.
+2026-12-22T16:28:42+05:30 SKIPPED  #7096: Not checked: this undo changes installed packages.
+2026-12-22T16:28:42+05:30 SKIPPED  #6716: Not checked: this undo changes installed packages.
+2026-12-22T16:28:42+05:30 SKIPPED  #6437: Not checked: this undo changes installed packages.
+2026-12-22T16:29:27+05:30 CANARY   SonarQube rejected our planted bug after 33 s, as it should.
+2026-12-22T16:30:05+05:30 PROBE    25 of 121 tried: Git can undo 18, 7 conflict.
+2026-12-22T16:30:38+05:30 PROBE    50 of 121 tried: Git can undo 37, 13 conflict.
+2026-12-22T16:30:39+05:30 ALIVE    54 min left. 121 open, 4 closed. $0.00 spent. 5.4 GB memory free.
+2026-12-22T16:31:08+05:30 PROBE    75 of 121 tried: Git can undo 46, 29 conflict.
+2026-12-22T16:31:36+05:30 PROBE    100 of 121 tried: Git can undo 52, 48 conflict.
+2026-12-22T16:32:00+05:30 PROBE    Git alone can undo 58 of 121 changes. 63 conflict, 0 have nothing left to undo.
+2026-12-22T16:33:08+05:30 RANK     The crew put #7095 first: Recent unreleased validation change; rollback conflicts and affects request handling.
+2026-12-22T16:33:08+05:30 TAKE     #7095 feat: reject body content types missing from route schema (#7095)
+2026-12-22T16:33:08+05:30 TAKE     #7299 feat!: move the serializerOpts option to schemaController.serializerOptions (#7299)
+2026-12-22T16:33:32+05:30 BRIEF    #7095 attempt 1: wrote the brief in 23 s, 4 files.
+2026-12-22T16:33:36+05:30 TIRION   #7095 attempt 1: writes the rollback.
+2026-12-22T16:33:53+05:30 BRIEF    #7299 attempt 1: wrote the brief in 44 s, 8 files.
+2026-12-22T16:33:56+05:30 TIRION   #7299 attempt 1: writes the rollback.
+2026-12-22T16:35:40+05:30 ALIVE    49 min left. 121 open, 4 closed. $0.10 spent, up to $7.00 more reserved. #7095: Tirion writes attempt 1 since 2 min. #7299: Tirion writes attempt 1 since 1 min. 2.2 GB memory free.
+2026-12-22T16:36:26+05:30 TIRION   #7095 attempt 1: wrote the rollback in 2 min 53 s, 4 files, 15 tool calls, session sess_71ad47c9a47b3064.
+2026-12-22T16:36:37+05:30 TIRION   #7299 attempt 1: wrote the rollback in 2 min 44 s, 8 files, 15 tool calls, session sess_edc8fa4f5f6eb14c.
+2026-12-22T16:37:58+05:30 TESTS    #7299 attempt 1: took back the change's test edits in 1 min 20 s.
+2026-12-22T16:38:12+05:30 TRACE    #7299 attempt 1: checked the remaining lines in 14 s, 0 left, 0 dropped, 0 untraceable.
+2026-12-22T16:38:20+05:30 TESTS    #7095 attempt 1: took back the change's test edits in 1 min 54 s.
+2026-12-22T16:38:31+05:30 TRACE    #7095 attempt 1: checked the remaining lines in 10 s, 0 left, 0 dropped, 0 untraceable.
+2026-12-22T16:40:31+05:30 SUITE    #7095 attempt 1: ran the witness and full suite in 2 min 0 s, the same tests as expected, 9 tests notice the undo, 2510 passed, 0 failed, 203 files.
+2026-12-22T16:40:35+05:30 SUITE    #7299 attempt 1: ran the witness and full suite in 2 min 22 s, the same tests as expected, 13 tests notice the undo, 2515 passed, 0 failed, 203 files.
+2026-12-22T16:40:40+05:30 ALIVE    44 min left. 121 open, 4 closed. $0.72 spent, up to $1.00 more reserved (1 call without a price). #7095: the inspector checks attempt 1 since 0 min. #7299: the inspector checks attempt 1 since 0 min. 5.8 GB memory free.
+2026-12-22T16:40:52+05:30 INSPECT  #7095 attempt 1: checked for losses in 20 s, no objection, saw the whole diff.
+2026-12-22T16:41:00+05:30 PR       #7095 attempt 1: published the pull request in 7 s, OPEN, https://github.com/Akashog123/fastify/pull/19.
+2026-12-22T16:41:08+05:30 INSPECT  #7299 attempt 1: checked for losses in 33 s, no objection, saw the whole diff.
+2026-12-22T16:41:16+05:30 PR       #7299 attempt 1: published the pull request in 7 s, OPEN, https://github.com/Akashog123/fastify/pull/20.
+2026-12-22T16:41:35+05:30 SONAR    #7095 attempt 1: checked the rollback in 35 s, quality gate OK.
+2026-12-22T16:41:36+05:30 READY    #7095: Tested rollback. 9 tests notice it, the other 2,516 give the same result as today. https://github.com/Akashog123/fastify/pull/19
+2026-12-22T16:41:38+05:30 TAKE     #7388 feat!: normalize body and response schema content type keys (#7388)
+2026-12-22T16:41:51+05:30 SONAR    #7299 attempt 1: checked the rollback in 35 s, quality gate OK.
+2026-12-22T16:41:52+05:30 READY    #7299: Tested rollback. 13 tests notice it, the other 2,515 give the same result as today. https://github.com/Akashog123/fastify/pull/20
+2026-12-22T16:41:55+05:30 TAKE     #7367 fix(schema): allow `false` as a body content type schema (#7367)
+2026-12-22T16:42:07+05:30 BRIEF    #7367 attempt 1: wrote the brief in 11 s, 1 file.
+2026-12-22T16:42:09+05:30 TIRION   #7367 attempt 1: writes the rollback.
+2026-12-22T16:43:03+05:30 TESTS    #7388 probe: the tests checked Git's rollback in 1 min 24 s, the same tests as expected, 18 tests notice the undo, 2506 passed, 0 failed, 203 files.
+2026-12-22T16:43:05+05:30 TIRION   #7367 attempt 1: wrote the rollback in 57 s, 1 file, 9 tool calls, session sess_d5c6066d9150b45f.
+2026-12-22T16:43:22+05:30 BRIEF    #7388 attempt 1: wrote the brief in 19 s, 5 files.
+2026-12-22T16:43:23+05:30 TIRION   #7388 attempt 1: writes the rollback.
+2026-12-22T16:45:30+05:30 RESUME   Shift 8219cbcc-0d6b-44be-b53f-0da4cb775da3: settled 2 interrupted reservations at their full amount, $3.00.
+2026-12-22T16:45:30+05:30 RESUME   RESUMING INTERRUPTED SHIFT 8219cbcc-0d6b-44be-b53f-0da4cb775da3
+2026-12-22T16:45:30+05:30 RESUME   #7388 continues at step 2 of 3 (rewrite) of write-1, 1 finished step will not run again
+2026-12-22T16:45:30+05:30 RESUME   #7367 continues at step 3 of 3 (tests) of write-1, 2 finished steps will not run again
+2026-12-22T16:45:50+05:30 TAKE     #7388 feat!: normalize body and response schema content type keys (#7388)
+2026-12-22T16:45:50+05:30 TAKE     #7367 fix(schema): allow `false` as a body content type schema (#7367)
+2026-12-22T16:45:53+05:30 TIRION   #7388 attempt 1: writes the rollback.
+2026-12-22T16:47:18+05:30 TESTS    #7367 attempt 1: took back the change's test edits in 1 min 26 s.
+2026-12-22T16:47:21+05:30 TRACE    #7367 attempt 1: checked the remaining lines in 3 s, 0 left, 0 dropped, 0 untraceable.
+2026-12-22T16:48:22+05:30 TIRION   #7388 attempt 1: wrote the rollback in 2 min 31 s, 5 files, 14 tool calls, session sess_d692aa359e01f531.
+2026-12-22T16:48:32+05:30 FAILED   #7367 attempt 1: broke 1 test of #7388, "Normalize a body content key mapped to a `false` schema".
+2026-12-22T16:48:43+05:30 BRIEF    #7367 attempt 2: wrote the brief in 10 s, 1 file.
+2026-12-22T16:48:46+05:30 TESTS    #7388 attempt 1: took back the change's test edits in 23 s.
+2026-12-22T16:48:46+05:30 TIRION   #7367 attempt 2: writes the rollback.
+2026-12-22T16:48:57+05:30 TRACE    #7388 attempt 1: checked the remaining lines in 10 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2026-12-22T16:50:06+05:30 TIRION   #7367 attempt 2: wrote the rollback in 1 min 23 s, 1 file, 9 tool calls, session sess_a03c366105cf3d9a.
+2026-12-22T16:50:30+05:30 ALIVE    35 min left. 119 open, 6 closed. $4.40 spent, up to $4.25 more reserved. #7388: the test suite runs attempt 1 since 1 min. #7367: test edits are taken back attempt 2 since 0 min. 4.6 GB memory free.
+2026-12-22T16:50:37+05:30 SUITE    #7388 attempt 1: ran the witness and full suite in 1 min 40 s, the same tests as expected, 18 tests notice the undo, 2506 passed, 0 failed, 203 files.
+2026-12-22T16:50:43+05:30 FAILED   #7388 attempt 1: inspect could not finish in 5 s: The crew call exceeded its reservation.
+2026-12-22T16:50:59+05:30 BRIEF    #7388 attempt 2: wrote the brief in 15 s, 5 files.
+2026-12-22T16:51:01+05:30 TIRION   #7388 attempt 2: writes the rollback.
+2026-12-22T16:51:20+05:30 TESTS    #7367 attempt 2: took back the change's test edits in 1 min 14 s.
+2026-12-22T16:51:23+05:30 TRACE    #7367 attempt 2: checked the remaining lines in 2 s, 0 left, 0 dropped, 0 untraceable.
+2026-12-22T16:52:26+05:30 FAILED   #7367 attempt 2: broke 1 test of #7388, "Normalize a body content key mapped to a `false` schema".
+2026-12-22T16:52:27+05:30 TANGLED  #7367: Undo #7388 first: its tests fail without this change.
+2026-12-22T16:52:32+05:30 TAKE     #7356 perf: keep route contexts on a single hidden class (#7356)
+2026-12-22T16:52:41+05:30 BRIEF    #7356 attempt 1: wrote the brief in 8 s, 1 file.
+2026-12-22T16:52:42+05:30 TIRION   #7356 attempt 1: writes the rollback.
+2026-12-22T16:53:12+05:30 TIRION   #7388 attempt 2: wrote the rollback in 2 min 13 s, 5 files, 15 tool calls, session sess_ffbf8db87e544c58.
+2026-12-22T16:53:23+05:30 TESTS    #7388 attempt 2: took back the change's test edits in 11 s.
+2026-12-22T16:53:30+05:30 TRACE    #7388 attempt 2: checked the remaining lines in 6 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2026-12-22T16:54:19+05:30 TIRION   #7356 attempt 1: wrote the rollback in 1 min 38 s, 1 file, 10 tool calls, session sess_668734774fe77e26.
+2026-12-22T16:54:56+05:30 SUITE    #7388 attempt 2: ran the witness and full suite in 1 min 26 s, the same tests as expected, 18 tests notice the undo, 2506 passed, 0 failed, 203 files.
+2026-12-22T16:55:05+05:30 INSPECT  #7388 attempt 2: checked for losses in 9 s, no objection, saw the whole diff.
+2026-12-22T16:55:13+05:30 TESTS    #7356 attempt 1: took back the change's test edits in 53 s.
+2026-12-22T16:55:14+05:30 PR       #7388 attempt 2: published the pull request in 8 s, OPEN, https://github.com/Akashog123/fastify/pull/21.
+2026-12-22T16:55:15+05:30 TRACE    #7356 attempt 1: checked the remaining lines in 2 s, 0 left, 1 dropped, 0 untraceable.
+2026-12-22T16:55:31+05:30 ALIVE    30 min left. 118 open, 7 closed. $4.87 spent, up to $2.25 more reserved. #7388: SonarQube checks attempt 2 since 0 min. #7356: the test suite runs attempt 1 since 0 min. 5.1 GB memory free.
+2026-12-22T16:55:51+05:30 SONAR    #7388 attempt 2: checked the rollback in 36 s, quality gate OK.
+2026-12-22T16:55:52+05:30 READY    #7388: Tested rollback. 18 tests notice it, the other 2,507 give the same result as today. https://github.com/Akashog123/fastify/pull/21
+2026-12-22T16:55:56+05:30 TAKE     #7097 feat!: enable routerOptions.compile by default (#7097)
+2026-12-22T16:56:01+05:30 SUITE    #7356 attempt 1: ran the witness and full suite in 46 s, the same tests as expected, 1 test notices the undo, 2518 passed, 0 failed, 203 files.
+2026-12-22T16:56:14+05:30 INSPECT  #7356 attempt 1: checked for losses in 13 s, no objection, saw the whole diff.
+2026-12-22T16:56:23+05:30 PR       #7356 attempt 1: published the pull request in 8 s, OPEN, https://github.com/Akashog123/fastify/pull/22.
+2026-12-22T16:56:43+05:30 TESTS    #7097 probe: the tests checked Git's rollback in 47 s, the same tests as expected, 3 tests notice the undo, 2518 passed, 0 failed, 203 files.
+2026-12-22T16:56:56+05:30 BRIEF    #7097 attempt 1: wrote the brief in 12 s, 2 files.
+2026-12-22T16:56:58+05:30 TIRION   #7097 attempt 1: writes the rollback.
+2026-12-22T16:57:00+05:30 SONAR    #7356 attempt 1: checked the rollback in 36 s, quality gate OK.
+2026-12-22T16:57:01+05:30 READY    #7356: Tested rollback. 1 test notices it, the other 2,526 give the same result as today. https://github.com/Akashog123/fastify/pull/22
+2026-12-22T16:57:04+05:30 TAKE     6866f50c18 Coalesce small chunks as they arrive while reading a request body so the memory retained by a ...
+2026-12-22T16:57:18+05:30 BRIEF    6866f50c18 attempt 1: wrote the brief in 14 s, 1 file.
+2026-12-22T16:57:20+05:30 TIRION   6866f50c18 attempt 1: writes the rollback.
+2026-12-22T16:57:59+05:30 TIRION   #7097 attempt 1: wrote the rollback in 1 min 2 s, 2 files, 9 tool calls, session sess_aa9e98a34681f7d8.
+2026-12-22T16:58:11+05:30 TESTS    #7097 attempt 1: took back the change's test edits in 11 s.
+2026-12-22T16:58:16+05:30 TRACE    #7097 attempt 1: checked the remaining lines in 4 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2026-12-22T16:58:51+05:30 TIRION   6866f50c18 attempt 1: wrote the rollback in 1 min 32 s, 1 file, 9 tool calls, session sess_b27de6c61fae92ce.
+2026-12-22T16:59:33+05:30 SUITE    #7097 attempt 1: ran the witness and full suite in 1 min 17 s, the same tests as expected, 3 tests notice the undo, 2518 passed, 0 failed, 203 files.
+2026-12-22T16:59:42+05:30 INSPECT  #7097 attempt 1: checked for losses in 9 s, no objection, saw the whole diff.
+2026-12-22T16:59:50+05:30 WARN     The model server is overloaded
+2026-12-22T16:59:50+05:30 WARN     6866f50c18 attempt 1: tests could not finish in 58 s: The model server is overloaded.
+2026-12-22T16:59:50+05:30 WARN     The model server is overloaded. 6866f50c18 waits 7 min.
+2026-12-22T16:59:51+05:30 ERROR    The model server is overloaded
+2026-12-22T16:59:51+05:30 TAKE     #7243 fix(logger): route all internal log lines through LogController (#7243)
+2026-12-22T16:59:51+05:30 PR       #7097 attempt 1: published the pull request in 9 s, OPEN, https://github.com/Akashog123/fastify/pull/23.
+2026-12-22T17:00:25+05:30 BRIEF    #7243 attempt 1: wrote the brief in 33 s, 10 files.
+2026-12-22T17:00:27+05:30 TIRION   #7243 attempt 1: writes the rollback.
+2026-12-22T17:00:28+05:30 SONAR    #7097 attempt 1: checked the rollback in 37 s, quality gate OK.
+2026-12-22T17:00:29+05:30 READY    #7097: Tested rollback. 3 tests notice it, the other 2,523 give the same result as today. https://github.com/Akashog123/fastify/pull/23
+2026-12-22T17:00:32+05:30 ALIVE    25 min left. 115 open, 10 closed. $5.20 spent, up to $3.50 more reserved. #7097: working since 0 min. #7243: Tirion writes attempt 1 since 0 min. 3.7 GB memory free.
+2026-12-22T17:00:36+05:30 TAKE     #7380 perf: do not read req.headers in the route handler (#7380)
+2026-12-22T17:01:31+05:30 TESTS    #7380 probe: the tests checked Git's rollback in 55 s, the same tests as expected, 1 test notices the undo, 2517 passed, 0 failed, 202 files.
+2026-12-22T17:01:51+05:30 BRIEF    #7380 attempt 1: wrote the brief in 19 s, 4 files.
+2026-12-22T17:01:53+05:30 TIRION   #7380 attempt 1: writes the rollback.
+2026-12-22T17:02:31+05:30 TIRION   #7243 attempt 1: wrote the rollback in 2 min 6 s, 3 files, 20 tool calls, session sess_950c147a328e48c8.
+2026-12-22T17:02:56+05:30 TESTS    #7243 attempt 1: took back the change's test edits in 25 s.
+2026-12-22T17:03:24+05:30 TRACE    #7243 attempt 1: checked the remaining lines in 27 s, 0 left, 2 dropped, 0 untraceable.
+2026-12-22T17:04:12+05:30 TIRION   #7380 attempt 1: wrote the rollback in 2 min 20 s, 4 files, 13 tool calls, session sess_e74ec17814ebc3e5.
+2026-12-22T17:04:25+05:30 TESTS    #7380 attempt 1: took back the change's test edits in 13 s.
+2026-12-22T17:04:38+05:30 TRACE    #7380 attempt 1: checked the remaining lines in 13 s, 0 left, 0 dropped, 0 untraceable, identical to Git's undo.
+2026-12-22T17:05:32+05:30 ALIVE    20 min left. 115 open, 10 closed. $5.57 spent, up to $4.00 more reserved. #7243: the test suite runs attempt 1 since 2 min. #7380: the test suite runs attempt 1 since 0 min. 2.7 GB memory free.
+2026-12-22T17:06:43+05:30 SUITE    #7243 attempt 1: ran the witness and full suite in 3 min 19 s, the same tests as expected, 21 tests notice the undo, 2487 passed, 0 failed, 202 files.
+2026-12-22T17:06:45+05:30 SUITE    #7380 attempt 1: ran the witness and full suite in 2 min 6 s, the same tests as expected, 1 test notices the undo, 2517 passed, 0 failed, 202 files.
+2026-12-22T17:06:49+05:30 FAILED   #7243 attempt 1: inspect could not finish in 5 s: The crew call exceeded its reservation.
+2026-12-22T17:06:55+05:30 INSPECT  #7380 attempt 1: checked for losses in 10 s, no objection, saw the whole diff.
+2026-12-22T17:07:04+05:30 PR       #7380 attempt 1: published the pull request in 8 s, OPEN, https://github.com/Akashog123/fastify/pull/24.
+2026-12-22T17:07:16+05:30 BRIEF    #7243 attempt 2: wrote the brief in 27 s, 10 files.
+2026-12-22T17:07:18+05:30 TIRION   #7243 attempt 2: writes the rollback.
+2026-12-22T17:07:46+05:30 SONAR    #7380 attempt 1: checked the rollback in 42 s, quality gate OK.
+2026-12-22T17:07:47+05:30 READY    #7380: Tested rollback. 1 test notices it, the other 2,525 give the same result as today. https://github.com/Akashog123/fastify/pull/24
+2026-12-22T17:07:51+05:30 TAKE     6866f50c18 Coalesce small chunks as they arrive while reading a request body so the memory retained by a ...
+2026-12-22T17:08:49+05:30 TESTS    6866f50c18 attempt 1: took back the change's test edits in 58 s.
+2026-12-22T17:08:53+05:30 TRACE    6866f50c18 attempt 1: checked the remaining lines in 3 s, 0 left, 0 dropped, 0 untraceable.
+2026-12-22T17:09:48+05:30 SUITE    6866f50c18 attempt 1: ran the witness and full suite in 55 s, the same tests as expected, 1 test notices the undo, 2517 passed, 0 failed, 203 files.
+2026-12-22T17:10:02+05:30 INSPECT  6866f50c18 attempt 1: checked for losses in 14 s, no objection, saw the whole diff.
+2026-12-22T17:10:11+05:30 PR       6866f50c18 attempt 1: published the pull request in 8 s, OPEN, https://github.com/Akashog123/fastify/pull/25.
+2026-12-22T17:10:19+05:30 TIRION   #7243 attempt 2: wrote the rollback in 3 min 2 s, 3 files, 24 tool calls, session sess_218f9f4930ac74be.
+2026-12-22T17:10:33+05:30 ALIVE    15 min left. 114 open, 11 closed. $6.10 spent, up to $4.00 more reserved. #7243: test edits are taken back attempt 2 since 0 min. 6866f50c18: SonarQube checks attempt 1 since 0 min. 4.6 GB memory free.
+2026-12-22T17:10:35+05:30 TESTS    #7243 attempt 2: took back the change's test edits in 16 s.
+2026-12-22T17:10:52+05:30 TRACE    #7243 attempt 2: checked the remaining lines in 16 s, 0 left, 2 dropped, 0 untraceable.
+2026-12-22T17:13:10+05:30 SUITE    #7243 attempt 2: ran the witness and full suite in 2 min 18 s, the same tests as expected, 21 tests notice the undo, 2487 passed, 0 failed, 202 files.
+2026-12-22T17:13:15+05:30 FAILED   #7243 attempt 2: inspect could not finish in 5 s: The crew call exceeded its reservation.
+2026-12-22T17:13:16+05:30 GAVE UP  #7243: We could not do it: The crew call exceeded its reservation
+2026-12-22T17:13:18+05:30 WAIT     6866f50c18 attempt 1: SonarQube has no result for this commit, so the pull request was closed and reopened to ask again.
+2026-12-22T17:13:20+05:30 TAKE     #7217 fix: reject a handlerTimeout above the Node.js timer limit (#7217)
+2026-12-22T17:13:33+05:30 BRIEF    #7217 attempt 1: wrote the brief in 12 s, 4 files.
+2026-12-22T17:13:35+05:30 TIRION   #7217 attempt 1: writes the rollback.
+2026-12-22T17:13:47+05:30 SONAR    6866f50c18 attempt 1: checked the rollback in 3 min 35 s, quality gate OK.
+2026-12-22T17:13:48+05:30 FLAW     6866f50c18: Do not undo: a known flaw comes back.
+2026-12-22T17:13:52+05:30 TAKE     #7132 feat!: fail closed when a response content type is not declared in the content map (#7132)
+2026-12-22T17:14:02+05:30 BRIEF    #7132 attempt 1: wrote the brief in 10 s, 2 files.
+2026-12-22T17:14:04+05:30 TIRION   #7132 attempt 1: writes the rollback.
+2026-12-22T17:15:15+05:30 TIRION   #7132 attempt 1: wrote the rollback in 1 min 12 s, 2 files, 14 tool calls, session sess_7a85b975faac702c.
+2026-12-22T17:15:23+05:30 TESTS    #7132 attempt 1: took back the change's test edits in 8 s.
+2026-12-22T17:15:27+05:30 TIRION   #7217 attempt 1: wrote the rollback in 1 min 53 s, 1 file, 12 tool calls, session sess_c02e84498c48ef10.
+2026-12-22T17:15:31+05:30 TRACE    #7132 attempt 1: checked the remaining lines in 8 s, 0 left, 2 dropped, 0 untraceable.
+2026-12-22T17:15:33+05:30 ALIVE    9 min left. 112 open, 13 closed. $6.47 spent, up to $4.00 more reserved. #7217: test edits are taken back attempt 1 since 0 min. #7132: the test suite runs attempt 1 since 0 min. 4.1 GB memory free.
+2026-12-22T17:15:49+05:30 TESTS    #7217 attempt 1: took back the change's test edits in 22 s.
+2026-12-22T17:16:21+05:30 TRACE    #7217 attempt 1: checked the remaining lines in 31 s, 0 left, 1 dropped, 0 untraceable.
+2026-12-22T17:18:00+05:30 SUITE    #7217 attempt 1: ran the witness and full suite in 1 min 39 s, the same tests as expected, 2 tests notice the undo, 2517 passed, 0 failed, 203 files.
+2026-12-22T17:18:00+05:30 SUITE    #7132 attempt 1: ran the witness and full suite in 2 min 28 s, the same tests as expected, 2 tests notice the undo, 2516 passed, 0 failed, 203 files.
+2026-12-22T17:18:12+05:30 INSPECT  #7217 attempt 1: checked for losses in 11 s, no objection, saw the whole diff.
+2026-12-22T17:18:21+05:30 PR       #7217 attempt 1: published the pull request in 9 s, OPEN, https://github.com/Akashog123/fastify/pull/26.
+2026-12-22T17:18:27+05:30 INSPECT  #7132 attempt 1: checked for losses in 26 s, no objection, saw the whole diff.
+2026-12-22T17:18:36+05:30 PR       #7132 attempt 1: published the pull request in 8 s, OPEN, https://github.com/Akashog123/fastify/pull/27.
+2026-12-22T17:18:57+05:30 SONAR    #7217 attempt 1: checked the rollback in 36 s, quality gate OK.
+2026-12-22T17:18:58+05:30 READY    #7217: Tested rollback. 2 tests notice it, the other 2,525 give the same result as today. https://github.com/Akashog123/fastify/pull/26
+2026-12-22T17:19:08+05:30 SONAR    #7132 attempt 1: checked the rollback in 32 s, quality gate OK.
+2026-12-22T17:19:09+05:30 READY    #7132: Tested rollback. 2 tests notice it, the other 2,523 give the same result as today. https://github.com/Akashog123/fastify/pull/27
+2026-12-22T17:20:33+05:30 ALIVE    4 min left. 110 open, 15 closed. $6.59 spent. 4.3 GB memory free.
+2026-12-22T17:25:34+05:30 ALIVE    0 min left. 110 open, 15 closed. $6.59 spent. 5.5 GB memory free.
+2026-12-22T17:25:35+05:30 SKIPPED  #7381: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:35+05:30 SKIPPED  028b4ef3bb: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:35+05:30 SKIPPED  35c3237573: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:36+05:30 SKIPPED  #7343: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:36+05:30 SKIPPED  #6929: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:36+05:30 SKIPPED  #7049: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:36+05:30 SKIPPED  #7027: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:37+05:30 SKIPPED  13d61c5fda: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:37+05:30 SKIPPED  #7018: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:38+05:30 SKIPPED  #7357: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:38+05:30 SKIPPED  #7012: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:38+05:30 SKIPPED  a34c3e530f: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:39+05:30 SKIPPED  #7366: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:39+05:30 SKIPPED  0c170ca13f: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:39+05:30 SKIPPED  3aa8dfd729: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:40+05:30 SKIPPED  #7365: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:40+05:30 SKIPPED  9493c0fb71: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:40+05:30 SKIPPED  af079bd4c6: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:41+05:30 SKIPPED  #7358: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:41+05:30 SKIPPED  #6942: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:41+05:30 SKIPPED  #6932: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:41+05:30 SKIPPED  9132a24c55: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:41+05:30 SKIPPED  #6911: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:42+05:30 SKIPPED  #6909: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:42+05:30 SKIPPED  #7287: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:43+05:30 SKIPPED  #6912: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:43+05:30 SKIPPED  #6913: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:43+05:30 SKIPPED  54af3f2ad6: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:43+05:30 SKIPPED  #6908: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:44+05:30 SKIPPED  #6915: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:44+05:30 SKIPPED  #7295: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:44+05:30 SKIPPED  #6897: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:45+05:30 SKIPPED  #6845: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:45+05:30 SKIPPED  #6990: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:45+05:30 SKIPPED  #6879: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:46+05:30 SKIPPED  #6865: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:46+05:30 SKIPPED  #7270: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:46+05:30 SKIPPED  #6881: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:46+05:30 SKIPPED  #6854: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:46+05:30 SKIPPED  #7250: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:47+05:30 SKIPPED  #6832: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:47+05:30 SKIPPED  #6680: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:47+05:30 SKIPPED  #7233: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:48+05:30 SKIPPED  #6831: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:48+05:30 SKIPPED  #6830: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:48+05:30 SKIPPED  7e0c8febb2: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:48+05:30 SKIPPED  #6580: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:49+05:30 SKIPPED  #6753: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:49+05:30 SKIPPED  #7155: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:49+05:30 SKIPPED  #6799: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:49+05:30 SKIPPED  #6774: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:50+05:30 SKIPPED  #7183: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:50+05:30 SKIPPED  #6746: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:51+05:30 SKIPPED  #6458: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:51+05:30 SKIPPED  #7124: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:51+05:30 SKIPPED  #6684: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:51+05:30 SKIPPED  #6665: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:51+05:30 SKIPPED  5c1f3935e4: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:51+05:30 SKIPPED  #6685: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:52+05:30 SKIPPED  #6523: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:52+05:30 SKIPPED  #6842: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:52+05:30 SKIPPED  #6653: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:53+05:30 SKIPPED  3ce3ae6752: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:53+05:30 SKIPPED  #7121: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:53+05:30 SKIPPED  #6613: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:53+05:30 SKIPPED  #6603: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:53+05:30 SKIPPED  #7057: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:54+05:30 SKIPPED  4e1db5bd00: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:54+05:30 SKIPPED  #6589: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:54+05:30 SKIPPED  #7118: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:54+05:30 SKIPPED  #6521: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:54+05:30 SKIPPED  #6514: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:55+05:30 SKIPPED  #7089: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:55+05:30 SKIPPED  #6515: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:56+05:30 SKIPPED  eb11156396: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:56+05:30 SKIPPED  #6953: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:56+05:30 SKIPPED  #6444: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:56+05:30 SKIPPED  #5732: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:56+05:30 SKIPPED  #7068: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:56+05:30 SKIPPED  #6432: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:56+05:30 SKIPPED  #6392: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:57+05:30 SKIPPED  #7054: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:57+05:30 SKIPPED  #6420: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:58+05:30 SKIPPED  #7001: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:58+05:30 SKIPPED  #7056: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:58+05:30 SKIPPED  #6975: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:58+05:30 SKIPPED  #6901: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:58+05:30 SKIPPED  #6963: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:58+05:30 SKIPPED  #7039: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:59+05:30 SKIPPED  d66ebd121c: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:59+05:30 SKIPPED  #6965: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:59+05:30 SKIPPED  #6719: Not checked: the night ended before all checks finished.
+2026-12-22T17:25:59+05:30 SKIPPED  #6940: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:00+05:30 SKIPPED  #6860: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:00+05:30 SKIPPED  #6846: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:00+05:30 SKIPPED  #6892: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:00+05:30 SKIPPED  #6910: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:00+05:30 SKIPPED  #6889: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:01+05:30 SKIPPED  #6888: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:01+05:30 SKIPPED  #6483: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:01+05:30 SKIPPED  #6838: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:01+05:30 SKIPPED  #6810: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:01+05:30 SKIPPED  #6803: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:02+05:30 SKIPPED  #6714: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:02+05:30 SKIPPED  #6657: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:02+05:30 SKIPPED  #6678: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:02+05:30 SKIPPED  #6669: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:03+05:30 SKIPPED  #6676: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:03+05:30 SKIPPED  67f6c9b32c: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:03+05:30 SKIPPED  #6528: Not checked: the night ended before all checks finished.
+2026-12-22T17:26:10+05:30 END      The planned end was reached. 8 ready, 1 needs other undos first, 1 would bring back a known flaw, 1 given up, 114 not checked. Report: runs/MORNING_REPORT.md
