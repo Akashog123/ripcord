@@ -14,7 +14,8 @@ keep.
 ## When is a rollback ready?
 
 Code decides. Every line below is a check with stored evidence, and all of them must hold for one commit:
-1. **Written by Tirion** on today's main, only in the source files the change touched or that are in conflict.
+1. **Written by Tirion** on today's main, only in the source files the change touched or that are in conflict,
+   following later renames to today's paths for both source and tests.
 2. **No trace:** `git blame` finds no line of the undone change left in those files. Lines of later changes that the
    rollback removed are counted by change and shown on the card.
 3. **The witness:** today's own tests notice. At least one test fails on the rolled-back source that passes again once
@@ -23,7 +24,11 @@ Code decides. Every line below is a check with stored evidence, and all of them 
    Tests that already fail on the base commit are listed, never hidden.
 5. **Not refuted:** an independent Omega agent looked for a concrete loss and found none. It can only reject.
 6. **SonarQube** analysed the pull request at exactly this commit, and its quality gate is OK.
-7. **No known flaw comes back:** the change is not the fix of a published security advisory.
+7. **No known flaw comes back:** the change is not the fix of a published security advisory. Read the target's
+   published advisories, compare them with the changes using the advisory reader and checker, and prove each match
+   against a changed source line. Also treat a direct, non-merge commit within 14 days before publication as a likely
+   fix when at least half the listed changes have pull request numbers. Keep message and added-code evidence too.
+   An unreadable advisory list stops the survey; an advisory the crew could not compare is named in the report.
 
 This is evidence from the repository's own checks. It is not a promise that production is safe, and no text may
 say so. Never write "proven", "guaranteed" or "safe".
@@ -47,7 +52,7 @@ is closed again after the check.
 | `ready` | Tested rollback | all seven checks hold |
 | `unwitnessed` | Rollback, but no test shows a difference | equal to Git's exact reverse patch, checks 4 to 7 hold, no test notices |
 | `tangled` | Undo these first | the last attempt is red only in tests that later changes wrote; they are named |
-| `brings_back` | Do not undo: a known flaw comes back | the change names an advisory (GHSA or CVE) or matches a configured pattern; or SonarQube reports a bug or vulnerability in the last attempt |
+| `brings_back` | Do not undo: a known flaw comes back; for `crew`, this change fixed a published flaw; for `date`, this looks like a security fix | message or code evidence, a proved crew match to a published advisory, the direct-commit date rule, or a SonarQube bug or vulnerability in the last attempt; the pull request stays a draft |
 | `gave_up` | We could not do it | attempts ran out for any other reason; the last reason is kept |
 | `not_checked` | Not checked | the night ended, a service was down, a step crashed five times, or the undo changes packages |
 
@@ -55,8 +60,13 @@ Every change that was in scope gets exactly one outcome. The report also says ho
 
 ## The night
 
-1. **Survey** (code): fetch, pin the base commit, list the recent changes (spec 03). Measure the baseline. Open the
-   canary.
+1. **Survey** (code): fetch, pin the base commit, list the recent changes (spec 03) and read published advisories
+   from `advisoriesFrom` (default `repo`). Measure the baseline. Before probes, compare advisories in their own
+   durable item, with a separate epoch per GHSA id and only open, pending changes. Do the same for changes found later in the night.
+   A bad advisory is named as unchecked and never stops the night; outages retry for at most about 30 minutes from item creation,
+   stopping each pass after two consecutive outages. Budget exhaustion and abort still stop work. Save proved quotes and reasons;
+   close the item, record the whole fetched id union and update change evidence atomically. New advisories not compared with
+   older changes are named as unchecked too. Open the canary.
 2. **Probe** (code, every change): let Git try, and say clean, conflict or gone. This takes under a second for each
    change, so every change has a first fact within minutes.
 3. **Rank** (Omega crew): order the changes with those facts. Newest first when the model is down. Code mixes in one
@@ -98,7 +108,10 @@ in the hub, kept under `refs/ripcord/...`; a step result holds its id. Each chec
 1. `trace`: check 2, on `final-<n>`.
 2. `suite`: runs A and B, which give checks 3 and 4.
 3. `inspect`: check 5.
-4. `publish`: push `final-<n>` and open or update the one pull request on the fork.
+4. `publish`: push `final-<n>` and open or update the one pull request on the fork. Replace an existing branch only
+   when its head has the exact `Ripcord-Change: <change commit>` trailer and Ripcord's own committer; never overwrite a person's commit.
+   Before pushing, check this branch's newest request in every state. A merge, or a person's closure during this night,
+   stops the change as `not_checked`, without pushing or opening another request.
 5. `sonar`: check 6. Store the gate, its conditions, the number of new lines it judged, and the new issues.
 
 A failed check is a verdict: its evidence goes to the next attempt. A service that is down is not a verdict: the
@@ -128,7 +141,7 @@ the trace id.
 
 ## Lessons
 
-When an attempt fails and a later one succeeds, save one lesson: the files, what failed and what helped. The Planner
+When an attempt fails and a later one succeeds, save one lesson: the files under today's names, what failed and what helped. The Planner
 gets the lessons that share a file with its change. The card names the lessons that were used.
 
 ## The card
@@ -138,6 +151,8 @@ One per change, written by code from the ledger, the journal and Git. In this or
 2. The advisory, when there is one.
 3. **Comes back if you undo this:** the names of the tests that notice.
 4. **Read these lines:** lines Tirion wrote that exist neither on main nor before the change. Usually none.
+   Group them by file under `Read these lines in <file>, new in this rollback:`, as numbered code rows.
+   Show at most 12 rows in total, then `and N more`.
 5. **Also lost:** lines of later changes that the rollback removed, by change.
 6. For a control change: identical to Git's reverse patch, or the difference.
 7. SonarQube: the gate, how many new lines it judged, new issues.
@@ -151,8 +166,15 @@ One per change, written by code from the ledger, the journal and Git. In this or
 - `ripcord show <change>`: the card.
 - `ripcord undo <change>`: prints the card, then checks again: the pull request's head is the commit we verified,
   SonarQube says OK for it, and main is still the base commit. When main has moved, it builds the merge result in a new
-  folder and runs the suite first. Then a person types the name of the change (and the advisory, when there is one),
+  folder, measures today's main first (including its known red and unstable tests), then runs the suite on the merge
+  against that baseline, allowing the card's own removed tests and stored accepted recounts.
+  Failure to remove that folder is a separate warning, never a replacement for a failed check or a refusal by itself.
+  Then a person types the name of the change (and the advisory, when there is one),
   and only then the pull request on the fork is merged. Any failed check stops it with the reason.
+  If the report's stored facts show changed lines of a later security fix, print its card warning before confirmation and before any GitHub mutation.
+  Refuse `--yes` with exit 3 and `This rollback changes lines of a security fix; run npx ripcord undo without --yes and type the change name in a terminal.`
+  Without an `advisories-known` event, a ready card says `Published advisories: that night did not compare them with its changes`;
+  refuse `--yes` and require the typed change name, while still listing advisories published since the shift start.
 
 ## Limits it states openly
 

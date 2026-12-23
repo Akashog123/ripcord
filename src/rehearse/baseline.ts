@@ -2,6 +2,7 @@ import { dirname, join } from 'node:path';
 import { runChecks, type CheckResult } from './checks.js';
 import type { Hub } from '../git/hub.js';
 import { Verdict } from '../durable/errors.js';
+import type { Recounted } from './own-tests.js';
 import { failureSignature, testKey, type TestRecord } from './events.js';
 import { runSuite, type FileResult, type SuiteOptions, type SuiteResult } from './suite.js';
 
@@ -105,6 +106,53 @@ function testDifference(before: TestRecord, after: TestRecord | undefined): Diff
   return undefined;
 }
 
+function recountedNames(name: string, line: Recounted): string[] {
+  const old = line.old.match(/\d+/gu) ?? [];
+  const next = line.new.match(/\d+/gu) ?? [];
+  if (!old.length || old.length !== next.length || old.every((value, index) => value === next[index])) return [];
+  const numbers = name.match(/\d+/gu) ?? [];
+  const names: string[] = [];
+  for (let start = 0; start <= numbers.length - old.length; start++) {
+    if (!old.every((value, index) => value === numbers[start + index])) continue;
+    let index = 0;
+    names.push(name.replace(/\d+/gu, value => {
+      const replacement = index >= start && index < start + old.length ? next[index - start] ?? value : value;
+      index++;
+      return replacement;
+    }));
+  }
+  return names;
+}
+
+export function recountedBaseline(suite: SuiteResult, baseline: Baseline, recounted: readonly Recounted[]): Baseline {
+  const aliases = new Map<string, TestRecord>();
+  const files = baseline.files.map(before => {
+    const after = suite.files.find(file => file.file === before.file);
+    if (!after) return before;
+    const known = new Set(before.tests.map(testKey));
+    const present = new Set(after.tests.map(testKey));
+    const available = after.tests.filter(test => !known.has(testKey(test)));
+    const tests = before.tests.map(test => {
+      if (present.has(testKey(test))) return test;
+      const names = recounted.filter(line => line.file === before.file).flatMap(line => recountedNames(test.name, line));
+      const index = available.findIndex(next => names.includes(next.name)
+        && JSON.stringify(next.parents) === JSON.stringify(test.parents));
+      const next = available[index];
+      if (!next) return test;
+      available.splice(index, 1);
+      const renamed = { ...test, name: next.name, path: next.path, occurrence: next.occurrence };
+      aliases.set(`${before.file}:${testKey(test)}`, renamed);
+      return renamed;
+    });
+    return { ...before, tests };
+  });
+  const knownRed = baseline.knownRed.map(entry => {
+    const test = aliases.get(`${entry.file}:${entry.key}`);
+    return test ? { ...entry, key: testKey(test), test } : entry;
+  });
+  return { ...baseline, files, knownRed };
+}
+
 function compareTests(before: FileResult, after: FileResult, allowed: Set<string>): Difference[] {
   const tests = new Map(after.tests.map(test => [testKey(test), test]));
   const differences: Difference[] = [];
@@ -136,10 +184,12 @@ function compareFile(before: FileResult, after: FileResult | undefined, allowed:
   if (!after || after.state !== 'complete') differences.push({ file: before.file,
     key: after?.running ? testKey(after.running) : null, test: after?.running ?? null, kind: 'file' });
   if (!after) return differences;
-  if (run === 'b' && after.note === 'did not exit' && before.note !== 'did not exit') {
+  const tests = compareTests(before, after, allowed);
+  const explained = after.state === 'complete' && tests.some(test => test.kind === 'fail');
+  if (run === 'b' && after.note === 'did not exit' && before.note !== 'did not exit' && !explained) {
     differences.push({ file: before.file, key: null, test: null, kind: 'file' });
   }
-  return [...differences, ...compareTests(before, after, allowed)];
+  return [...differences, ...tests];
 }
 
 export function compare(suite: SuiteResult, baseline: Baseline, removed: readonly string[] = [], run: 'a' | 'b' = 'b'): Comparison {

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { JsonObject } from '@future-agi/omega-core';
 
 const text = z.string().trim().min(1).regex(/\S/u);
+export const advisoryReaderSchema = z.object({ names: z.array(text).max(4) });
+export const advisoryCheckerSchema = z.object({ changes: z.array(z.object({ name: text, fixes: z.boolean(), quote: z.string(), why: text })) });
 export const orderSchema = z.object({ order: z.array(z.object({ name: text, why: text })) });
 export const surveySchema = z.object({ groups: z.array(z.object({ risk: text, names: z.array(text) })) });
 export const planSchema = z.object({ mustGo: z.array(text), mustStay: z.array(text), trap: text, files: z.array(text) });

@@ -6,7 +6,7 @@ import { readAdvisory } from './advisories.js';
 
 export interface Change {
   name: string; pr: number | null; title: string; commit: string; parent: string; merge: boolean;
-  date: string; author: string; files: FileRoles; flaw: string | null; flawFrom: 'message' | 'code' | null;
+  date: string; author: string; files: FileRoles; flaw: string | null; flawFrom: 'message' | 'code' | 'crew' | 'date' | null;
   releasedIn: string | null; packages: boolean;
 }
 interface HistoryOptions { hub: Hub; base: string; target: Target; now?: Date }
@@ -17,11 +17,16 @@ export function changeTitle(title: string, message: string, flaw: string | null)
   if (!/^Merge (?:commit from fork|pull request #\d+\b)/iu.test(title)) return title;
   const lines = message.trimEnd().split('\n').slice(1);
   while (lines.length && /^(?:[A-Za-z]+-)+[A-Za-z]+:\s/u.test(lines.at(-1)?.trim() ?? '')) lines.pop();
-  const body = lines.map(line => line.trim().replace(/^[*-]\s+/u, '')).find(Boolean);
+  const paragraph: string[] = [];
+  for (const line of lines.map(line => line.trim())) {
+    if (paragraph.length && (!line || /^[*-]\s+/u.test(line))) break;
+    if (line) paragraph.push(line.replace(/^[*-]\s+/u, ''));
+  }
+  const body = paragraph.join(' ').split(/\.(?:\s|$)/u)[0];
   if (!body) return flaw ?? title;
   if (body.length <= 100) return body;
   const cut = body.slice(0, 101).lastIndexOf(' ');
-  return body.slice(0, cut > 0 ? cut : 100);
+  return body.slice(0, cut > 0 ? cut : 100) + ' ...';
 }
 
 function oversized(error: unknown): boolean {
@@ -72,7 +77,7 @@ export async function commitInfo(hub: Hub, commit: string): Promise<CommitInfo> 
   return { commit: id, parents: parents.split(' ').filter(Boolean), date, author, title, message };
 }
 
-function pullRequest(subject: string): number | null {
+export function pullRequest(subject: string): number | null {
   const match = /\(#(\d+)\)\s*$/u.exec(subject) ?? /^Merge pull request #(\d+) from\b/iu.exec(subject);
   return match?.[1] ? Number(match[1]) : null;
 }

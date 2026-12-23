@@ -1,3 +1,4 @@
+import { countText as plural } from '../durable/count.js';
 import { sonarCloudHosts } from '../sonar/host.js';
 
 export function visibleControls(value: string, terminal: boolean | 'markdown' = false): string {
@@ -24,7 +25,7 @@ function markdownUnderscores(value: string): string {
   });
 }
 function markdownLiteral(value: string, table: boolean, start: boolean): string {
-  let escaped = value.replace(/\\(?=[!"#$%&'()*+,\-./:;<=>?@[\]\\^_`{|}~])/gu, '\\\\')
+  let escaped = value.replace(/\\(?=[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]|$)/gu, '\\\\')
     .replace(/&(?=(?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);)/giu, '&amp;')
     .replace(/[`*\[\]<~]/gu, '\\$&');
   escaped = markdownUnderscores(escaped);
@@ -42,8 +43,7 @@ export function markdown(value: string, table = false): string {
   let end = 0;
   for (const match of text.matchAll(addresses)) {
     const prefix = markdownLiteral(text.slice(end, match.index), table, end === 0);
-    const protectBacktick = !text.includes('`') && !(table && match[0].includes('|')) && prefix.endsWith('\\');
-    result.push(prefix + (protectBacktick ? '\\' : ''));
+    result.push(prefix);
     const address = match[0];
     if (text.includes('`') || (table && address.includes('|'))) {
       result.push(markdownLiteral(address, table, false).replace(/[.:/@]/gu, (character) => `&#${String(character.codePointAt(0) ?? 0)};`));
@@ -63,9 +63,7 @@ export function allowedUrl(value: string): string | null {
     return null;
   }
 }
-export function plural(count: number, word: string): string {
-  return `${String(count)} ${word}${count === 1 ? '' : 's'}`;
-}
+export { plural };
 export function duration(minutes: number | null): string {
   if (minutes === null) return 'unknown';
   const seconds = Math.round(minutes * 60);

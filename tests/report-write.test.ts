@@ -23,7 +23,7 @@ describe('report files', () => {
     const folder = await temporary();
     const env: NodeJS.ProcessEnv = { TZ: 'Asia/Kolkata', TEMP: tmpdir(), TMP: tmpdir() };
     if (process.env.SystemRoot !== undefined) env.SystemRoot = process.env.SystemRoot;
-    const child = spawnSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./fixtures/report-timezone-child.ts', import.meta.url)), folder], {
+    const child = spawnSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./fixtures/report-zone-child.ts', import.meta.url)), folder], {
       cwd: fileURLToPath(new URL('..', import.meta.url)), env, shell: false, encoding: 'utf8', timeout: 30_000,
     });
     const redact = createRedactor([]);

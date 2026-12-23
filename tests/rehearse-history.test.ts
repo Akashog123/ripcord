@@ -19,6 +19,15 @@ test('A conventional fix body is a merge title and only trailing dashed fields a
   expect(changeTitle('Merge commit from fork', 'Merge commit from fork\n\nCo-authored-by: Tester\n\nactual title', null)).toBe('Co-authored-by: Tester');
 });
 
+test.each([
+  ['Read a request\nbody. Keep the rest.', 'Read a request body'],
+  ['* fix: first item\n* second item', 'fix: first item'],
+  ['First paragraph\ncontinues\n\nIgnored paragraph', 'First paragraph continues'],
+  ['word '.repeat(25), 'word '.repeat(20).trimEnd() + ' ...'],
+])('A fork title summarizes its first paragraph: %s', (body, expected) => {
+  expect(changeTitle('Merge commit from fork', `Merge commit from fork\n\n${body}`, null)).toBe(expected);
+});
+
 test('A misdated main-line commit does not hide a recent change behind it', async () => {
   await withChange(async (repo, change) => {
     const tree = (await repo.git.run(['rev-parse', `${repo.head}^{tree}`])).trim();

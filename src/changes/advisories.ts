@@ -1,6 +1,19 @@
 import type { Hub } from '../git/hub.js';
 import type { FileRoles } from '../target/target.js';
 
+export function flawText(flaw: string, from?: 'message' | 'code' | 'crew' | 'date' | null): string {
+  if (from === 'crew') return `${flaw} (the commit does not say so; our crew matched it with the advisory)`;
+  if (from === 'date') return `${flaw} (it reached main without a pull request, shortly before they were published)`;
+  return flaw === 'Merge commit from fork'
+    ? 'the one this security fix closed (GitHub merged it from a private advisory fork)' : flaw;
+}
+
+export function flawSentence(from?: 'message' | 'code' | 'crew' | 'date' | null): string {
+  if (from === 'crew') return 'Do not undo: this change fixed a published flaw.';
+  if (from === 'date') return 'Do not undo: this looks like a security fix.';
+  return 'Do not undo: a known flaw comes back.';
+}
+
 interface AdvisoryOptions {
   hub: Hub; parent: string; commit: string; message: string; files: FileRoles; patterns: readonly string[]; merge?: boolean;
 }
@@ -11,7 +24,7 @@ function advisoryIds(text: string, patterns: readonly string[]): string[] {
   return [...new Set(matches.filter(value => /^[\p{L}\p{N}_][\p{L}\p{N}_.:/-]*$/u.test(value)))];
 }
 
-function changedLines(patch: string): { added: string; removed: string } {
+export function changedLines(patch: string): { added: string; removed: string } {
   const added: string[] = [];
   const removed: string[] = [];
   let hunk = false;

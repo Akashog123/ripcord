@@ -34,7 +34,7 @@ describe('report evidence details', () => {
     const facts = { ...fullNight(), cards: [card] };
     for (const report of [renderCard(card, facts), renderHtml(facts), renderMarkdown(facts)]) {
       const text = visible(report);
-      expect(text).toContain('Not undone on purpose: docs/Reference/Reply.md');
+      expect(text).toContain('Left as it is on purpose: docs/Reference/Reply.md');
       expect(text).toContain('0 lines of the original source change left.');
       expect(text).not.toContain('0 lines of the original change left.');
       expect(text).toContain(unstable === 1
@@ -56,16 +56,16 @@ describe('report evidence details', () => {
     for (const text of [renderCard(card, facts), visible(document), visible(md)]) {
       expect(text).toContain('Not restored');
       expect(text).toContain('lib/<restore>.ts:12: if (!a) b(); // two  spaces');
-      expect(text).toContain('Older lines lost');
+      expect(text).toContain('Also removed');
       expect(text).toContain('lib/<older>.ts:31: return `old`;');
       expect(text).toContain('Outside the change');
       expect(text).toContain('docs/<outside>|.md');
     }
-    for (const title of ['Not restored', 'Older lines lost', 'Outside the change']) {
+    for (const title of ['Not restored', 'Also removed', 'Outside the change']) {
       expect(document).toContain('<h3>' + title + '</h3>');
       expect(md).toContain('#### ' + title + '\n\n');
     }
-    const restored = document.split('<h3>Not restored</h3>')[1]?.split('<h3>Older lines lost</h3>')[0] ?? '';
+    const restored = document.split('<h3>Not restored</h3>')[1]?.split('<h3>Also removed</h3>')[0] ?? '';
     expect(restored).toContain('lib/&lt;restore&gt;.ts');
     expect(restored).not.toContain('lib/&lt;older&gt;.ts');
     expect(document).not.toContain('<outside>');
@@ -77,7 +77,7 @@ describe('report evidence details', () => {
     const card = makeCard(1, 'ready');
     const facts = { ...fullNight(), cards: [card] };
     for (const report of [renderCard(card, facts), renderHtml(facts), renderMarkdown(facts)]) {
-      for (const label of ['Not undone on purpose:', 'unstable test gave', 'unstable tests gave', 'Not restored', 'Older lines lost', 'Outside the change']) {
+      for (const label of ['Left as it is on purpose:', 'unstable test gave', 'unstable tests gave', 'Not restored', 'Also removed', 'Outside the change']) {
         expect(report).not.toContain(label);
       }
     }

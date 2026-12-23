@@ -31,6 +31,7 @@ const schema = z.object({
   skipFiles: z.array(glob).default([]),
   flaw: z.array(pattern).default(['GHSA-[\\w-]+', 'CVE-\\d{4}-\\d+', 'Merge commit from fork']),
   releasesFrom: z.url().optional(),
+  advisoriesFrom: z.string().regex(/^[\w.-]+\/[\w.-]+$/u).optional(),
   days: z.number().positive().default(30),
   limit: z.number().int().positive().default(100),
   sonarProject: z.string().min(1),

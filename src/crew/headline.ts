@@ -1,3 +1,4 @@
+import { waitingHeadline } from './headline-text.js';
 import { agent, createOmega } from '@future-agi/omega-sdk';
 import type { OmegaAppOptions } from '@future-agi/omega-core';
 import { errorSummary, isModelDown } from './errors.js';
@@ -42,7 +43,13 @@ function groundedClaims(text: string): boolean {
 
 function render(text: string, facts: HeadlineFacts): string | undefined {
   if (!groundedClaims(text)) return undefined;
-  if (/\p{N}|\u2014|\b(?:proven|guaranteed|safe)\b/iu.test(text)
+  if (/\p{N}|\u2014/u.test(text) || [
+    /\b(?:proven|guaranteed|safe|production)\b/iu,
+    /\bmerg(?:e[ds]?|ing)\b/iu, /\bdeploy(?:s|ed|ing|ment|ments)?\b/iu,
+    /\breleas(?:e[ds]?|ing)\b/iu, /\bship(?:s|ped|ping|ment|ments)?\b/iu,
+    /\bland(?:s|ed|ing)?\b/iu, /\bapprov(?:e[ds]?|ing|al|als)\b/iu,
+    /\bfix(?:es|ed|ing)?\b/iu, /\broll(?:s|ed|ing)?[ -]?outs?\b/iu,
+  ].some(pattern => pattern.test(text))
     || (text.match(/\p{L}+/gu) ?? []).some(word => numberWords.has(word.toLowerCase()))) return undefined;
   const names = text.match(/\bc-[\p{L}\p{N}_-]+/gu) ?? [];
   if (names.some(name => !facts.names.includes(name))) return undefined;
@@ -56,7 +63,8 @@ function render(text: string, facts: HeadlineFacts): string | undefined {
 }
 
 export function validHeadline(text: string, facts: HeadlineFacts): boolean {
-  return render(text, facts) !== undefined;
+  return ((facts.counts.ready ?? facts.counts.tested ?? 0) === 0 || text.includes('{tested rollbacks}'))
+    && render(text, facts) !== undefined;
 }
 
 function oneSentence(text: string): boolean {
@@ -64,22 +72,15 @@ function oneSentence(text: string): boolean {
   return !/[.!?]\s*\S/u.test(withoutDecimals) && !/[\r\n]/u.test(text);
 }
 
-function testedHeadline(tested: number): string {
-  if (tested === 0) return 'No tested rollback tonight';
-  return counted(tested, 'tested rollback');
-}
-
 export function templateHeadline(facts: HeadlineFacts): Headline {
   const tested = facts.counts.ready ?? facts.counts.tested;
-  const ready = tested === undefined ? 'Rollback checks recorded' : testedHeadline(tested);
-  const hard = facts.counts.readyHard;
-  const headline = tested !== undefined && tested > 0 && hard !== undefined
-    ? `${ready}, ${String(hard)} of them that Git could not do` : ready;
-  return { headline, sentence: 'The report lists the checks and their evidence for each change.', source: 'template' };
+  const headline = tested === undefined ? 'Rollback checks recorded' : waitingHeadline(tested, facts.counts.readyHard);
+  return { headline, sentence: 'Nothing was merged.', source: 'template' };
 }
 
 function renderedHeadline(value: unknown, facts: HeadlineFacts): Headline | undefined {
   const parsed = headlineSchema.parse(value);
+  if (!validHeadline(parsed.headline, facts)) return undefined;
   const headline = render(parsed.headline, facts);
   const sentence = render(parsed.sentence, facts);
   if (headline === undefined || sentence === undefined || headline.length > 140 || sentence.length > 240
@@ -92,11 +93,11 @@ export async function writeHeadline(facts: HeadlineFacts, config: CrewConfig, op
   if ((facts.counts.ready ?? facts.counts.tested ?? 0) === 0) return { ...fallback, reason: 'No tested rollbacks are ready' };
   let reason = 'Scribe output was refused: use grounded positive-count placeholders and respect the text limits';
   const app = createOmega({ ...options, agents: [agent({ name: 'scribe', model: config.model, tools: [],
-    output: jsonSchema(headlineSchema, 'input'), instructions: `${dataInstruction} Write a plain headline of at most 140 characters and one sentence of at most 240 after replacement. Never write digits or number words. Use only the supplied placeholders with positive counts. Do not invent placeholders or change names. No em dash. Never say proven, guaranteed or safe. Outside placeholders do not say ready, tested, passed, pass, passes, verified, succeeded, works, all, every, each, none, any, nothing or everything. Only is ready or are ready directly after {tested rollbacks} is allowed. Use {of these Git could not do} only after {tested rollbacks} with no intervening placeholder. Good examples: "{tested rollbacks} are ready, {of these Git could not do}." and "{changes checked} in {hours worked}."` })] });
+    output: jsonSchema(headlineSchema, 'input'), instructions: `${dataInstruction} Write a plain headline of at most 140 characters and one sentence of at most 240 after replacement. The headline must contain {tested rollbacks}. Never write digits or number words. Use only the supplied placeholders with positive counts. Do not invent placeholders or change names. No em dash. Never say proven, guaranteed or safe. Outside placeholders do not say ready, tested, passed, pass, passes, verified, succeeded, works, all, every, each, none, any, nothing or everything. Only is ready or are ready directly after {tested rollbacks} is allowed. Use {of these Git could not do} only after {tested rollbacks} with no intervening placeholder. Good examples: "{tested rollbacks} are ready, {of these Git could not do}." and "{changes checked} in {hours worked}."` })] });
   const prompt = repositoryInput({ facts, placeholders: placeholders(facts) });
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const result = await app.runJson('scribe', attempt === 0 ? prompt : `${prompt}\nThe previous answer was refused. Use only allowed positive-count placeholders, no digits or number words, and keep the rendered length limits.`, { ...runOptions(), maxRepairs: 0 });
+      const result = await app.runJson('scribe', attempt === 0 ? prompt : `${prompt}\nThe previous answer was refused. The headline must contain {tested rollbacks}. Use only allowed positive-count placeholders, no digits or number words, and keep the rendered length limits.`, { ...runOptions(), maxRepairs: 0 });
       const rendered = renderedHeadline(result.value, facts);
       if (rendered) return rendered;
     } catch (error) {

@@ -7,6 +7,7 @@ import { npmCommand } from '../process/npm.js';
 import { baseEnv, runProcess } from '../process/run-process.js';
 import { createRedactor, type Redactor } from '../redact.js';
 import type { Target } from './target.js';
+import { Unavailable } from '../durable/errors.js';
 import { finishClone } from './finish-clone.js';
 
 interface WorkspaceOptions { path: string; target: Target; redact?: Redactor }
@@ -84,6 +85,9 @@ export class Workspace {
       const result = await runProcess({ ...command, cwd: temporary, env: baseEnv(process.env), timeoutMs: 600_000,
         redact: this.options.redact ?? createRedactor([]) });
       if (result.exitCode !== 0 || result.timedOut || result.aborted || result.spawnError || result.lingering) {
+        if (result.timedOut || /ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|network|fetch failed|(?:HTTP|status(?:Code)?)[ :]+(?:429|5\d\d)|E(?:429|5\d\d)/iu.test(result.stderr + result.stdout)) {
+          throw new Unavailable('Dependency packages could not be downloaded');
+        }
         throw new Error(`Dependency install did not complete: ${result.stderr}`);
       }
       await writeFile(join(temporary, '.ripcord-installed'), hash);

@@ -1,4 +1,9 @@
-import { writeFile } from 'node:fs/promises';
+import { readdir, writeFile } from 'node:fs/promises';
+import { Hub } from '../src/git/hub.js';
+import { GitError } from '../src/git/git.js';
+import { Unavailable } from '../src/durable/errors.js';
+import { createRedactor } from '../src/redact.js';
+import { withDirectory } from './fixtures/repo.js';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { runProcess } from '../src/process/run-process.js';
@@ -10,6 +15,17 @@ vi.mock('../src/process/run-process.js', async importOriginal => {
   return { ...actual, runProcess: vi.fn(actual.runProcess) };
 });
 
+test.each([
+  ['fatal: unable to access origin: Could not resolve host', Unavailable],
+  ['fatal: destination path is not empty', GitError],
+])('classifies a failed first clone and removes its temporary folder: %s', async (stderr, failure) => {
+  await withDirectory(async root => {
+    vi.mocked(runProcess).mockResolvedValueOnce({ exitCode: 128, signal: null, stdout: '', stderr, timedOut: false, aborted: false,
+      truncated: false, lingering: false, durationMs: 1 });
+    await expect(Hub.open({ path: join(root, 'hub.git'), origin: 'https://example.test/owner/repo.git', redact: createRedactor([]) })).rejects.toBeInstanceOf(failure);
+    expect((await readdir(root)).some(name => name.includes('-clone-'))).toBe(false);
+  });
+});
 test('clone and release tag fetch allow fifteen minutes without changing branch refs or other call limits', async () => {
   await withHub(async ({ hub, path }) => {
     const calls = vi.mocked(runProcess).mock.calls;

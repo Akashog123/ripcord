@@ -15,7 +15,7 @@ test.each(exactCases)('Git exact undo is accepted: $name', async scenario => {
     for (const options of [{}, { baseline }]) {
       expect(await checkTests({ hub: repo.hub, base, after: final, change, ...options })).toEqual({ problems: [], added: [] });
     }
-    const trace = await traceOf({ hub: repo.hub, base, candidate: final, change, files: [], gitCommit: final });
+    const trace = await traceOf({ hub: repo.hub, base, candidate: final, change, gitCommit: final });
     expect(trace).toMatchObject({ left: [], dropped: [], added: [], untraceable: [], notRestored: [], olderLost: [], outside: [], sameAsGit: true });
     const after = await withFolder(repo, final, folder => runSuite({ folder, target }));
     const removed = await removedTests({ hub: repo.hub, base, final, change, baseline });

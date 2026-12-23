@@ -8,7 +8,12 @@ afterEach(() => vi.unstubAllEnvs());
 
 test('uses all defaults without consulting process.env', () => {
   vi.stubEnv('OMEGA_MODEL', 'broken');
+  vi.stubEnv('MODEL_PRICES', 'broken');
   expect(loadConfig({}, cwd)).toEqual({
+    priceTable: {
+      'gpt-6.1-terra': { inputPerMillionUsd: 1, outputPerMillionUsd: 5, cacheReadPerMillionUsd: 0.05 },
+      'gpt-6.1-sol': { inputPerMillionUsd: 2, outputPerMillionUsd: 10, cacheReadPerMillionUsd: 0.1 },
+    },
     omegaModel: 'openai:gpt-6.1-terra', omegaInspectorModel: 'openai:gpt-6.1-sol',
     omegaBaseUrl: undefined, omegaApiKey: undefined, sonarToken: undefined, sonarOrg: undefined,
     sonarHostUrl: undefined, targetFile: resolve(cwd, 'ripcord.target.json'),
@@ -19,7 +24,8 @@ test('uses all defaults without consulting process.env', () => {
 });
 
 test('maps every setting, trims secrets and resolves paths without side effects', () => {
-  const env = Object.freeze({ OMEGA_MODEL: 'compatible:crew', OMEGA_INSPECTOR_MODEL: 'compatible:inspector',
+  const env = Object.freeze({ MODEL_PRICES: 'compatible:crew=3/15/0.3,compatible:inspector=4/20/0.4',
+    OMEGA_MODEL: 'compatible:crew', OMEGA_INSPECTOR_MODEL: 'compatible:inspector',
     OMEGA_BASE_URL: 'http://inference.example.test/v1', OMEGA_API_KEY: '  fixture-provider-key\n',
     SONAR_TOKEN: 'fixture-sonar-key\r\n', SONAR_ORG: 'org', SONAR_HOST_URL: 'http://localhost:9000',
     TARGET_FILE: '../target.json', TARGET_REPO_PATH: '../repo', SHIFT_DURATION_HOURS: '24',
@@ -28,7 +34,12 @@ test('maps every setting, trims secrets and resolves paths without side effects'
     TIRION_ENV_PASS: 'PROXY_KEY, CUSTOM,PROXY_KEY', PROXY_KEY: 'fixture-proxy-key\n', CUSTOM: 'fixture-custom',
     REPORT_WEBHOOK_URL: 'https://reports.example.test/credential\n' });
   const before = process.cwd();
-  expect(loadConfig(env, cwd)).toEqual({ omegaModel: env.OMEGA_MODEL, omegaInspectorModel: env.OMEGA_INSPECTOR_MODEL,
+  expect(loadConfig(env, cwd)).toEqual({
+    priceTable: {
+      'compatible:crew': { inputPerMillionUsd: 3, outputPerMillionUsd: 15, cacheReadPerMillionUsd: 0.3 },
+      'compatible:inspector': { inputPerMillionUsd: 4, outputPerMillionUsd: 20, cacheReadPerMillionUsd: 0.4 },
+    },
+    omegaModel: env.OMEGA_MODEL, omegaInspectorModel: env.OMEGA_INSPECTOR_MODEL,
     omegaBaseUrl: env.OMEGA_BASE_URL, omegaApiKey: 'fixture-provider-key', sonarToken: 'fixture-sonar-key',
     sonarOrg: 'org', sonarHostUrl: env.SONAR_HOST_URL, targetFile: resolve(cwd, '../target.json'),
     targetRepoPath: resolve(cwd, '../repo'), shiftDurationHours: 24, pollCooldownSeconds: 3600,
@@ -39,7 +50,7 @@ test('maps every setting, trims secrets and resolves paths without side effects'
 });
 
 test('treats empty strings as unset and deduplicates even short secrets', () => {
-  const names = ['OMEGA_MODEL', 'OMEGA_INSPECTOR_MODEL', 'OMEGA_BASE_URL', 'OMEGA_API_KEY', 'SONAR_TOKEN',
+  const names = ['MODEL_PRICES', 'OMEGA_MODEL', 'OMEGA_INSPECTOR_MODEL', 'OMEGA_BASE_URL', 'OMEGA_API_KEY', 'SONAR_TOKEN',
     'SONAR_ORG', 'SONAR_HOST_URL', 'TARGET_FILE', 'TARGET_REPO_PATH', 'SHIFT_DURATION_HOURS',
     'POLL_COOLDOWN_SECONDS', 'MAX_ATTEMPTS_PER_CHANGE', 'MAX_USD_BUDGET', 'WORKERS', 'TIRION_BIN',
     'TIRION_TIMEOUT_SECONDS', 'TIRION_ENV_PASS', 'REPORT_WEBHOOK_URL'];

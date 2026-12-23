@@ -21,7 +21,7 @@ test.concurrent('Weakening an older assertion is a problem with the test name', 
     const base = repo.head;
     const after = await repo.commit('weaken old assertion', { 'test/a.mjs': oldTest.replace('assert.equal(1, 1)', 'assert.ok(true)') + ownTest });
     const result = await checkTests({ hub: repo.hub, base, after, change });
-    expect(result.problems.some(problem => problem.includes('"old"') && problem.includes('edited'))).toBe(true);
+    expect(result.problems).toContain(`test/a.mjs:3: "${oldTest.split('\n')[2]?.replace('assert.equal(1, 1)', 'assert.ok(true)') ?? ''}" is neither in today's file at this place nor a row that the change removed here.`);
   });
 });
 
@@ -39,7 +39,7 @@ test.concurrent('Skipping an older test is a problem with the test name', async 
     const base = repo.head;
     const after = await repo.commit('skip old test', { 'test/a.mjs': oldTest.replace("test('old'", "test.skip('old'") + ownTest });
     const result = await checkTests({ hub: repo.hub, base, after, change });
-    expect(result.problems.some(problem => problem.includes('"old"') && problem.includes('edited'))).toBe(true);
+    expect(result.problems).toContain(`test/a.mjs:3: "${oldTest.split('\n')[2]?.replace("test('old'", "test.skip('old'") ?? ''}" is neither in today's file at this place nor a row that the change removed here.`);
   });
 });
 
@@ -49,7 +49,7 @@ test.concurrent('Touching a test of a later change is a problem with the test na
     const base = await repo.commit('later checks', { 'test/a.mjs': oldTest + ownTest + later });
     const after = await repo.commit('weaken later test', { 'test/a.mjs': oldTest + ownTest + later.replace('assert.equal(2, 2)', 'assert.ok(true)') });
     const result = await checkTests({ hub: repo.hub, base, after, change });
-    expect(result.problems.some(problem => problem.includes('"later"') && problem.includes('edited'))).toBe(true);
+    expect(result.problems).toContain(`test/a.mjs:5: "${later.trim().replace('assert.equal(2, 2)', 'assert.ok(true)')}" is neither in today's file at this place nor a row that the change removed here.`);
   });
 });
 
@@ -58,7 +58,7 @@ test.concurrent('A new test in the way is a problem with the test name', async (
     const base = repo.head;
     const after = await repo.commit('invent a test', { 'test/a.mjs': oldTest + ownTest + "test('intruder', () => {});\n" });
     const result = await checkTests({ hub: repo.hub, base, after, change });
-    expect(result.problems.some(problem => problem.includes('"intruder"') && problem.includes('new'))).toBe(true);
+    expect(result.problems).toContain('test/a.mjs:5: "test(\'intruder\', () => {});" is neither in today\'s file at this place nor a row that the change removed here.');
   });
 });
 
@@ -95,7 +95,7 @@ test.each(['loop', 'helper'])('Generated tests made by a %s report foreign edits
     const after = await repo.commit('remove generated coverage', { 'test/a.mjs': oldTest });
     const suite = { files: [file([record('old'), record('generated'), record('own')])] };
     const checked = await checkTests({ hub: repo.hub, base, after, change, baseline: baselineOf(suite, suite) });
-    expect(checked.problems).toContain('test/a.mjs:4: text outside the lines of this change was edited.');
+    expect(checked.problems).toContain(`test/a.mjs: "${generated.trim()}" is not from the change and is missing.`);
   });
 });
 
@@ -111,7 +111,8 @@ test.each(['assertion', 'hook'] as const)('Adding a nested test does not make an
     const after = await repo.commit('weaken unrelated coverage', { 'test/a.mjs': part === 'assertion'
       ? nested('assert.ok(true)') : nested('assert.equal(1, 1)', 'weaken()') });
     const result = await checkTests({ hub: repo.hub, base, after, change });
-    expect(result.problems.some(problem => problem.includes(part === 'assertion' ? 'old nested' : 'suite') && problem.includes('edited'))).toBe(true);
+    const row = part === 'assertion' ? "it('old nested', () => assert.ok(true));" : 'beforeEach(() => weaken());';
+    expect(result.problems).toContain(`test/a.mjs:${part === 'assertion' ? '3' : '2'}: "${row}" is neither in today's file at this place nor a row that the change removed here.`);
   });
 });
 

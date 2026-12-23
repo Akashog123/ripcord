@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Redactor } from '../redact.js';
+import { Unavailable } from '../durable/errors.js';
 import { createGit, GitError, requireCommit, type Git, type GitAuthor } from './git.js';
 import { pruneWorktrees, recoverHub } from './recover.js';
 import { checkUrl, exists, finishClone, ownedRoot, prepareRoot, removeTemporary } from './hub-files.js';
@@ -84,6 +85,11 @@ export class Hub {
     try {
       await createGit({ gitDir: temporary, redact: this.redact }).run(['clone', '--bare', '--', origin, temporary], { timeoutMs: networkTimeoutMs });
       await finishClone(temporary, this.path);
+    } catch (error) {
+      if (error instanceof GitError && !error.aborted && (error.timedOut || /could not resolve|unable to access|connection|network|remote end hung up|requested URL returned error: 5\d\d/iu.test(error.stderr))) {
+        throw new Unavailable(error.message);
+      }
+      throw error;
     } finally { await removeTemporary(temporary); }
   }
 
@@ -105,11 +111,19 @@ export class Hub {
 
   async fetchTags(url: string): Promise<void> {
     checkUrl(url);
-    await this.git.run(['fetch', '--prune', '--no-tags', '--refmap=', '--', url, '+refs/tags/*:refs/tags/*'], { timeoutMs: networkTimeoutMs });
+    await this.fetchRemote(['--no-tags', '--refmap=', '--', url, '+refs/tags/*:refs/tags/*'], 'Release tags', networkTimeoutMs);
   }
 
   async fetch(): Promise<void> {
-    await this.git.run(['fetch', '--prune', 'origin', '+refs/heads/*:refs/remotes/origin/*']);
+    await this.fetchRemote(['origin', '+refs/heads/*:refs/remotes/origin/*'], 'Origin');
+  }
+
+  private async fetchRemote(args: string[], name: string, timeoutMs = 120_000): Promise<void> {
+    try { await this.git.run(['fetch', '--prune', ...args], { timeoutMs }); }
+    catch (error) {
+      if (error instanceof GitError) throw new Unavailable(`${name} could not be fetched`);
+      throw error;
+    }
   }
 
   async folder(commit: string, options: { root: string; label: string }): Promise<Folder> {

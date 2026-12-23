@@ -10,6 +10,7 @@ import { baseEnv, runProcess, type ProcessResult } from '../process/run-process.
 import { createRedactor } from '../redact.js';
 import { matches, type Target } from '../target/target.js';
 import { parseEvents, testKey, type TestRecord } from './events.js';
+import { suiteQueue } from './suite-queue.js';
 
 export type { TestRecord } from './events.js';
 export interface FileResult {
@@ -22,12 +23,8 @@ export interface SuiteOptions {
   concurrency?: number; fileTimeoutMs?: number; signal?: AbortSignal;
   baseline?: { files: readonly FileResult[] };
 }
-let queue: Promise<unknown> = Promise.resolve();
-
 export function runSuite(options: SuiteOptions): Promise<SuiteResult> {
-  const operation = queue.then(() => executeSuite(options));
-  queue = operation.catch(() => undefined);
-  return operation;
+  return suiteQueue.run(() => executeSuite(options), options.signal);
 }
 
 async function discover(root: string, target: Target, prefix = ''): Promise<string[]> {

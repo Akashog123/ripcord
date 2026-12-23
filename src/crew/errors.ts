@@ -1,6 +1,8 @@
 import { Unavailable } from '../durable/errors.js';
 import { createRedactor } from '../redact.js';
 
+export class BadAdvisoryAnswer extends Error {}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
 }

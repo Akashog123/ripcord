@@ -52,14 +52,26 @@ Uses the `gh` program with argument arrays, so that no token passes through our 
   `--force-with-lease=refs/heads/<branch>:<expected>`. Only branches that start with `ripcord/`, only to the configured fork.
   Anything else throws before a process starts. Credentials come from `gh auth git-credential` as the credential helper
   of this one command.
-- `ensurePullRequest({ branch, base, head, title, body, draft })`: look for the open pull request of this branch first. Update
-  its text when it is there, else create it. Then read it back: it must be open, and its head must be `head`, else throw.
+- `pullRequests(branch)` reads all request states in one call and returns newest first, including closing times and comments.
+  Before publishing, a merged request stops the change. If it closed before this night's start and its merge commit is
+  contained in the pinned base, say `Not checked: a person merged pull request #42 earlier, so this change is already rolled back.`
+  using the actual request number. Otherwise describe it as merged during the night. A request closed during this night also stops it unless Ripcord's
+  closing comment or its recorded reanalysis identifies the closure as its own.
+- `commitCommitter(commit)` reads the remote committer when the hub lacks the branch head. The exact change trailer
+  alone is not ownership: the committer must also match `commitAuthor` before replacing a branch.
+- `ensurePullRequest({ branch, base, head, title, body, draft, beforeCreate? })`: look for the open pull request of this branch first. Update
+  its text when it is there, else create it. After the branch push, run `beforeCreate` directly before each creation
+  to check again for a person's merge or closure. Do not run this check when only updating an open request.
+  Then read it back: it must be open, and its head must be `head`, else throw.
   This makes a repeat after a crash harmless.
 - `mergePullRequest({ number, head, base }): Promise<string>`, used only by `ripcord undo`, checks the head and base and
   merges once with `--match-head-commit`. It returns the confirmed merge commit. After a temporary merge failure, read
   the pull request once without retrying: return its merge commit only when it is `MERGED` with the expected head.
   Otherwise throw `Unavailable` so that undo repeats its checks and asks for approval again. Never wait and merge again.
   `closePullRequest(number)` is used only for the canary.
+- Unparseable JSON or missing or invalid expected fields from `gh pr list` or `gh pr view` throws
+  `Unavailable('GitHub returned an incomplete pull request')`, so the durable step waits and retries.
+  A complete answer for a foreign branch or fork is still an ordinary error when looking up a specific request.
 - Every call names the fork explicitly (`--repo owner/name`), so that nothing can ever be opened on the original project.
 - Except for the merge and its confirmation read above, rate limits and network errors wait and retry for at most
   5 minutes, then throw `Unavailable`.
@@ -68,7 +80,11 @@ Uses the `gh` program with argument arrays, so that no token passes through our 
 Plain `fetch` to the SonarQube Cloud REST API. A token is optional and is sent only to `SONAR_HOST_URL`.
 - `assertProject()` uses `project_analyses/search`, because an unknown project looks like "no issues" in the issue search.
 - `waitForPullRequest({ number, commit, timeoutMs, signal })` polls until the analysed commit is exactly `commit`. After
-  `timeoutMs` (default 10 minutes) it throws `Unavailable`.
+  `timeoutMs` (default 10 minutes) it throws `Unavailable`. Before reopening or requesting reanalysis and after reading
+  the gate, check the request again. A merged request or moved head stops the change with the same person-action reason
+  as the final ready check, without spending an attempt or retrying a crashed step. Before passing on a gate,
+  issues or final analysis-wait failure, read the request again: a person's merge or moved head takes precedence
+  over an apparent SonarQube outage. An unchanged request keeps the original failure.
 - `gate({ number, commit })` returns the status `OK`, `ERROR`, `WARN` or `NONE`, the conditions, and `newLines`. It reads the
   analysed commit again after the details, and throws `Unavailable` when it changed. Only `OK` passes.
 - `issues({ number })` pages through all open issues of the pull request: key, rule, message, file, line, type or quality,

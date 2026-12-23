@@ -1,5 +1,7 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { defaultModelPrices, parseModelPrices } from './model-prices.js';
+import type { PriceTable } from './crew/types.js';
 
 function isHttpUrl(value: string): boolean {
   const url = URL.parse(value);
@@ -15,6 +17,7 @@ function isSonarUrl(value: string): boolean {
 const nonEmpty = z.string().trim().min(1);
 const model = z.string().regex(/^[^\s:]+:[^\s:]+$/u);
 const schema = z.object({
+  MODEL_PRICES: z.string().default(defaultModelPrices),
   OMEGA_MODEL: model.default('openai:gpt-6.1-terra'),
   OMEGA_INSPECTOR_MODEL: model.default('openai:gpt-6.1-sol'),
   OMEGA_BASE_URL: z.string().refine(isHttpUrl).optional(),
@@ -36,6 +39,7 @@ const schema = z.object({
 });
 
 export interface Config {
+  readonly priceTable: PriceTable;
   readonly omegaModel: string;
   readonly omegaInspectorModel: string;
   readonly omegaBaseUrl: string | undefined;
@@ -83,6 +87,7 @@ function toConfig(values: z.infer<typeof schema>, env: NodeJS.ProcessEnv, cwd: s
   const secrets = [values.OMEGA_API_KEY, values.SONAR_TOKEN, values.REPORT_WEBHOOK_URL,
     ...tirionEnvPass.map(name => env[name]?.trim())].filter((value): value is string => Boolean(value));
   return {
+    priceTable: parseModelPrices(values.MODEL_PRICES),
     omegaModel: values.OMEGA_MODEL, omegaInspectorModel: values.OMEGA_INSPECTOR_MODEL,
     omegaBaseUrl: values.OMEGA_BASE_URL, omegaApiKey: values.OMEGA_API_KEY,
     sonarToken: values.SONAR_TOKEN, sonarOrg: values.SONAR_ORG, sonarHostUrl: values.SONAR_HOST_URL,

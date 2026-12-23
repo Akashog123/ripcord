@@ -3,7 +3,8 @@ import {
   planOmegaDurableTaskRecovery, runOmegaDurableTaskEpoch,
   type OmegaDurableTaskJournalStore,
 } from '@future-agi/omega-core';
-import { BudgetExceeded, Verdict, Unavailable } from './errors.js';
+import { serviceOf } from './service.js';
+import { BudgetExceeded, CrewCallBudgetRefused, Verdict, Unavailable } from './errors.js';
 import type { InstanceLock } from './instance-lock.js';
 import { parseJson, positiveInteger, redactJson, type Json, type Results } from './json.js';
 import type { Ledger } from './ledger.js';
@@ -29,7 +30,7 @@ class Poisoned extends Error {}
 interface ExecutionState { last?: Error; step: string; startsBefore: number }
 
 function lastReason(options: RunStepsOptions, step: string): string {
-  for (const event of options.ledger.events().reverse()) {
+  for (const event of options.ledger.events(0, { item: options.item }).reverse()) {
     const data = event.data;
     if (event.item === options.item && data && typeof data === 'object' && !Array.isArray(data)
       && data.epoch === options.epoch && data.step === step && typeof data.reason === 'string') return data.reason;
@@ -39,7 +40,7 @@ function lastReason(options: RunStepsOptions, step: string): string {
 
 function poisoned(options: RunStepsOptions, step: string, reason: string): StepsResult {
   const { ledger, item, epoch } = options;
-  const existing = ledger.events().some(event => event.item === item && event.kind === 'poisoned'
+  const existing = ledger.events(0, { item, kind: 'poisoned' }).some(event => event.item === item && event.kind === 'poisoned'
     && event.data !== null && typeof event.data === 'object' && !Array.isArray(event.data)
     && event.data.epoch === epoch && event.data.step === step);
   if (!existing) ledger.appendEvent({ shift: ledger.requireItem(item).shift, item, level: 'WARN', kind: 'poisoned',
@@ -55,7 +56,8 @@ function emit(options: RunStepsOptions, step: string, kind: string, detail?: str
   const explanation = detail === undefined ? '' : ': ' + detail;
   ledger.appendEvent({ shift: ledger.requireItem(item).shift, item, level: 'INFO', kind,
     message: kind === 'crashed' ? `${epoch}/${step} crashed${explanation}` : `${epoch}/${step}: ${kind}${suffix}${explanation}`,
-    data: { epoch, step, start: count, ...(reason === undefined ? {} : { reason }) } });
+    data: { epoch, step, start: count, ...(reason === undefined ? {} : { reason }),
+      ...(kind === 'unavailable' ? { service: serviceOf(step, detail ?? '') } : {}) } });
 }
 
 async function executeStep(options: RunStepsOptions, step: Step, prior: Results): Promise<Json> {
@@ -77,7 +79,8 @@ async function executeStep(options: RunStepsOptions, step: Step, prior: Results)
     signal?.throwIfAborted();
     return result;
   } catch (error) {
-    if (signal?.aborted || error instanceof Unavailable) ledger.discountStart(start);
+    if (signal?.aborted || error instanceof Unavailable || error instanceof CrewCallBudgetRefused) ledger.discountStart(start);
+    if (error instanceof CrewCallBudgetRefused) emit(options, step.id, 'crew-call-refused', error.message);
     signal?.throwIfAborted();
     throw error;
   }
@@ -99,7 +102,7 @@ async function reconcile(options: RunStepsOptions, operation: NonNullable<Step['
 
 function rethrowReconcileFailure(options: RunStepsOptions, step: string, error: unknown): void {
   options.signal?.throwIfAborted();
-  if (error instanceof Unavailable || error instanceof Verdict || error instanceof BudgetExceeded) throw error;
+  if (error instanceof Unavailable || error instanceof Verdict || error instanceof BudgetExceeded || error instanceof CrewCallBudgetRefused) throw error;
   if (options.ledger.startsOf(options.item, options.epoch, step) < (options.maxStarts ?? 5)) {
     options.ledger.recordStart(options.item, options.epoch, step);
     throw error;
@@ -204,10 +207,10 @@ async function fromReceipt(options: RunStepsOptions, receipt: Awaited<ReturnType
 
 async function handleError(options: RunStepsOptions, step: string, error: unknown, last: unknown): Promise<StepsResult | undefined> {
   options.signal?.throwIfAborted();
-  if (error !== last) throw error;
+  if (error !== last || error instanceof CrewCallBudgetRefused) throw error;
   if (error instanceof Poisoned || error instanceof BudgetExceeded) return poisoned(options, step, error.message);
   if (error instanceof Unavailable) {
-    emit(options, step, 'unavailable', error.message);
+    emit(options, step, 'unavailable', error.message, error.message);
     return { status: 'unavailable', step, evidence: options.ledger.redact(error.message),
       ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) };
   }

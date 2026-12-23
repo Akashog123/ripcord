@@ -9,6 +9,50 @@ const usage = { inputTokens: 100, outputTokens: 20, reasoningTokens: 5 };
 const facts = { counts: { ready: 1 }, names: [], hours: 8, restarts: 0 };
 
 describe('Crew spend', () => {
+  it('shares the scribe reservation with its corrected headline', async () => {
+    let calls = 0;
+    const provider = functionModel({ id: 'test', billing: 'paid', honorsMaxOutputTokens: true,
+      hardBudget: { estimateInputTokens: () => 100 }, respond: () => {
+        calls++;
+        return { content: JSON.stringify({ headline: '99 tested rollbacks', sentence: '99 were tested.' }),
+          usage: { inputTokens: 100, outputTokens: 100 } };
+      } });
+    const crew = createCrew({ config: { ...config, maxRunUsd: 0.00025 }, providers: [provider],
+      hub: { git: fakeGit }, traceFile: join(await temporary(), 'trace.json') });
+    expect((await crew.writeHeadline(facts)).source).toBe('template');
+    expect(calls).toBe(1);
+  });
+  it.each(['schema', 'location'] as const)('shares the inspector reservation across %s retries and resets it for a separate call', async kind => {
+    let calls = 0;
+    const objection = JSON.stringify({ verdict: 'objection', file: 'missing.txt', line: 1, failingCase: 'A later guard is lost' });
+    const provider = functionModel({ id: 'test', billing: 'paid', honorsMaxOutputTokens: true,
+      hardBudget: { estimateInputTokens: () => 100 }, respond: () => {
+        calls++;
+        return { content: kind === 'location' && calls % 2 === 0 ? objection : '{}',
+          usage: { inputTokens: 100, outputTokens: 100 } };
+      } });
+    const crew = createCrew({ config: { ...config, maxRunUsd: kind === 'schema' ? 0.00025 : 0.00065 },
+      providers: [provider], hub: { git: fakeGit }, traceFile: join(await temporary(), 'trace.json') });
+    await expect(crew.inspectUndo(inspectionInput)).rejects.toThrow();
+    const perCall = kind === 'schema' ? 1 : 3;
+    expect(calls).toBe(perCall);
+    calls = 0;
+    await expect(crew.inspectUndo(inspectionInput)).rejects.toThrow();
+    expect(calls).toBe(perCall);
+  });
+
+  it('shares one reservation between the surveyor and ranker', async () => {
+    let calls = 0;
+    const provider = functionModel({ id: 'test', billing: 'paid', honorsMaxOutputTokens: true,
+      hardBudget: { estimateInputTokens: () => 100 }, respond: () => {
+        calls++;
+        return { content: survey, usage: { inputTokens: 100, outputTokens: 100 } };
+      } });
+    const crew = createCrew({ config: { ...config, maxRunUsd: 0.00025 }, providers: [provider],
+      hub: { git: fakeGit }, traceFile: join(await temporary(), 'trace.json') });
+    expect((await crew.rankChanges([change()])).source).toBe('newest first');
+    expect(calls).toBe(1);
+  });
   it('adds reported tokens across every role, repeated runs and concurrent calls', async () => {
     const provider = functionModel({ id: 'test', ...free, respond: request => {
       const text = JSON.stringify(request.messages);

@@ -3,8 +3,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scriptedModel } from '@future-agi/omega-core/testing';
 import { createCrew } from '../src/crew/agents.js';
+import { loadConfig } from '../src/config.js';
+import { createTools } from '../src/pipeline/tools.js';
+import { withRecoveryNight } from './fixtures/pipeline-recovery.js';
 import { Unavailable } from '../src/durable/errors.js';
-import { config, crewWith, fakeGit, free, inspectionInput, planInput } from './fixtures/crew-data.js';
+import { change, config, crewWith, fakeGit, free, inspectionInput, planInput } from './fixtures/crew-data.js';
 import { temporary } from './helpers.js';
 
 const outages = [
@@ -20,6 +23,39 @@ const outages = [
     ['type', 'code'].map(key => ({ error: { [key]: label, message: 'Please wait' }, retryAfterMs: undefined }))),
   ...['code', 'status'].map(key => ({ error: { [key]: 503, message: 'Please wait' }, retryAfterMs: undefined })),
 ];
+
+it('ranks through createTools with default model prices and records nonzero spend', async () => {
+  const inputs = [change(1), change(2)];
+  let calls = 0;
+  const server = createServer((request, response) => {
+    calls++;
+    request.resume();
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ id: 'rank', object: 'chat.completion', model: 'gpt-6.1-terra',
+      choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(calls === 1 ? { groups: [{ risk: 'conflict', names: inputs.map(input => input.name) }] }
+        : { order: inputs.map(input => ({ name: input.name, why: 'Useful rollback' })) }) }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 100, completion_tokens: 30, total_tokens: 130 } }));
+  });
+  await new Promise<void>(resolve => { server.listen(0, '127.0.0.1', resolve); });
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a loopback server address');
+    await withRecoveryNight(async (world, root) => {
+      const defaults = loadConfig({ OMEGA_BASE_URL: `http://127.0.0.1:${String(address.port)}/v1`, OMEGA_API_KEY: 'local-fixture' }, root);
+      const { target, durable, workspace, github, sonar, lessons } = world.tools;
+      const tools = await createTools(defaults, target, { durable, workspace, github, sonar, lessons,
+        stateRoot: root, traceFile: join(root, 'trace.json'), priceTable: defaults.priceTable });
+      const ranking = await tools.crew.rankChanges(inputs);
+      expect(ranking.source).toBe('crew');
+      expect(ranking.order.map(entry => entry.name)).toEqual(inputs.map(input => input.name));
+      expect(tools.crew.spent().microDollars).toBeGreaterThan(0);
+      expect(tools.crew.spentMicros()).toBeGreaterThan(0);
+      expect(calls).toBeGreaterThan(0);
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) => { server.close(error => { if (error) reject(error); else resolve(); }); });
+  }
+});
 
 describe('Status-200 body errors', () => {
   it.each(outages)('propagates an overload or rate limit with its retry time: %j', async ({ error, retryAfterMs, ...metadata }) => {

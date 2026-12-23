@@ -58,9 +58,16 @@ function diagnosticLines(check: CheckResult): string[] {
     .split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
 }
 
+function refusalCheck(check: CheckResult, output = check.output): CheckResult {
+  const { folder, ...result } = check;
+  let normalized = output.replaceAll('\\', '/');
+  if (folder) normalized = normalized.split(folder.replaceAll('\\', '/')).join('<folder>');
+  return { ...result, output: normalized.slice(-2000) };
+}
+
 function checkDifference(before: CheckResult | undefined, after: CheckResult): CheckResult[] {
   if (after.passed) return [];
-  if (!before || before.passed) return [{ ...after, output: after.output.slice(-2000) }];
+  if (!before || before.passed) return [refusalCheck(after)];
   const known = new Map<string, number>();
   for (const line of diagnosticLines(before)) known.set(line, (known.get(line) ?? 0) + 1);
   const added = diagnosticLines(after).filter(line => {
@@ -69,7 +76,7 @@ function checkDifference(before: CheckResult | undefined, after: CheckResult): C
     return count <= 0;
   });
   return added.length || before.exitCode !== after.exitCode
-    ? [{ ...after, output: (added.join('\n') || after.output).slice(-2000) }] : [];
+    ? [refusalCheck(after, added.join('\n') || after.output)] : [];
 }
 
 export function compareChecks(before: readonly CheckResult[], after: readonly CheckResult[]): CheckResult[] {

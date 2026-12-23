@@ -14,7 +14,7 @@ export function makeCard(index: number, outcome: Outcome, overrides: Partial<Car
   const commit = index.toString(16).padStart(10, 'a') + 'a'.repeat(30);
   return {
     name: 'c-' + commit.slice(0, 10), pr: 7380 + index, title: 'Example change ' + String(index), author: 'Test maintainer ' + String(index),
-    merged: new Date(Date.UTC(2026, 4, 1, 19, index)).toISOString(), commit, outcome, sentence: 'No check result was recorded for fixture change ' + String(index) + '.',
+    merged: new Date(Date.UTC(2026, 4, 1, 19, index)).toISOString(), commit, base: 'd'.repeat(40), outcome, sentence: 'No check result was recorded for fixture change ' + String(index) + '.',
     flaw: null, releasedIn: null, control: false, kept: [], unstable: 0, notRestored: [], olderLost: [], outside: [], gitDiff: [], git: { state: 'clean', conflicts: [] }, attempts: [],
     tirion: null, trace: null, noticed: [], suite: null, inspector: null, sonar: null, blockedBy: [], pull: null,
     branch: null, final: null, lessonsUsed: [], traceId: null, testedAt: null, checkMinutes: null, ...overrides,
@@ -94,14 +94,14 @@ export function fullNight(): ReportFacts {
   return {
     mode: 'live', shift: '2026-05-02-2300', writtenAt: '2026-05-02T06:00:21+00:00', repo: 'harbor/web', base: 'd'.repeat(40), baseTitle: 'Keep abort handling after flush',
     started: '2026-05-01T23:00:19Z', ended: '2026-05-02T06:00:21Z', plannedEnd: '2026-05-02T06:00:00Z', workedMinutes: 134, idleMinutes: 269,
-    restarts: [], scope: { taken: 8, left: { 'outside the time window': 4, 'over the nightly limit': 2 } },
+    restarts: [], scope: { taken: 8, left: { old: 4, limit: 2 } },
     baseline: { tests: 415, files: 28, checks: [{ name: 'test', state: 'green' }, { name: 'lint', state: 'green' }, { name: 'typecheck', state: 'green' }], knownRed: [{ file: 'test/tls.test.ts', name: 'renews a short-lived certificate' }], unstable: [{ file: 'test/stream.test.ts', name: 'closes a socket before timeout' }], excluded: [{ file: 'test/browser.test.ts', reason: 'No browser on this worker.' }] },
     canary: { result: 'rejected', pull: 'https://github.com/harbor/web/pull/8100', conditions: ['Known null dereference rejected.'] },
-    spend: { tirionMicros: 900_000, omegaMicros: 240_000, unknownCalls: 0, estimated: true, note: 'Local price estimates, not a bill.' },
+    spend: { unknownRuns: 0, tirionMicros: 900_000, omegaMicros: 240_000, unknownCalls: 0, estimated: true, note: 'Local price estimates, not a bill.' },
     sonarFound: 1, gateErrors: 1, headline: 'Two cords, no midnight merges', sentence: 'Two tested rollbacks await a person. The c-aaaaaaaaa5 static-file fix must stay.',
     cards: [ready, control, unwitnessed, tangled, flaw, abandoned, unchecked, packages],
-    lessons: [{ text: 'Keep the newer prefix', from: 'c-aaaaaaaaa1 attempt 1', usedBy: ['c-aaaaaaaaa1 attempt 2'] }],
-    confessions: [{ at: '2026-05-02T03:40:20Z', text: 'c-aaaaaaaaa1: The first router attempt forgot that later code still has a job.' }],
+    lessons: [{ text: 'Keep the newer prefix', from: 'c-aaaaaaaaa1', usedBy: ['c-aaaaaaaaa2'] }],
+    confessions: [{ kind: 'step-result', item: '2026-05-02-2300/c-aaaaaaaaa1', at: '2026-05-02T03:40:20Z', text: 'c-aaaaaaaaa1: The first router attempt forgot that later code still has a job.' }],
     outages: [{ service: 'Models', minutes: 17 }],
   };
 }
@@ -110,7 +110,7 @@ export function emptyNight(): ReportFacts {
 }
 export function killedNight(): ReportFacts {
   return { ...fullNight(), ended: null, restarts: [
-    { at: '2026-05-02T00:41:39Z', downMinutes: 3, item: 'c-aaaaaaaaa1', step: 'rewrite' },
-    { at: '2026-05-02T02:12:59Z', downMinutes: 5, item: null, step: null },
+    { at: '2026-05-02T00:41:39Z', downMinutes: 3, interrupted: [{ item: 'c-aaaaaaaaa1', step: 'rewrite' }], kept: 10 },
+    { at: '2026-05-02T02:12:59Z', downMinutes: 5, interrupted: [], kept: 20 },
   ] };
 }

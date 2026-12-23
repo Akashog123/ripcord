@@ -30,26 +30,31 @@ function isShell(row: ProcessInfo, windows: boolean): boolean {
   return shells.has(programName(row.executable, windows));
 }
 
+function addChildren(family: Set<number>, rows: ProcessInfo[], own: Set<number>): void {
+  for (let previous = 0; previous !== family.size;) {
+    previous = family.size;
+    for (const row of rows) {
+      const parent = rows.find(item => item.pid === row.ppid);
+      if (parent && hasParent(row, parent) && family.has(parent.pid) && !own.has(parent.pid)) family.add(row.pid);
+    }
+  }
+}
+
 function protectedRows(rows: ProcessInfo[], folders: readonly string[], deps: LeftoverDependencies, windows: boolean): Set<number> {
   const programs = new Set((deps.programs ?? ['node', 'git', 'tirion']).map(name => programName(name, windows)));
   const allowed = (row: ProcessInfo): boolean => programs.has(programName(row.executable, windows));
   const matches = (row: ProcessInfo): boolean => folders.some(folder => folderMatches(row.commandLine, folder, windows));
   const protectedSet = ancestors(rows, deps.pid ?? process.pid);
   for (const row of rows) if (matches(row) && !allowed(row) && !isShell(row, windows)) protectedSet.add(row.pid);
-  for (let previous = 0; previous !== protectedSet.size;) {
-    previous = protectedSet.size;
-    for (const row of rows) {
-      const parent = rows.find(item => item.pid === row.ppid);
-      if (parent && hasParent(row, parent) && protectedSet.has(parent.pid) && !ancestors(rows, deps.pid ?? process.pid).has(parent.pid)) protectedSet.add(row.pid);
-    }
-  }
+  addChildren(protectedSet, rows, ancestors(rows, deps.pid ?? process.pid));
+  if (deps.programs) for (const row of rows) if (!allowed(row)) protectedSet.add(row.pid);
   return protectedSet;
 }
 
 function matchingRows(rows: ProcessInfo[], folders: readonly string[], deps: LeftoverDependencies, windows: boolean): ProcessInfo[] {
   const protectedSet = protectedRows(rows, folders, deps, windows);
   const programs = new Set((deps.programs ?? ['node', 'git', 'tirion']).map(name => programName(name, windows)));
-  return rows.filter(row => !protectedSet.has(row.pid) && (programs.has(programName(row.executable, windows)) || isShell(row, windows))
+  return rows.filter(row => !protectedSet.has(row.pid) && (programs.has(programName(row.executable, windows)) || (!deps.programs && isShell(row, windows)))
     && folders.some(folder => folderMatches(row.commandLine, folder, windows)));
 }
 

@@ -15,6 +15,10 @@ export interface WorkItem {
   priority: number; added: string; notBefore: string | null;
   outcome: string | null; reason: string | null; closed: string | null;
 }
+export interface ItemCompletion {
+  updates: readonly { key: string; payload: Json }[];
+  events: readonly EventInput[];
+}
 export interface EventInput {
   shift: string; level: 'INFO' | 'WARN' | 'ERROR'; kind: string;
   item?: string; message: string; data?: Json;
@@ -42,6 +46,7 @@ export class Ledger {
   private readonly clock: () => Date;
   private readonly held = new Set<string>();
   private inTransaction = false;
+  private readonly listeners = new Set<(event: DurableEvent) => void>();
 
   private readonly options: LedgerOptions;
   constructor(file: string, options: LedgerOptions) {
@@ -53,6 +58,7 @@ export class Ledger {
     try {
       this.database.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON');
       migrate(this.database);
+      this.database.exec('CREATE INDEX IF NOT EXISTS event_item_kind ON event(item,kind,sequence); CREATE INDEX IF NOT EXISTS event_shift_kind ON event(shift,kind,sequence)');
     } catch (error) {
       this.database.close();
       throw error;
@@ -80,9 +86,15 @@ export class Ledger {
   }
   private run(sql: string, ...values: SQLInputValue[]): void { this.database.prepare(sql).run(...values); }
 
-  startShift(input: { id: string; mode: 'live' | 'drill'; baseCommit: string; plannedEnd: Date | string }): Shift {
-    this.run('INSERT INTO shift(id,mode,base_commit,started,planned_end) VALUES(?,?,?,?,?)',
-      input.id, input.mode, input.baseCommit, this.now(), iso(input.plannedEnd));
+  startShift(input: { id: string; mode: 'live' | 'drill'; baseCommit: string; plannedEnd: Date | string; settings?: Json }): Shift {
+    const event = this.transaction(() => {
+      this.run('INSERT INTO shift(id,mode,base_commit,started,planned_end) VALUES(?,?,?,?,?)',
+        input.id, input.mode, input.baseCommit, this.now(), iso(input.plannedEnd));
+      if (input.settings !== undefined) return this.insertEvent({ shift: input.id, kind: 'shift-started', level: 'INFO',
+        message: 'Night settings recorded.', data: input.settings });
+      return undefined;
+    });
+    if (event) this.notify(event);
     return this.requireShift(input.id);
   }
   requireShift(id: string): Shift {
@@ -94,6 +106,24 @@ export class Ledger {
   resumeShift(id: string): Shift {
     this.run('UPDATE shift SET resumes=resumes+1 WHERE id=? AND ended IS NULL', id);
     return this.requireShift(id);
+  }
+  openShift(mode: Shift['mode']): Shift | undefined {
+    const row = this.database.prepare('SELECT id FROM shift WHERE mode=? AND ended IS NULL ORDER BY started DESC LIMIT 1').get(mode);
+    return row ? this.requireShift(String(row.id)) : undefined;
+  }
+  items(shift: string): WorkItem[] {
+    return this.database.prepare('SELECT * FROM work_item WHERE shift=? ORDER BY priority DESC,added,key').all(shift).map(itemFrom);
+  }
+  updateItem(key: string, input: { payload?: Json; priority?: number }): void {
+    const item = this.requireItem(key);
+    const priority = input.priority ?? item.priority;
+    if (!Number.isFinite(priority)) throw new RangeError('Invalid priority');
+    this.run('UPDATE work_item SET payload=?,priority=? WHERE key=?',
+      JSON.stringify(redactJson(input.payload === undefined ? item.payload : input.payload, this.redact)), priority, key);
+  }
+  onEvent(listener: (event: DurableEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
   }
   endShift(id: string): void { this.run('UPDATE shift SET ended=COALESCE(ended,?) WHERE id=?', this.now(), id); }
 
@@ -126,20 +156,28 @@ export class Ledger {
   postpone(key: string, until: Date | string, reason: string): void {
     this.run('UPDATE work_item SET not_before=?,reason=? WHERE key=? AND closed IS NULL', iso(until), this.redact(reason), key);
   }
-  closeItem(key: string, outcome: string, reason: string): void {
+  takeItem(key: string): WorkItem {
+    this.run('UPDATE work_item SET not_before=NULL,reason=NULL WHERE key=? AND closed IS NULL', key);
+    return this.requireItem(key);
+  }
+  closeItem(key: string, outcome: string, reason: string, outcomeEvent?: Pick<EventInput, 'level' | 'message' | 'data'>,
+    completion?: ItemCompletion): void {
     if (!this.options.outcomes.includes(outcome)) throw new Error('Unknown outcome');
-    const event = this.transaction(() => {
+    const events = this.transaction(() => {
       const item = this.requireItem(key);
       if (item.closed !== null) {
-        if (item.outcome === outcome) return;
-        return this.insertEvent({ shift: item.shift, item: key, level: 'WARN', kind: 'already-closed',
+        if (item.outcome === outcome) return [];
+        return [this.insertEvent({ shift: item.shift, item: key, level: 'WARN', kind: 'already-closed',
           message: `Already closed as ${item.outcome ?? '-'}; requested ${outcome}`,
-          data: { outcome: item.outcome, requestedOutcome: outcome } });
+          data: { outcome: item.outcome, requestedOutcome: outcome } })];
       }
+      for (const update of completion?.updates ?? []) this.updateItem(update.key, { payload: update.payload });
       this.run('UPDATE work_item SET outcome=?,reason=?,closed=? WHERE key=?', outcome, this.redact(reason), this.now(), key);
-      return this.insertEvent({ shift: item.shift, item: key, level: 'INFO', kind: 'closed', message: reason, data: { outcome } });
+      const closed = this.insertEvent({ shift: item.shift, item: key, level: 'INFO', kind: 'closed', message: reason, data: { outcome } });
+      const events = outcomeEvent ? [closed, this.insertEvent({ ...outcomeEvent, shift: item.shift, item: key, kind: 'outcome' })] : [closed];
+      return [...events, ...(completion?.events ?? []).map(event => this.insertEvent(event))];
     });
-    if (event) this.notify(event);
+    for (const event of events) this.notify(event);
   }
   private insertEvent(input: EventInput): DurableEvent {
     const time = this.now();
@@ -151,7 +189,10 @@ export class Ledger {
   }
   private notify(event: DurableEvent): void {
     const { shift, item, sequence } = event;
-    try { this.options.onEvent?.(event); }
+    try {
+      this.options.onEvent?.(event);
+      for (const listener of this.listeners) listener(event);
+    }
     catch {
       this.transaction(() => this.insertEvent({ shift, ...(item === undefined ? {} : { item }),
         level: 'WARN', kind: 'event-listener-failed', message: 'Event listener failed', data: { sequence } }));
@@ -162,12 +203,28 @@ export class Ledger {
     this.notify(event);
     return event;
   }
-  events(after = 0): DurableEvent[] {
-    return this.database.prepare('SELECT * FROM event WHERE sequence>? ORDER BY sequence').all(after).map(row => ({
+  events(after = 0, filter: { shift?: string; item?: string; kind?: string; last?: boolean } = {}): DurableEvent[] {
+    const clauses = ['sequence>?'];
+    const values: SQLInputValue[] = [after];
+    for (const key of ['shift', 'item', 'kind'] as const) {
+      if (filter[key] !== undefined) { clauses.push(`${key}=?`); values.push(filter[key]); }
+    }
+    const order = filter.last ? 'DESC LIMIT 1' : 'ASC';
+    return this.database.prepare(`SELECT * FROM event WHERE ${clauses.join(' AND ')} ORDER BY sequence ${order}`).all(...values).map(row => ({
       sequence: Number(row.sequence), time: String(row.time), shift: String(row.shift),
       level: row.level as EventInput['level'], kind: String(row.kind), message: String(row.message),
       data: parseJson(String(row.data)), ...(row.item === null ? {} : { item: String(row.item) }),
     }));
+  }
+  eventCount(item: string, kind: string): number {
+    return Number(this.database.prepare('SELECT COUNT(*) AS n FROM event WHERE item=? AND kind=?').get(item, kind)?.n);
+  }
+  itemMicros(item: string): number {
+    return Number(this.database.prepare('SELECT COALESCE(SUM(settled),0) AS n FROM spend WHERE item=?').get(item)?.n);
+  }
+  stepStarted(item: string, epoch: string, step: string): string | undefined {
+    const row = this.database.prepare('SELECT time FROM step_start WHERE item=? AND epoch=? AND step=? ORDER BY id DESC LIMIT 1').get(item, epoch, step);
+    return row ? String(row.time) : undefined;
   }
   recordStart(item: string, epoch: string, step: string): number {
     return Number(this.database.prepare('INSERT INTO step_start(item,epoch,step,time) VALUES(?,?,?,?)')
@@ -198,6 +255,11 @@ export class Ledger {
       }
       this.run('INSERT INTO spend(id,item,source,reserved) VALUES(?,?,?,?)', input.id, input.item, input.source, input.capMicros);
     });
+  }
+  reservations(item: string, prefix: string): { id: string; reserved: number; settled: number | null }[] {
+    return this.database.prepare('SELECT id,reserved,settled FROM spend WHERE item=? AND substr(id,1,?)=?')
+      .all(item, prefix.length, prefix).map(row => ({ id: String(row.id), reserved: Number(row.reserved),
+        settled: row.settled === null ? null : Number(row.settled) }));
   }
   settleOpen(shift: string): { count: number; micros: number } {
     return this.transaction(() => {

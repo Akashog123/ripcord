@@ -36,6 +36,17 @@ test('Paths that leave the repository are refused', () => {
   }
 });
 
+test('accepts an upstream advisory repository while keeping it optional', () => {
+  expect(parseTarget({ ...targetInput, advisoriesFrom: 'fastify/fastify' }).advisoriesFrom).toBe('fastify/fastify');
+  const target = parseTarget(targetInput);
+  expect(target.advisoriesFrom ?? target.repo).toBe(target.repo);
+});
+
+test.each(['https://github.com/fastify/fastify', 'fastify', 'fastify/fastify/extra', '', null])
+('refuses a non-owner/name advisory source %s', advisoriesFrom => {
+  expect(() => parseTarget({ ...targetInput, advisoriesFrom })).toThrow();
+});
+
 test('Unknown target keys are refused instead of silently ignored', () => {
   expect(() => parseTarget({ ...targetInput, testFile: ['test/*.mjs'] })).toThrow();
 });

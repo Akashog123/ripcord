@@ -29,7 +29,7 @@ export interface TirionOptions {
   onUsage?: (micros: number | null) => void;
 }
 
-function environment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function environment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env = baseEnv(source);
   const names = (source.TIRION_ENV_PASS ?? '').split(',').map(name => name.trim()).filter(Boolean);
   for (const name of [...names, 'TIRION_HOME']) {

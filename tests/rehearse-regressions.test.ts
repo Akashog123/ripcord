@@ -67,7 +67,7 @@ test.each(['await', 'return', 'void'])('An %s subtest does not confer ownership 
     const base = await repo.commit('add child', { 'src/a.mjs': source(2), 'test/a.mjs': changed });
     const change = await repo.change(base);
     const after = await repo.commit('weaken older parent', { 'test/a.mjs': changed.replace('assert.equal(7, 7)', 'assert.ok(true)') });
-    expect((await checkTests({ hub: repo.hub, base, after, change })).problems).toContain('test/a.mjs:4: test "outer" was edited but has no lines from this change.');
+    expect((await checkTests({ hub: repo.hub, base, after, change })).problems).toContain('test/a.mjs:5: "assert.ok(true);" is neither in today\'s file at this place nor a row that the change removed here.');
   });
 });
 
@@ -118,7 +118,7 @@ test('Added code moved outside the change is untraceable when Git conflicts', as
     const change = await repo.change(commit);
     const base = await repo.commit('move half of the fix and edit the rest', { 'src/a.mjs': source(3), 'src/moved.mjs': moved });
     const candidate = await repo.commit('partial undo', { 'src/a.mjs': source(1) });
-    expect((await traceOf({ hub: repo.hub, base, candidate, change, files: [] })).untraceable).toContain('src/moved.mjs');
+    expect((await traceOf({ hub: repo.hub, base, candidate, change })).untraceable).toContain('src/moved.mjs');
   });
 });
 
@@ -153,7 +153,7 @@ test('Parent and later copies of a short retained line consume its ownership cre
     const change = await repo.change(commit);
     const base = await repo.commit('later return', { 'src/a.mjs': source(2) + fn('first') + fn('second') + fn('third') });
     const candidate = await repo.commit('undo and indent', { 'src/a.mjs': (source(1) + fn('first') + fn('third')).replaceAll('  return;', '    return;') });
-    const trace = await traceOf({ hub: repo.hub, base, candidate, change, files: [], gitCommit: parent });
+    const trace = await traceOf({ hub: repo.hub, base, candidate, change, gitCommit: parent });
     expect(trace.left).toEqual([]);
   });
 });
@@ -185,12 +185,28 @@ test('Two thousand differences read each file and history once, without concurre
   });
 });
 
-test('A later-edited test at a renamed path may not be silently deleted', async () => {
+test.each([[false, false], [true, false], [true, true]])(
+  'A renamed file preserves ownership: new=%s, edited=%s', async (newFile, edited) => {
+    await withRepo(async repo => {
+      const original = newFile ? 'test/new.mjs' : 'test/a.mjs';
+      const commit = await repo.commit('introduce coverage', { 'src/a.mjs': source(2), [original]: oldTest + ownTest });
+      const change = await repo.change(commit);
+      const base = await repo.commit('rename coverage', { [original]: null,
+        'test/renamed.mjs': oldTest + (edited ? "test('own', () => {});\n" : ownTest) });
+      const after = await repo.commit('remove introduced coverage', { 'test/renamed.mjs': newFile ? null : oldTest });
+      const result = await checkTests({ hub: repo.hub, base, after, change });
+      expect(result.problems).toEqual([]);
+    });
+  });
+
+test('An introduced test remains removable after later edits and a file rename', async () => {
   await withChange(async (repo, change) => {
     const base = await repo.commit('rename and edit own test', { 'test/a.mjs': null,
       'test/renamed.mjs': oldTest + "test('own', () => {});\n" });
     const after = await repo.commit('drop later coverage', { 'src/a.mjs': source(1), 'test/renamed.mjs': oldTest });
     const result = await checkTests({ hub: repo.hub, base, after, change });
-    expect(result.problems).toContain('test/renamed.mjs:4: test "own" was removed or renamed but was not added by this change.');
+    expect(result.problems).toEqual([]);
+    const missing = await repo.commit('drop older coverage too', { 'test/renamed.mjs': null });
+    expect((await checkTests({ hub: repo.hub, base, after: missing, change })).problems.length).toBeGreaterThan(0);
   });
 });

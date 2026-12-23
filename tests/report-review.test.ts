@@ -5,7 +5,11 @@ import { fullNight, makeCard } from './fixtures/report-night.js';
 
 describe('independent review regressions', () => {
   it.each(['not_rejected', 'unknown'] as const)('withholds every ready announcement when the canary is %s', (result) => {
-    const card = makeCard(1, 'ready', { sentence: 'This tested rollback is ready.' });
+    const card = makeCard(1, 'ready', {
+      sentence: 'This tested rollback is ready.', final: 'e'.repeat(40),
+      pull: { number: 9999, url: '', draft: false },
+      attempts: [{ number: 1, result: 'passed', step: 'sonar', why: null, minutes: 1 }],
+    });
     const facts = { ...fullNight(), cards: [card], canary: { result, pull: null, conditions: [] } };
     const before = structuredClone(facts);
     for (const output of [renderMarkdown(facts), renderHtml(facts), renderCard(card, facts)]) {
@@ -30,7 +34,7 @@ describe('independent review regressions', () => {
     const card = makeCard(1, 'ready', { author: 'Mina Chen', merged: '2026-05-01T19:01:59Z' });
     const facts = { ...fullNight(), cards: [card] };
     for (const output of [renderCard(card, facts), renderHtml(facts), renderMarkdown(facts)]) {
-      expect(output).toContain('Written by Mina Chen, on main since 2026-05-01 19:01 UTC');
+      expect(output).toContain('Written by Mina Chen, on main since 2026-05-01 19:01');
       expect(output).not.toContain('Merged by');
       expect(output).not.toContain('Merged at');
     }
@@ -73,7 +77,7 @@ describe('independent review regressions', () => {
       expect(output).toContain('3 calls without a price');
     }
     facts.spend.unknownCalls = 0;
-    expect(renderHtml(facts)).toContain('<dd>estimated $1.42</dd>');
+    expect(renderHtml(facts)).toContain('<dd>$1.42 estimated</dd>');
   });
 
   it('labels every drill card, as well as the first visible line and document title', () => {
@@ -84,9 +88,11 @@ describe('independent review regressions', () => {
     expect(renderMarkdown(facts)).toMatch(/^# DRILL:/u);
     for (const report of [document, renderMarkdown(facts)]) {
       const summaries = Array.from(report.matchAll(/<details class="card(?: danger)?">\s*<summary>([\s\S]*?)<\/summary>/gu), (match) => match[1]);
-      expect(summaries).toHaveLength(facts.cards.length);
+      const detailedCount = facts.cards.filter(card => card.outcome !== 'not_checked' || card.attempts.length > 0).length;
+      expect(summaries).toHaveLength(detailedCount);
+      expect(report).toContain('<details class="waiting-cards"><summary>1 change without a result</summary>');
       for (const summary of summaries) expect(summary).toMatch(/^DRILL:/u);
-      expect(report.match(/<details class="technical"><summary>Technical details<\/summary>/gu)).toHaveLength(facts.cards.length);
+      expect(report.match(/<details class="technical"><summary>Technical details<\/summary>/gu)).toHaveLength(detailedCount);
       expect(report).not.toMatch(/<details[^>]*\bopen\b/gu);
     }
   });

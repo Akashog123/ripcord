@@ -1,41 +1,25 @@
-import type { Hub } from '../git/hub.js';
 import type { TestRecord } from './events.js';
-import { origin, type BlameLine } from './git-data.js';
 import { declarationKey, declaredTests, type Declaration } from './test-blocks.js';
 
-export function matchingDeclaration(text: string, test: TestRecord): Declaration | undefined {
-  const declarations = declaredTests(text);
-  return declarations.find(entry => declarationKey(entry) === declarationKey(test))
-    ?? declarations.findLast(entry => entry.computed && text.slice(0, entry.start).split('\n').length === test.line);
+interface DeclarationIndex { byKey: Map<string, Declaration>; computedByLine: Map<number, Declaration> }
+
+export function declarationIndex(text: string, entries = declaredTests(text)): DeclarationIndex {
+  const byKey = new Map<string, Declaration>();
+  const computedByLine = new Map<number, Declaration>();
+  for (const entry of entries) {
+    byKey.set(declarationKey(entry), entry);
+    if (entry.computed) computedByLine.set(text.slice(0, entry.start).split('\n').length, entry);
+  }
+  return { byKey, computedByLine };
+}
+
+export function matchingDeclaration(source: string | DeclarationIndex, test: TestRecord): Declaration | undefined {
+  const index = typeof source === 'string' ? declarationIndex(source) : source;
+  return index.byKey.get(declarationKey(test)) ?? index.computedByLine.get(test.line ?? -1);
 }
 
 export function inventoryMatches(text: string, tests: readonly TestRecord[]): boolean {
-  if (/\b(?:test|it)\s*\(\s*(?:[^\s'"`]|`[^`]*\$\{)/u.test(text)) return false;
-  return tests.every(test => matchingDeclaration(text, test) !== undefined);
-}
-
-function foreignLine(row: string, line: number, owned: Set<number>): boolean {
-  return Boolean(row.slice(1).trim()) && !owned.has(line);
-}
-
-export async function foreignEdits(hub: Hub, base: string, after: string, file: string,
-  lines: BlameLine[], own: Set<string>): Promise<string[]> {
-  const owned = new Set(lines.filter(line => own.has(origin(line))).map(line => line.line));
-  const patch = await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--unified=0', base, after, '--', file]);
-  const problems = new Set<string>();
-  let old = 0;
-  let next = 0;
-  for (const row of patch.split('\n')) {
-    const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/u.exec(row);
-    if (header) { old = Number(header[1]); next = Number(header[2]); continue; }
-    if (!old) continue;
-    if (row.startsWith('-')) {
-      if (foreignLine(row, old, owned)) problems.add(`${file}:${String(old)}: text outside the lines of this change was edited.`);
-      old++;
-    } else if (row.startsWith('+')) {
-      if (foreignLine(row, old, owned) && !owned.has(old - 1)) problems.add(`${file}:${String(next)}: new text outside the lines of this change.`);
-      next++;
-    }
-  }
-  return [...problems];
+  if (/\b(?:test|it)\s*\(\s*[^\s'"`]/u.test(text)) return false;
+  const index = declarationIndex(text);
+  return tests.every(test => matchingDeclaration(index, test) !== undefined);
 }

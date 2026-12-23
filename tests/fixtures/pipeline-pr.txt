@@ -1,0 +1,15 @@
+## Undo \#7381: Add feature
+
+This is a rollback prepared by Ripcord against the base below. Repository checks are evidence, not a promise about production.
+
+Do not merge this pull request by hand. Use `ripcord undo` so Ripcord checks the head, the quality gate and today’s main again before a person confirms.
+
+## Tests that notice (1)
+
+- test/a.mjs: own
+
+## How it was made
+
+Written by Tirion, attempt 2. Session: session-2.
+
+Change commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. Base commit: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.

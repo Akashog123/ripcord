@@ -10,7 +10,7 @@ export interface AttemptsOptions extends StepServices {
 }
 export interface AttemptsResult {
   status: 'verified' | 'exhausted' | 'poisoned' | 'unavailable';
-  attempts: number; evidence: Json; results: Results;
+  attempts: number; evidence: Json; results: Results; retryAfterMs?: number;
 }
 export async function attemptState(journal: OmegaDurableTaskJournalStore, item: string, max: number): Promise<{
   next: number; left: number; feedback: Json | undefined;
@@ -84,7 +84,8 @@ export async function runAttempts(options: AttemptsOptions): Promise<AttemptsRes
     const finalState = await attemptState(options.journal, options.item, options.max);
     const status = finalStatus(tree.verified, latest);
     return { status, attempts: tree.verified ? state.next + tree.root.attempts - 1 : finalState.next - 1,
-      evidence: latestEvidence(latest, feedback), results: tree.verified ? results : {} };
+      evidence: latestEvidence(latest, feedback), results: tree.verified ? results : {},
+      ...(latest?.status === 'unavailable' && latest.retryAfterMs !== undefined ? { retryAfterMs: latest.retryAfterMs } : {}) };
   } finally {
     // The tree aborts before an in-flight port finishes. Keep ownership until its effects have stopped.
     await Promise.allSettled([...running]);

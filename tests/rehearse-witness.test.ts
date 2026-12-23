@@ -6,6 +6,7 @@ import { runSuite } from '../src/rehearse/suite.js';
 import { confirm, judge, removedTests, runWitness, suiteNumbers } from '../src/rehearse/witness.js';
 import { oldTest, ownTest, source, target, withChange, withRepo, type Repo } from './fixtures/repo.js';
 import { comparison, difference, file, record } from './fixtures/results.js';
+import { documentCase, errorDocument, errorSource, errorTests } from './fixtures/document-case.js';
 
 vi.setConfig({ testTimeout: 90_000 });
 
@@ -35,6 +36,28 @@ const judgeBaseline = () => {
   const suite = { files: [file([record('old'), record('own', 'pass', { line: 4 }), record('later', 'pass', { line: 5 })])] };
   return baselineOf(suite, suite);
 };
+
+test('A recounted failure is damage under its new name, not a second notice or an unstable test', async () => {
+  await withRepo(async repo => withMeasurement(repo, async measure => {
+    const { change, base } = await documentCase(repo);
+    const candidate = await repo.commit('undo source and document', {
+      'src/a.mjs': errorSource(false, true), 'docs/Errors.md': errorDocument(false, true),
+    });
+    const final = await repo.commit('repair counter and own test', { 'test/a.mjs': errorTests(96, false) });
+    const counter = (name: string, status: 'pass' | 'fail') => record(`should expose ${name} errors`, status, { line: 7 });
+    const documents = record('documents only existing errors', 'pass', { line: 11 });
+    const passing = { files: [file([counter('97', 'pass'), documents, record('own error', 'pass', { line: 16 })])] };
+    const a = { files: [file([counter('97', 'fail'), documents, record('own error', 'fail', { line: 16 })])] };
+    const b = { files: [file([counter('96', 'fail'), documents])] };
+    measure.mockResolvedValueOnce(b).mockResolvedValueOnce(a).mockResolvedValueOnce(b).mockResolvedValueOnce(a);
+    const result = await runWitness({ hub: repo.hub, base, candidate, final, change,
+      root: join(repo.root, 'witness'), target, baseline: baselineOf(passing, passing) });
+    expect(result.verdict).toBe('damaged');
+    expect(result.damage).toMatchObject([{ kind: 'fail', test: { name: 'should expose 96 errors' } }]);
+    expect(result.noticed.map(entry => entry.test?.name)).toEqual(['own error']);
+    expect(result.unstable).toEqual([]);
+  }));
+});
 
 test('A notice with no damage is an exact witness', async () => {
   await withChange(async (repo, change) => {
@@ -166,6 +189,18 @@ test('A notice that becomes a skip is unstable rather than red twice', async () 
     const result = await runWitness(options);
     expect(result.noticed).toEqual([]);
     expect(result.unstable.map(entry => entry.test.name)).toEqual(['own']);
+  });
+});
+
+test('Check minutes include one full final-tree suite and its checks, not the partial witness suite', async () => {
+  await withWitness(async (options, _repo, measure) => {
+    measure.mockResolvedValueOnce({ files: bRun(), durationMs: 120_000 })
+      .mockResolvedValueOnce({ files: aRun('pass'), durationMs: 600_000 });
+    const result = await runWitness(options);
+    expect(result.suite.durationMs).toBe(120_000);
+    expect(result.checkMinutes).toBeGreaterThanOrEqual(2);
+    expect(result.checkMinutes).toBeLessThan(10);
+    expect(measure).toHaveBeenCalledTimes(2);
   });
 });
 

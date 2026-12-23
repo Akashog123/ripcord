@@ -1,17 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { scriptedModel } from '@future-agi/omega-core/testing';
 import { crewWith, free } from './fixtures/crew-data.js';
-import { templateHeadline } from '../src/crew/headline.js';
+import { validHeadline, templateHeadline } from '../src/crew/headline.js';
 
 const facts = { counts: { ready: 11, hard: 4 }, names: ['c-1234567890', '#123'], hours: 8, restarts: 0 };
 
+it.each(['merged', 'merging', 'merge', 'deployed', 'deploying', 'deployment', 'released', 'release', 'shipping', 'shipped', 'landed', 'approved', 'fixed', 'fixes', 'roll out', 'rolled out', 'rollout', 'production'])('refuses an unsupported action claim: %s', word => {
+  expect(validHeadline(`We ${word} {tested rollbacks} into main`, facts)).toBe(false);
+});
+
 describe('Scribe', () => {
   it.each([
-    [{ ready: 11, readyHard: 4 }, '11 tested rollbacks, 4 of them that Git could not do'],
-    [{ ready: 0, readyHard: 0 }, 'No tested rollback tonight'],
-    [{ ready: 1 }, '1 tested rollback'],
-    [{ ready: 1, readyHard: 1 }, '1 tested rollback, 1 of them that Git could not do'],
-    [{ ready: 11, readyHard: 0 }, '11 tested rollbacks, 0 of them that Git could not do'],
+    [{ ready: 11, readyHard: 4 }, '11 tested rollbacks are waiting, 4 of them beyond what Git can undo'],
+    [{ ready: 0, readyHard: 0 }, 'No rollback was ready this night'],
+    [{ ready: 1 }, '1 tested rollback is waiting'],
+    [{ ready: 1, readyHard: 1 }, '1 tested rollback is waiting, and Git could not do it alone'],
+    [{ ready: 11, readyHard: 0 }, '11 tested rollbacks are waiting'],
   ])('provides a grounded template for %j', async (counts, headline) => {
     expect(templateHeadline({ ...facts, counts }).headline).toBe(headline);
     const provider = scriptedModel({ id: 'test', ...free, turns: [new Error('temporarily unavailable')] });
@@ -23,7 +27,7 @@ describe('Scribe', () => {
       headline: 'Rollbacks are ready for every change', sentence: 'Every check passed.',
     })] });
     const result = await (await crewWith(provider)).writeHeadline({ ...facts, counts: { ready: 0, checked: 11 } });
-    expect(result).toMatchObject({ source: 'template', headline: 'No tested rollback tonight' });
+    expect(result).toMatchObject({ source: 'template', headline: 'No rollback was ready this night' });
     expect(result.reason).toBeTruthy();
     expect(provider.calls).toBe(0);
   });
@@ -82,6 +86,16 @@ describe('Scribe', () => {
     });
   });
 
+  it('requires the ready count in the headline, not just the sentence, on both attempts', async () => {
+    const reply = JSON.stringify({ headline: 'Rollback review summary', sentence: '{tested rollbacks}.' });
+    const provider = scriptedModel({ id: 'test', ...free, turns: [reply, reply] });
+    expect(await (await crewWith(provider)).writeHeadline({ ...facts, counts: { ready: 9, readyHard: 4 } })).toMatchObject({
+      source: 'template', headline: '9 tested rollbacks are waiting, 4 of them beyond what Git can undo',
+    });
+    expect(provider.calls).toBe(2);
+    for (const request of provider.requests) expect(JSON.stringify(request.messages)).toContain('The headline must contain {tested rollbacks}');
+  });
+
   it('retries an ungrounded answer once with corrective instructions', async () => {
     const provider = scriptedModel({ id: 'test', ...free, turns: [
       JSON.stringify({ headline: '8 rollbacks are ready', sentence: 'The report has the evidence.' }),
@@ -103,7 +117,7 @@ describe('Scribe', () => {
     const provider = scriptedModel({ id: 'test', ...free, turns: [reply, reply] });
     const result = await (await crewWith(provider)).writeHeadline(facts);
     expect(result.source).toBe('template');
-    expect(result.headline).toBe('11 tested rollbacks');
+    expect(result.headline).toBe('11 tested rollbacks are waiting');
     expect(provider.calls).toBe(2);
   });
 
