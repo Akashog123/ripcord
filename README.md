@@ -21,7 +21,7 @@ npx ripcord undo 7356                # checks the pull request, the gate and mai
 
 Both run in the Ripcord folder, after a night. (The npm package called `ripcord` is a different project.)
 
-For that change, `git revert` stops with conflicts in two files. In one constructor, five lines have to go and one has to stay, because a later change added it. Ripcord's [rollback](https://github.com/Akashog123/fastify/pull/30) gets that right. It works today for repositories whose tests run with `node --test`.
+For that change, `git revert` stops with conflicts in two files. In one of the conflicts, five assignments have to go and one has to stay, because a later change added it. Ripcord's [rollback](https://github.com/Akashog123/fastify/pull/30) gets that right. It works today for repositories whose tests run with `node --test`.
 
 ## One system, three tools
 
@@ -30,7 +30,7 @@ For that change, `git revert` stops with conflicts in two files. In one construc
 | | In the night | On Ripcord's own code | Open it |
 | --- | --- | --- | --- |
 | **Omega** | runs the crew of seven agents. `defineCrew` orders the night and reads the security advisories. `runVerifiedTaskTree` drives each change from writing to proof. The journal keeps every finished step, so a killed night goes on where it stopped | runs the same way in `npm run drill`, without a key | [`src/crew/`](src/crew), [`src/durable/`](src/durable) |
-| **Tirion** | writes the source code of every rollback and is the only agent that may write code. A hook checks each of its tool calls before it runs | wrote nearly all of it: 49 sessions, and 33 commits that say `Built with Tirion` | [list of sessions](docs/build/sessions.tsv) |
+| **Tirion** | writes the source code of every rollback and is the only agent that may write code. A hook checks each of its tool calls before it runs | wrote nearly all of it: 49 sessions, and 34 commits that say `Built with Tirion` | [list of sessions](docs/build/sessions.tsv) |
 | **SonarQube Cloud** | judges each pull request at exactly that commit, and has to reject one planted bug a night | found 14 problems so far. Tirion fixed all of them, and `main` passes the gate | [this repository](https://sonarqube.us/dashboard?id=Akashog123_ripcord), the [planted bug](https://sonarqube.us/dashboard?id=Akashog123_fastify&pullRequest=28) |
 
 They work in a loop. When a check fails, its evidence goes back to the planner, and Tirion tries again, at most three times. In the first night 79 attempts failed a check. A red SonarQube gate goes back the same way. That night it did not have to: SonarQube rejected the planted bug and none of the 95 rollbacks it judged.
@@ -124,7 +124,7 @@ State lives in two places: finished steps in Omega's SQLite journal, code in Git
 | Dispatcher | two agents: the surveyor groups the changes, the ranker puts first what is most likely to be needed | Omega `defineCrew` |
 | Advisory reader | two agents: one finds the changes that closed a published security flaw, the other has to quote the line | Omega `defineCrew`, checked by code |
 | Planner | says what has to go and which later work has to stay | Omega agent, read-only tools |
-| **Tirion** | writes the source code of every rollback, in a folder where it may touch only the listed files. Git takes back the tests and documents, and Tirion settles conflicts in the tests | Tirion headless, one process per attempt, a hook on every tool call |
+| **Tirion** | writes the source code of every rollback, in a folder where it may touch only the listed files. Git takes back the tests and documents, and Tirion settles conflicts in the tests | Tirion headless: one process for the source code, a second one when tests conflict, a hook on every tool call |
 | Checks | trace, tests and lint, in code | `git blame`, the target's own suite |
 | Inspector | a second agent looks for something that was lost, with a file, a line and a failing case. It never sees what Tirion said about its work | Omega agent, read-only tools |
 | **SonarQube Cloud** | judges the pull request at exactly this commit | quality gate; `NONE` is not a pass |
@@ -183,7 +183,7 @@ The target's test files must run with `node --test`. Fastify is the only reposit
 
 ## How it was built
 
-Tirion wrote nearly all of the product code: at least 49 sessions with 6,944 tool calls, listed in [`docs/build`](docs/build). 33 commits say `Built with Tirion`. The few others are the design, setup, CI, time limits in tests and published texts. SonarQube Cloud checks every pull request of this repository and has found 14 problems so far. Tirion fixed them all. Two of them made Ripcord safer:
+Tirion wrote nearly all of the product code: at least 49 sessions with 6,991 tool calls, listed in [`docs/build`](docs/build). 34 commits say `Built with Tirion`. The few others are the design, setup, CI, time limits in tests and published texts. SonarQube Cloud checks every pull request of this repository and has found 14 problems so far. Tirion fixed them all. Two of them made Ripcord safer:
 
 - **Path traversal in the guard** (S8707). The hook that keeps Tirion inside its folder read its own rules from a path on the command line. It now reads them from the folder it lies in ([d8863f0](https://github.com/Akashog123/ripcord/commit/d8863f0)).
 - **Forgotten security facts** (S7737). In `undo`, the facts about later security fixes had an empty default, so a caller that left them out would have got no warning. They are required now ([59b6aa6](https://github.com/Akashog123/ripcord/commit/59b6aa6)).
