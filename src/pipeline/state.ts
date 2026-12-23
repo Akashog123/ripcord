@@ -30,6 +30,7 @@ export async function contextFor(item: WorkItem, tools: Tools, signal?: AbortSig
 }
 function applyResults(facts: ItemFacts, results: Results, probe: boolean): void {
   if (results.revert) facts.undo = value(results.revert);
+  if (results.plan) facts.lessonsUsed = [...new Set([...facts.lessonsUsed, ...(value<{ lessonsUsed?: string[] }>(results.plan).lessonsUsed ?? [])])];
   if (results.witness && probe) facts.witness = value(results.witness);
   if (results.suite) facts.witness = value(results.suite);
   if (results.trace) facts.trace = value(results.trace);

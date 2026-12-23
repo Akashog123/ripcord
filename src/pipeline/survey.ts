@@ -161,6 +161,9 @@ async function probeItem(tools: Tools, item: WorkItem, steps: Steps, signal?: Ab
 export function probeProgress(probes: readonly (string | undefined)[], total: number): string {
   return `${String(probes.length)} of ${String(total)} tried: Git can undo ${String(probes.filter(state => state === 'clean').length)}, ${countText(probes.filter(state => state === 'conflict').length, 'conflicts', 'conflict')}.`;
 }
+function probeState(undo: ItemFacts['undo']): string | undefined {
+  return undo?.state === 'gone' && undo.disputed?.length ? undefined : undo?.state;
+}
 export async function probeAndRank(tools: Tools, shift: Shift, epoch: string, steps: Steps, signal?: AbortSignal,
   onResult?: (error: string | null) => boolean): Promise<void> {
   const items = changeItems(tools, shift.id, true).filter(item => !payload(item).advisoriesPending);
@@ -170,7 +173,8 @@ export async function probeAndRank(tools: Tools, shift: Shift, epoch: string, st
     const starts = tools.durable.ledger.startsOf(item.key, 'probe', 'revert');
     const error = await probeItem(tools, item, steps, signal);
     if (tools.durable.ledger.startsOf(item.key, 'probe', 'revert') > starts) ran++;
-    probes.push((await factsFor({ tools, item, shift, change: payload(item).change }, 'unknown')).undo?.state);
+    const undo = (await factsFor({ tools, item, shift, change: payload(item).change }, 'unknown')).undo;
+    probes.push(probeState(undo));
     if (ran && probes.length % 25 === 0) summary(tools, shift.id, 'probe-progress', probeProgress(probes, items.length));
     if (onResult?.(error) === false) return;
   }

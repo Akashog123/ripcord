@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { version } from '../version.js';
+import { ProgramNotFound } from '../process/programs.js';
 import { locations, type Locations } from './paths.js';
 import { CommandError, createTerminal, type Terminal } from './terminal.js';
 
@@ -83,8 +84,8 @@ export function loadEnvironment(cwd: string): void {
 }
 function nightFailure(argv: string[], error: unknown): void {
   if (argv[0] !== 'night') return;
-  if (!(error instanceof CommandError)) throw error;
-  if (process.connected) process.send?.({ type: 'ended', code: error.exitCode });
+  if (!(error instanceof CommandError) && !(error instanceof ProgramNotFound)) throw error;
+  if (process.connected) process.send?.({ type: 'ended', code: error instanceof CommandError ? error.exitCode : 1 });
 }
 async function commandFailure(name: string | undefined, error: unknown, env: NodeJS.ProcessEnv): Promise<unknown> {
   if (name !== 'undo' || error instanceof CommandError) return error;
@@ -101,7 +102,7 @@ export async function runCli(argv: string[], options: { cwd?: string; env?: Node
   } catch (error) {
     nightFailure(argv, error);
     error = await commandFailure(argv[0], error, env);
-    const message = error instanceof CommandError ? error.message : 'The command could not finish; check the stored files and configuration, then try again.';
+    const message = error instanceof CommandError || error instanceof ProgramNotFound ? error.message : 'The command could not finish; check the stored files and configuration, then try again.';
     const marked = (text: string): string => argv[0] === 'drill' && !text.startsWith('DRILL') ? `DRILL ${text}` : text;
     terminal.write(marked(message));
     if (env.RIPCORD_DEBUG === '1' && error instanceof Error) for (const line of (error.stack ?? error.message).split('\n')) terminal.write(marked(line));

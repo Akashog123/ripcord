@@ -6,6 +6,15 @@ import { plainText } from '../src/report/presentation.js';
 import { emptyNight, fullNight, makeCard } from './fixtures/report-night.js';
 
 describe('report facts regressions', () => {
+  it('keeps raw lesson ids out of cards in every format', () => {
+    const id = 'mem_8bfde3fd-1234';
+    const card = makeCard(1, 'ready', { lessonsUsed: [id] });
+    const facts = { ...fullNight(), cards: [card] };
+    for (const text of [renderMarkdown(facts), renderHtml(facts), renderCard(card, facts)]) {
+      expect(text).not.toContain('Lessons used');
+      expect(text).not.toContain(id);
+    }
+  });
   it('quotes the most frequent reason without rewriting numbers or words', () => {
     const sentence = '#7095 needs #7001 undone first';
     const facts = { ...fullNight(), cards: [

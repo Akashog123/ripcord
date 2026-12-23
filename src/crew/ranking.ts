@@ -2,7 +2,7 @@ import { agent, createOmega } from '@future-agi/omega-sdk';
 import { defineCrew, type JsonValue, type OmegaAppOptions } from '@future-agi/omega-core';
 import { runOptions, throwIfStopped } from './run.js';
 import { errorSummary } from './errors.js';
-import { dataInstruction, quote } from './prompts.js';
+import { crewInputLimit, dataInstruction, quote } from './prompts.js';
 import { jsonSchema, orderSchema, surveySchema } from './schemas.js';
 import type { CrewConfig, RankInput, Ranking } from './types.js';
 
@@ -36,7 +36,7 @@ function rankInputs(changes: RankInput[]): JsonValue[] {
       date: change.date.slice(0, 100), witness: change.witness?.slice(0, limit) ?? null,
       files: change.files.slice(0, limit).map(file => file.slice(0, limit)),
     }));
-    if (JSON.stringify(inputs).length < 56_000 || limit <= 16) return inputs;
+    if (JSON.stringify(inputs).length < crewInputLimit || limit <= 16) return inputs;
     limit = Math.floor(limit / 2);
   }
 }

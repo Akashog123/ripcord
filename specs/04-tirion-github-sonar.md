@@ -77,7 +77,7 @@ Uses the `gh` program with argument arrays, so that no token passes through our 
   A complete answer for a foreign branch or fork is still an ordinary error when looking up a specific request.
 - Every call names the fork explicitly (`--repo owner/name`), so that nothing can ever be opened on the original project.
 - Except for the merge and its confirmation read above, rate limits and network errors wait and retry for at most
-  5 minutes, then throw `Unavailable`.
+  5 minutes, then throw `Unavailable`. A permanent Git refusal keeps its original redacted `GitError`, including full stderr for step evidence.
 
 ## src/sonar/client.ts
 Plain `fetch` to the SonarQube Cloud REST API. A token is optional and is sent only to `SONAR_HOST_URL`.

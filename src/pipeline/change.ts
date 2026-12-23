@@ -6,9 +6,10 @@ import { UnfinishedTirion, unfinishedTirion } from './unfinished-runs.js';
 import { BudgetExceeded, Unavailable, Verdict, type Step, type WorkItem } from '../durable/index.js';
 import type { Hub, Folder } from '../git/hub.js';
 import { SnapshotRefused } from '../git/hub.js';
+import { GitError } from '../git/git.js';
 import { meteredTools, withAttemptReservation } from './meter.js';
 import { refusalDescription, sameRefusal } from './refusals.js';
-import { decision, decideOutcome, type OutcomeDecision } from './outcome.js';
+import { decision, decideOutcome, nothingToUndo, type OutcomeDecision } from './outcome.js';
 import * as defaults from './steps.js';
 import type { Steps } from './steps.js';
 import { applyAttemptStatus, contextFor, evidenceName, factsFor, json, payload, reasonOf, recordedAttempts, throwIfBudgetExceeded, value } from './state.js';
@@ -16,7 +17,7 @@ import { changeLabel, pullRequestTitle, stepLine } from './texts.js';
 import { branchName, closingEpoch, keptName } from './names.js';
 import { waitingForCanary } from './canary-retry.js';
 import { closureEvent } from './closure-event.js';
-import { closeFolders } from './step-support.js';
+import { closeFolders, evidence } from './step-support.js';
 import { suiteFailure } from './step-text.js';
 import type { ItemFacts, PipelineContext, Tools } from './tools.js';
 
@@ -47,11 +48,23 @@ function timedSteps(context: PipelineContext, steps: readonly Step[], attempt: n
       return result;
     } catch (error) {
       emitStep(context, step.id, attempt, started, null, error);
+      if (error instanceof GitError) await gitEvidence(context, step.id, error);
       if (error instanceof PullChanged) throw new Unavailable(error.message);
       if (error instanceof SnapshotRefused) throw new Verdict({ reason: error.message, step: step.id });
       throw error;
     }
   } }));
+}
+async function gitEvidence(context: PipelineContext, step: string, error: GitError): Promise<void> {
+  try {
+    await evidence(context, `${step}-git-${context.tools.randomId()}`, {
+      command: error.command, stderr: error.stderr, exitCode: error.exitCode, timedOut: error.timedOut, aborted: error.aborted,
+    });
+  } catch (failure) {
+    context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key, level: 'WARN', kind: 'git-evidence-failed',
+      message: context.tools.redact(`Git evidence could not be saved: ${failure instanceof Error ? failure.message : String(failure)}`),
+      data: { step } });
+  }
 }
 function failureReason(error: unknown): string {
   if (error instanceof Verdict) return reasonOf(error.evidence);
@@ -62,7 +75,7 @@ function emitStep(context: PipelineContext, step: string, attempt: number, start
   if (attempt === 0 && (step === 'revert' || (step === 'witness' && result === null && error === undefined))) return;
   let refusal: string | undefined;
   if (error instanceof Verdict) {
-    refusal = attempt === 0 ? preparationReason(error.evidence) : refusalDescription(step, error.evidence);
+    refusal = attempt === 0 ? preparationReason(error.evidence, context.tools.redact) : refusalDescription(step, error.evidence);
   }
   const completedSuite = step === 'suite' && error instanceof Verdict ? suiteFailure(error.evidence, seconds) : undefined;
   const detail = error === undefined ? { seconds, result } : { seconds, error: failureReason(error) };
@@ -303,18 +316,18 @@ function shortPreparationQuote(reason: string): string {
     return `"${short}..."`;
   });
 }
-function preparationReason(evidence: unknown): string {
+function preparationReason(evidence: unknown, redact: Tools['redact']): string {
   const data = value<{ problems?: unknown; file?: unknown; files?: unknown; facts?: unknown }>(evidence ?? {});
   const first: unknown = Array.isArray(data.problems) ? data.problems[0] : undefined;
   const reason = typeof first === 'string' ? first : reasonOf(evidence);
   const description = reason === 'Candidate and final differ outside the change test files'
     ? "Git's undo and the prepared tests do not agree about a file outside the tests of this change" : reason;
   const files = typeof first === 'string' ? '' : preparationFiles(data);
-  return shortPreparationQuote(`${description.replace(/\.$/u, '')}${files}`);
+  return shortPreparationQuote(redact(`${description.replace(/\.$/u, '')}${files}`));
 }
-function preparationRefusal(facts: ItemFacts, evidence: unknown): OutcomeDecision {
+function preparationRefusal(facts: ItemFacts, evidence: unknown, redact: Tools['redact']): OutcomeDecision {
   if (facts.flaw !== null || facts.change.flaw !== null) return decideOutcome(facts);
-  return decision('not_checked', `Not checked: ${preparationReason(evidence)}.`);
+  return decision('not_checked', `Not checked: ${preparationReason(evidence, redact)}.`);
 }
 async function execute(context: PipelineContext, options: UndoChangeOptions): Promise<ChangeResult> {
   const { tools, item } = context;
@@ -327,9 +340,9 @@ async function execute(context: PipelineContext, options: UndoChangeOptions): Pr
   if (probe.status === 'unavailable') return postpone(context, probe.evidence, probe.retryAfterMs);
   let facts = await factsFor(context, canary);
   if (probe.status === 'failed') {
-    return closeChange(context, facts, preparationRefusal(facts, probe.evidence), context.signal);
+    return closeChange(context, facts, preparationRefusal(facts, probe.evidence, tools.redact), context.signal);
   }
-  if (probe.status !== 'succeeded' || facts.undo?.state === 'gone') {
+  if (probe.status !== 'succeeded' || nothingToUndo(facts.undo)) {
     facts.status = probe.status === 'poisoned' ? 'poisoned' : 'exhausted';
     return closeChange(context, facts, undefined, context.signal);
   }

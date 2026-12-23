@@ -2,6 +2,7 @@ import { loadConfig, type Config } from '../config.js';
 import { Unavailable } from '../durable/errors.js';
 import { budgetProblem } from './question-budget.js';
 import { transient } from '../github/github.js';
+import { GitError } from '../git/git.js';
 import { priceTableFor } from '../model-prices.js';
 import { createSonarClient } from '../sonar/client.js';
 import { resolveSonarHost, sonarCloudHosts } from '../sonar/host.js';
@@ -35,6 +36,7 @@ export async function pushPermission(services: NightChecks, target: Target): Pro
 }
 export function temporaryFailure(error: unknown): boolean {
   if (error instanceof Unavailable) return true;
+  if (error instanceof GitError) return transient(`${error.message}\n${error.stderr}`);
   const text = error instanceof Error ? error.message : String(error);
   return transient(text);
 }
@@ -63,7 +65,8 @@ export async function preflight(cwd: string, env: NodeJS.ProcessEnv, terminal: T
     catch (error) {
       if (remote && temporaryFailure(error)) { terminal.write(`note ${name} is unavailable; the night will wait for it.`); return; }
       problems++;
-      terminal.write(`problem ${name}: ${checkReason(error, env)} ${next}`);
+      const reason = checkReason(error, env);
+      terminal.write(`problem ${name}: ${reason}${/[.!?]$/u.test(reason) ? '' : '.'} ${next}`);
     }
   }
   let target: Target | undefined;

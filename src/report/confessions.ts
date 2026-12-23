@@ -120,7 +120,8 @@ export function uncheckedGroups(f: ReportFacts): { heading: Text; cards: Card[] 
     const clean = why.replace(/^Not checked[:.]?\s*/iu, '').replace(/[.!?]$/u, '')
       .replace(/^the night ended before its turn$/iu, 'The night ended before their turn');
     const firstWord = clean.split(/\s/u, 1)[0] ?? '';
-    const literal = /[/\\]|\.[a-z\d]/iu.test(firstWord) || /^(?:[a-f\d]{7,40}|c-[a-f\d]+)[:.!?,]?$/iu.test(firstWord);
+    const commit = /^[a-f\d]{7,40}[:.!?,]?$/iu.test(firstWord) && /\d/u.test(firstWord);
+    const literal = /[/\\]|\.[a-z\d]/iu.test(firstWord) || commit || /^c-[a-f\d]+[:.!?,]?$/iu.test(firstWord);
     const reason = literal ? clean : clean.charAt(0).toUpperCase() + clean.slice(1);
     return { heading: line`${namedText(reason, f.cards)} (${plural(cards.length, 'change')})`, cards };
   });

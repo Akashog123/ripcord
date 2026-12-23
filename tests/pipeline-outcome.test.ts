@@ -97,6 +97,17 @@ describe('Outcome precedence', () => {
     }
   }
 
+  it.each([
+    { disputed: [], sentence: sentences.gone },
+    { disputed: ['checks/test.mjs'], sentence: sentences['night ended'] },
+  ])('only treats gone as final without disputed files: $disputed', ({ disputed, sentence }) => {
+    const facts = readyFacts();
+    facts.ended = true;
+    facts.status = 'pending';
+    facts.undo = { state: 'gone', disputed, conflicts: { source: [], tests: [], other: [] }, commit: null };
+    expect(decideOutcome(facts)).toMatchObject({ outcome: 'not_checked', sentence });
+  });
+
   it('states the counts and does not mutate facts', () => {
     const facts = readyFacts();
     const before = structuredClone(facts);

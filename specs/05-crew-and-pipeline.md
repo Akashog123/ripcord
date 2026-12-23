@@ -49,6 +49,8 @@ Ask the checker once more only for missing answers and unproved positive claims.
 and why, alongside unresolved reasons: `the checker gave no answer about <change>` or
 `it may have been fixed by <change>, but the quoted line is not in its diff`. A negative answer stays a plain no. All advisory text enters prompts through
 `quote` and `dataInstruction`. Use `advisory-reader` and `advisory-checker` as both agent names and task references.
+Reader batches, including the advisory, stay below the shared ranking limit of 56,000 JSON characters and Omega's limits on values and list entries. Give the reader each title cut to 300 characters and at most 3,000 characters of whole file names, also respecting the list-entry limit. Include `moreFiles` with the omitted count only when files were omitted; leave the original change untouched.
+Accept only reader names in the batch asked, then join them once before checking in groups of at most four that fit the same limits. Accept checker answers only for names in that group, retaining unresolved names in `unchecked` through the existing follow-up. All questions for one advisory share the same four-minute limit.
 The reader looks first at the weeks before publication; a later change counts only if it closes a part still open.
 The checker excludes rewrites of already-safe code and unrelated tightening. Only schema validation failures after
 retries become `BadAdvisoryAnswer`. Programming faults pass on; outages and budget refusals keep their types.
@@ -56,7 +58,8 @@ retries become `BadAdvisoryAnswer`. Programming faults pass on; outages and budg
 ## Published advisory list
 The GitHub client reads `repos/<advisoriesFrom>/security-advisories?state=published&per_page=100` with
 `gh api --paginate --jq`, producing one compact JSON object per line. Validate `ghsa_id`, `cve_id`, `summary`,
-`description` cut to 6,000 characters, `published_at` and `withdrawn_at` with zod, and omit withdrawn entries.
+`description` cut by jq to 6,000 Unicode code points, `published_at` and `withdrawn_at` with zod, and omit withdrawn entries.
+Allow 12,000 UTF-16 units in the description schema so supplementary characters do not invalidate a complete advisory list.
 Temporary failures remain `Unavailable`. Permanent failures stop the survey with
 `The security advisories of <repo> could not be read`, never an empty list.
 `src/changes/advisory-history.ts` is the home for shift-wide known ids. Record the union of the whole fetched list with
@@ -105,7 +108,7 @@ Each file exports a function that returns the steps for `runSteps`, exactly as l
 step"). A step does one thing and returns small JSON: ids of commits, counts, names, at most 20 KB. Long evidence (full
 test output, Tirion's events) goes to `.ripcord/evidence/<shift>/<change>/`, and the step result holds the path.
 Flush each evidence file before renaming it into place. An unreadable evidence file affects only its card, which says
-`Its evidence could not be read.`; complete the other cards.
+`Its evidence could not be read.`; complete the other cards. If saving a Git failure's evidence fails, append a WARN event describing the failed write and pass on the original Git error, not the write error.
 - Dependencies come in one object `Tools` with interfaces for the hub, the workspace, the suite, Tirion, GitHub,
   SonarQube and the crew. Nothing in these files starts a process or reads the environment by itself.
 - Resolve the change's source and test paths on today's base once with `followFiles`. Use those paths for probe
@@ -155,7 +158,8 @@ shift, with that reason.
 ## src/pipeline/change.ts
 `undoChange({ item, tools, ... })`: `probe` when it was not done, then `runAttempts` with `write` and `prove`, then
 `decideOutcome`, then close the item, or postpone it when a service was down (at least `POLL_COOLDOWN_SECONDS`, twice as
-long each time, at most 30 minutes). After success on a later attempt, save the lesson. Always close the folders it
+long each time, at most 30 minutes). After success on a later attempt, save the lesson.
+Copy plan-step `lessonsUsed` into the accumulated facts, preserving them through closure and replay so the saved card records every lesson supplied to the planner. Always close the folders it
 opened, in a `finally` through `closeFolders(tools, item, folders)`. Cleanup does not throw; retained folders produce
 `folder-retained` warnings. The same helper closes step folders. Stop after two consecutive refusals by the same check for the same files and problem texts,
 ignoring moved line numbers, rather than paying for a third attempt. The final sentence names the check, the first
@@ -165,14 +169,16 @@ reason function: the first `problems` entry if present, otherwise the reason wit
 Accept file lists from `files` and `facts.files`, naming the first and `and N more`; keep the single `file` fallback.
 Shorten only the quoted test line in a displayed problem to at most 60 characters including `...`, using less when
 needed to keep the whole card sentence within 200 characters; never give the quote fewer than 12 characters.
-Cut only between whole Unicode characters, while measuring the limit with the string's UTF-16 `length`.
+Redact the displayed reason before shortening it. Cut only between whole Unicode characters, while measuring the limit with the string's UTF-16 `length`.
 Leave its location and reason intact. Keep the original evidence for the planner and Tirion.
-The `revert` step at attempt 0 emits no event, whether it succeeds or fails. Disputed-file refusals come from
-`witness`: `Git's undo and the crew do not agree about a file of this change`, naming Git's first disputed path and
-how many others there are. The probe compares all Git paths with the original and traced names of all change files,
-checks unexplained paths for existence in the base, and requires traced test renames to remain classified as tests,
-as specified in spec 03. It stores sorted, unique `disputed` paths with Git's state and conflicts and no kept commit;
-refusal comes before planning or paying. Translate the internal
+The `revert` step at attempt 0 writes no step-result line, whether it succeeds or fails. Disputed-file refusals come from
+`witness`: `Git's undo and the crew do not agree where a file of this change is now`, naming Git's first disputed path and
+how many others there are. The probe compares all Git paths with the original and traced names of all change files.
+An original-name disagreement concerns only source or test files of the change. Check unexplained paths for existence
+in the base only outside Git's `documents`, unless a source or test file lost its trace or changed its name.
+A moved document alone does not refuse an undo. Traced test renames must remain classified as tests.
+Store sorted, unique `disputed` paths with Git's state and conflicts and no kept commit; even state `gone` continues
+to `witness` when files are disputed. Refusal comes before planning or paying. Translate the internal
 `Candidate and final differ outside the change test files` to `Git's undo and the prepared tests do not agree about a file outside the tests of this change`
 in both places. Keep preparation refusals before paid attempts, and keep the known-flaw warning for a security fix.
 Build preparation sentences with the exported outcome `decision()` so control characters, dashes and the 200-character limit
@@ -195,7 +201,8 @@ cut at a word and append ` ...`. Drop unfinished trailing text. Shorten the refu
 keep the complete lesson within the store's 400 characters.
 
 Probe logs show one `PROBE` progress line per 25 changes and a final summary. A restart that ran no probe does not
-repeat that summary. A conflicting Git undo produces no witness log line. Use the same PR number or short commit name
+repeat that summary. Only state `gone` without disputed files closes with `Nothing of the change is left on main.`
+and counts as nothing left to undo in the survey summary. A conflicting Git undo produces no witness log line. Use the same PR number or short commit name
 in resume and step lines, plain apostrophes, and one final full stop. A brief log says `wrote the brief in 8 s, 8 files.`
 
 ## src/pipeline/shift.ts

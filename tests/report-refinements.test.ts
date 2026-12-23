@@ -29,6 +29,8 @@ describe('report refinements for short and long nights', () => {
     ['terminated. Its evidence could not be read', 'Terminated. Its evidence could not be read'],
     ['test/b.mjs is missing', 'test/b.mjs is missing'],
     ['test\\b.mjs is missing', 'test\\b.mjs is missing'],
+    ['test\\folder is missing', 'test\\folder is missing'],
+    ['defaced by later work', 'Defaced by later work'],
     ['fastify.js is missing', 'fastify.js is missing'],
     ['abcdef1234 could not be checked', 'abcdef1234 could not be checked'],
     ['c-abcdef1234 could not be checked', 'c-abcdef1234 could not be checked'],

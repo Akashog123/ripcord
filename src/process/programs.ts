@@ -1,5 +1,12 @@
 import { accessSync, constants, statSync } from 'node:fs';
-import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, delimiter, extname, isAbsolute, join, resolve } from 'node:path';
+
+export class ProgramNotFound extends Error {
+  constructor(name: string) {
+    super(isAbsolute(name) ? `${basename(name)} was not found at its configured path` : `${name} was not found in PATH`);
+    this.name = 'ProgramNotFound';
+  }
+}
 
 export function findProgram(name: string, env: NodeJS.ProcessEnv): string {
   const get = (key: string): string | undefined => Object.entries(env).find(([entry]) => entry.toUpperCase() === key)?.[1];
@@ -12,7 +19,7 @@ export function findProgram(name: string, env: NodeJS.ProcessEnv): string {
       if (executable(candidate)) return candidate;
     }
   }
-  throw new Error('Required program was not found in PATH');
+  throw new ProgramNotFound(name);
 }
 
 function executable(path: string): boolean {

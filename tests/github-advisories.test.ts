@@ -24,6 +24,12 @@ it('reads both paginated pages as compact lines from the upstream and omits with
   expect(args).not.toContain('--repo');
 });
 
+it('accepts 6000 Unicode code points even when they occupy 12000 UTF-16 units', async () => {
+  const entry = advisory(1, { description: '😀'.repeat(6000) });
+  const runner = () => Promise.resolve(output(JSON.stringify(entry)));
+  expect(await new GitHub({ ...options, runner }).securityAdvisories('fastify/fastify')).toEqual([entry]);
+});
+
 it('returns an empty list only for a successful empty response', async () => {
   const runner = () => Promise.resolve(output(''));
   expect(await new GitHub({ ...options, runner }).securityAdvisories('fastify/fastify')).toEqual([]);

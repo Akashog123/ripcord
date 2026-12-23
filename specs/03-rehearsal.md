@@ -38,7 +38,9 @@ includes the install arguments and the Node major version.
 merge commit only when that merge is not itself a change (a merge of a long-lived branch such as `next`). A change is a
 commit with one parent, or a merge of a pull request. Decide "merge" by the number of parents, never by the subject. Keep
 a change when it is younger than `days` and touches at least one source file and at least one test file. Count
-everything that is left out, by reason. Return the name `c-<10 digits>`, pull request number or null, title, commit,
+everything that is left out, by reason. Mark each commit seen before counting an oversized history entry, so reaching it through main and side history counts it only once. Read branch merges' side history and apply the ordinary exclusions first. Immediately before any Git call receiving a commit's paths, count every changed path, including documents and other files, plus one character per path; exclude totals above 16,000 as `too-large` to leave room on Windows command lines. A large branch merge remains `branch-merge`; a chore, old commit or root keeps its own exclusion.
+This single survey cap also protects the later path-taking trace, restore and diff calls.
+Return the name `c-<10 digits>`, pull request number or null, title, commit,
 parent, merge or not, date, author name, files by role, `flaw` (the advisory id or the pattern that matched in the
 message or in the added lines, else null), `releasedIn` (first tag that contains it, or null) and `packages` (true when
 the undo would change a dependency block of `package.json`).
@@ -146,15 +148,16 @@ Before planning or paying for a rollback, collect every path in Git's `files` an
 plus `kept` and `documents`, each once. With no paths, stop before any trace. Otherwise `disputedFiles` follows all
 files of the change (source, tests and other) from the change to the base with `followFiles`. A Git path is disputed
 only when one of these holds:
-- It is an original name whose traced current name is neither null nor that original name, even if another file now uses it.
-- It exists in the base and is neither an original name nor a current name of any file of the change.
+- It is an original name of a source or test file whose traced current name is neither null nor that original name, even if another file now uses it.
+- It exists in the base and is neither an original name nor a current name of any file of the change. A path in Git's
+  `documents` counts here only when a source or test file of the change lost its trace or changed its name.
 - It is the changed current name of a test of the change, but Git lists it in neither `files.tests` nor `conflicts.tests`.
 For otherwise unexplained paths only, read base existence with one `git --literal-pathspecs ls-tree -r --name-only -z` call.
 A path Git recreates that is absent from the base is accepted. So are an original name of a file later deleted,
 a source file later moved into tests, and a clean rename that Git and the trace both follow.
 The `revert` step keeps Git's state and conflicts and adds `disputed`, the disputed Git paths, sorted and unique.
 With disputes it takes no snapshot and keeps no commit. The survey still counts Git's result. The `witness` step
-refuses disputed files first with `Git's undo and the crew do not agree about a file of this change`, `file` naming
+refuses disputed files first with `Git's undo and the crew do not agree where a file of this change is now`, `file` naming
 the first path and `files` all of them. This refusal precedes every plan and paid call.
 
 `planTests({ hub, base, change })` says for each test file of the change: `restore` (nobody touched it since, so take the

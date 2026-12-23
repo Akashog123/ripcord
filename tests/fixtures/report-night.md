@@ -125,8 +125,6 @@ Tirion: session-1; 18 tool calls; 1 refused; 7 min; estimated $0.15.
 
 > Tirion's words, not checked by us: "Kept the later route prefix."
 
-Lessons used: Keep the newer prefix.
-
 **What was checked**
 
 Suite: 412 tests passed; 0 failed; 1 known red; 2 skipped.

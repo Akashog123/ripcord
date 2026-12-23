@@ -33,7 +33,8 @@ function applyFailure(facts: ItemFacts, step: string, result: unknown): void {
 }
 function applySuccess(facts: ItemFacts, step: string, result: unknown): void {
   switch (step) {
-    case 'plan': facts.lessonsUsed = Array.isArray(object(result).lessonsUsed) ? storedValue(object(result).lessonsUsed) : []; break;
+    case 'plan': facts.lessonsUsed = [...new Set([...facts.lessonsUsed,
+      ...(Array.isArray(object(result).lessonsUsed) ? storedValue<string[]>(object(result).lessonsUsed) : [])])]; break;
     case 'revert': facts.undo = storedValue(result); break;
     case 'witness': case 'suite': facts.witness = storedValue(result); break;
     case 'trace': facts.trace = storedValue(result); break;
