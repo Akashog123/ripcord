@@ -1,5 +1,4 @@
 import type { Hub } from '../git/hub.js';
-import { readVersion } from './git-data.js';
 import type { TraceLine } from './trace.js';
 
 export interface GitDiffLine extends TraceLine { side: 'git' | 'ours' }
@@ -18,14 +17,21 @@ function followChanges(text: string, names: Map<string, string | null>): void {
   }
 }
 
+async function existingFiles(hub: Hub, commit: string, files: readonly string[]): Promise<Set<string>> {
+  if (!files.length) return new Set();
+  const paths = await hub.git.run(['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', commit, '--', ...new Set(files)]);
+  return new Set(paths.split('\0').filter(Boolean));
+}
+
 export async function followFiles(hub: Hub, from: string, to: string, files: readonly string[]): Promise<Map<string, string | null>> {
   const names = new Map(files.map(file => [file, file as string | null]));
   if (from === to) return names;
   const log = await hub.git.run(['log', '--reverse', '--ancestry-path', '--format=', '--name-status', '-z', '-M', `${from}..${to}`, '--']);
   followChanges(log, names);
+  const before = await existingFiles(hub, from, [...names.keys()]);
+  const after = await existingFiles(hub, to, [...names.values()].filter((file): file is string => file !== null));
   for (const [original, current] of names) {
-    if (await readVersion(hub, from, original) !== null
-      && (current === null || await readVersion(hub, to, current) === null)) names.set(original, null);
+    if (before.has(original) && (current === null || !after.has(current))) names.set(original, null);
   }
   return names;
 }

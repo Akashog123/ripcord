@@ -165,14 +165,16 @@ reason function: the first `problems` entry if present, otherwise the reason wit
 Accept file lists from `files` and `facts.files`, naming the first and `and N more`; keep the single `file` fallback.
 Shorten only the quoted test line in a displayed problem to at most 60 characters including `...`, using less when
 needed to keep the whole card sentence within 200 characters; never give the quote fewer than 12 characters.
-Cut only between whole Unicode characters, while measuring the limit with the string's UTF-16 `length`.
+Redact the displayed reason before shortening it. Cut only between whole Unicode characters, while measuring the limit with the string's UTF-16 `length`.
 Leave its location and reason intact. Keep the original evidence for the planner and Tirion.
-The `revert` step at attempt 0 emits no event, whether it succeeds or fails. Disputed-file refusals come from
-`witness`: `Git's undo and the crew do not agree about a file of this change`, naming Git's first disputed path and
-how many others there are. The probe compares all Git paths with the original and traced names of all change files,
-checks unexplained paths for existence in the base, and requires traced test renames to remain classified as tests,
-as specified in spec 03. It stores sorted, unique `disputed` paths with Git's state and conflicts and no kept commit;
-refusal comes before planning or paying. Translate the internal
+The `revert` step at attempt 0 writes no step-result line, whether it succeeds or fails. Disputed-file refusals come from
+`witness`: `Git's undo and the crew do not agree where a file of this change is now`, naming Git's first disputed path and
+how many others there are. The probe compares all Git paths with the original and traced names of all change files.
+An original-name disagreement concerns only source or test files of the change. Check unexplained paths for existence
+in the base only outside Git's `documents`, unless a source or test file lost its trace or changed its name.
+A moved document alone does not refuse an undo. Traced test renames must remain classified as tests.
+Store sorted, unique `disputed` paths with Git's state and conflicts and no kept commit; even state `gone` continues
+to `witness` when files are disputed. Refusal comes before planning or paying. Translate the internal
 `Candidate and final differ outside the change test files` to `Git's undo and the prepared tests do not agree about a file outside the tests of this change`
 in both places. Keep preparation refusals before paid attempts, and keep the known-flaw warning for a security fix.
 Build preparation sentences with the exported outcome `decision()` so control characters, dashes and the 200-character limit
@@ -195,7 +197,8 @@ cut at a word and append ` ...`. Drop unfinished trailing text. Shorten the refu
 keep the complete lesson within the store's 400 characters.
 
 Probe logs show one `PROBE` progress line per 25 changes and a final summary. A restart that ran no probe does not
-repeat that summary. A conflicting Git undo produces no witness log line. Use the same PR number or short commit name
+repeat that summary. Only state `gone` without disputed files closes with `Nothing of the change is left on main.`
+and counts as nothing left to undo in the survey summary. A conflicting Git undo produces no witness log line. Use the same PR number or short commit name
 in resume and step lines, plain apostrophes, and one final full stop. A brief log says `wrote the brief in 8 s, 8 files.`
 
 ## src/pipeline/shift.ts

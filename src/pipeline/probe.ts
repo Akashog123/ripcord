@@ -37,7 +37,7 @@ export function probe(context: PipelineContext): Step[] {
       async run(results, signal) {
         const undo = prior<ProbeResult>(results, 'revert');
         if (undo.disputed?.length) throw new Verdict({
-          reason: "Git's undo and the crew do not agree about a file of this change", file: undo.disputed[0] ?? '', files: undo.disputed,
+          reason: "Git's undo and the crew do not agree where a file of this change is now", file: undo.disputed[0] ?? '', files: undo.disputed,
         });
         if (undo.state !== 'clean' || undo.commit === null) return null;
         const candidate = await tools.hub.compose({ base, take: [{ from: undo.commit, paths: [...(await currentFiles(context)).source, ...(undo.documents ?? [])] }],

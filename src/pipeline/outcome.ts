@@ -60,12 +60,16 @@ function sonarFlaw(facts: ItemFacts): boolean {
       || issue.impacts?.some(impact => ['RELIABILITY', 'SECURITY'].includes(impact.softwareQuality)));
 }
 
+export function nothingToUndo(undo: ItemFacts['undo']): boolean {
+  return undo?.state === 'gone' && !undo.disputed?.length;
+}
+
 function notChecked(facts: ItemFacts): OutcomeDecision | null {
   if (facts.change.packages) return decision('not_checked', 'Not checked: this undo changes installed packages.');
   if (facts.status === 'unavailable' || facts.unavailable !== null) return decision('not_checked', `Not checked: ${facts.unavailable ?? 'a service is still unavailable'}.`);
   if (facts.gate?.gate.status === 'NONE' && facts.gate.commit === facts.final) return decision('not_checked', 'Not checked: SonarQube has no computed quality gate for this commit.');
   if (facts.status === 'poisoned') return decision('not_checked', 'Not checked: a step crashed five times.');
-  if (facts.undo?.state === 'gone') return decision('not_checked', 'Nothing of the change is left on main.');
+  if (nothingToUndo(facts.undo)) return decision('not_checked', 'Nothing of the change is left on main.');
   if (facts.budgetExceeded) return decision('not_checked', 'The money left for this night does not pay for another attempt.');
   if (facts.ended && facts.status === 'pending') {
     const started = facts.started ?? (facts.attempts.length > 0 || facts.lastStep !== null || facts.writtenByTirion);

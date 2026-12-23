@@ -18,6 +18,7 @@ import { runShift } from '../src/pipeline/shift.js';
 import { readyFacts } from './fixtures/pipeline-data.js';
 import { nightWorld } from './fixtures/night-world.js';
 import { temporary } from './helpers.js';
+import { createRedactor } from '../src/redact.js';
 
 it('coalesces waiting reports and gives every caller a run started after its call', async () => {
   const world = await nightWorld(await temporary());
@@ -200,7 +201,7 @@ it.each([
         .toEqual([state === 'clean' ? 'Git alone can undo 1 of 1 change. 0 conflict, 0 have nothing left to undo.'
           : 'Git alone can undo 0 of 1 change. 1 conflicts, 0 have nothing left to undo.']);
       const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
-      const reason = "Git's undo and the crew do not agree about a file of this change";
+      const reason = "Git's undo and the crew do not agree where a file of this change is now";
       const file = sideBranch ? 'test/a.tst.ts' : 'test/a.test-d.ts';
       expect(result.facts.undo).toMatchObject({ state, conflicts: undo.conflicts,
         disputed: [file], commit: null });
@@ -287,17 +288,21 @@ it.each(['source', 'deleted'] as const)('does not refuse a %s file merely becaus
   });
 }, 90_000);
 
-async function splitTestUndo(repo: Repo): Promise<string> {
+async function splitTestUndo(repo: Repo, document?: 'split' | 'rename'): Promise<string> {
   const rows = (label: string, count: number) => Array.from({ length: count }, (_, index) => `test('${label} ${String(index)}', () => {});\n`).join('');
   const shared = oldTest + rows('shared', 30), first = rows('first', 20), second = rows('second', 15);
-  await repo.commit('older tests', { 'test/a.mjs': shared + first + second + "test('removed older test', () => {});\n" });
-  const commit = await repo.commit('remove older test', { 'test/a.mjs': shared + first + second, 'src/a.mjs': source(2) });
-  await repo.commit('split the tests', { 'test/a.mjs': null, 'test/a-first.mjs': shared + first, 'test/a-second.mjs': shared + second });
-  await repo.commit('grow first half and edit source', { 'test/a-first.mjs': shared + first + rows('later unrelated coverage', 400), 'src/a.mjs': source(3) });
+  const before = document ? 'docs/a.md' : 'test/a.mjs';
+  const firstName = document ? 'docs/a-first.md' : 'test/a-first.mjs';
+  const secondName = document ? 'docs/a-second.md' : 'test/a-second.mjs';
+  const firstContent = document === 'rename' ? shared + first + second : shared + first;
+  await repo.commit('older file', { [before]: shared + first + second + "test('removed older test', () => {});\n" });
+  const commit = await repo.commit('remove older row', { [before]: shared + first + second, 'src/a.mjs': source(2) });
+  await repo.commit('move the file', { [before]: null, [firstName]: firstContent, [secondName]: document === 'rename' ? null : shared + second });
+  await repo.commit('grow first half and edit source', { [firstName]: firstContent + rows('later unrelated coverage', 400), 'src/a.mjs': source(3) });
   return commit;
 }
 
-type UnsafeMove = 'reused' | 'outside' | 'source' | 'side-outside' | 'copy-outside' | 'split';
+type UnsafeMove = 'reused' | 'outside' | 'source' | 'side-outside' | 'side-document' | 'copy-outside' | 'split';
 async function unsafeTestMove(repo: Repo, kind: UnsafeMove): Promise<string> {
   if (kind === 'split') return splitTestUndo(repo);
   const older = oldTest + Array.from({ length: 12 }, (_, index) => `// first ${String(index)}\n`).join('');
@@ -308,7 +313,8 @@ async function unsafeTestMove(repo: Repo, kind: UnsafeMove): Promise<string> {
   let after = 'checks/a.mjs';
   if (kind === 'source') after = 'src/a.test.mjs';
   else if (kind === 'reused') after = 'test/c.mjs';
-  if (kind === 'side-outside') {
+  else if (kind === 'side-document') after = 'docs/a.md';
+  if (kind === 'side-outside' || kind === 'side-document') {
     const branch = await repo.commit('side branch moves tests', { 'test/a.mjs': null, [after]: older + removed,
       'test/b.mjs': other, 'src/a.mjs': source(1) }, [parent]);
     await repo.commit('merge moved tests', { [after]: older + ownTest, 'test/b.mjs': other + ownTest, 'src/a.mjs': source(2) }, [commit, branch]);
@@ -330,6 +336,7 @@ it.each([
   { kind: 'outside', file: 'checks/a.mjs' },
   { kind: 'source', file: 'src/a.test.mjs' },
   { kind: 'side-outside', file: 'checks/a.mjs' },
+  { kind: 'side-document', file: 'docs/a.md' },
   { kind: 'copy-outside', file: 'checks/a.mjs' },
   { kind: 'split', file: 'test/a-second.mjs' },
 ] as const)('refuses disputed Git paths: $kind', async ({ kind, file }) => {
@@ -347,7 +354,7 @@ it.each([
       expect(result.facts.undo?.disputed).toEqual([...new Set(result.facts.undo?.disputed)].sort((left, right) => left.localeCompare(right)));
       expect(result.facts.undo?.commit).toBeNull();
       expect(result.decision).toMatchObject({ outcome: 'not_checked' });
-      expect(result.decision?.sentence).toContain("Git's undo and the crew do not agree about a file of this change");
+      expect(result.decision?.sentence).toContain("Git's undo and the crew do not agree where a file of this change is now");
       expect(result.decision?.sentence).toContain(file);
       const call = raw.mock.results[0];
       if (call?.type !== 'return') throw new Error('Missing Git undo result');
@@ -355,14 +362,17 @@ it.each([
       expect(result.facts.undo).toMatchObject({ state: undo.state, conflicts: undo.conflicts });
       if (kind === 'reused') expect(undo.conflicts.tests).toContain(file);
       else if (kind === 'source') expect(undo.files.source).toContain(file);
+      else if (kind === 'side-document') expect(undo.documents).toContain(file);
       else if (kind === 'split') {
         expect(undo.conflicts.source).toContain('src/a.mjs');
         expect(undo.files.tests).toContain(file);
       } else expect(undo.kept).toEqual([file]);
       const queries = run.mock.calls.filter(([args]) => args.includes('ls-tree') && args.includes('--name-only'));
-      const needsLookup = kind === 'side-outside' || kind === 'copy-outside' || kind === 'split';
-      expect(queries).toHaveLength(needsLookup ? 1 : 0);
-      if (needsLookup) expect(queries[0]?.[0]).toEqual(['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', repo.head, '--', file]);
+      const needsLookup = kind === 'side-outside' || kind === 'side-document' || kind === 'copy-outside' || kind === 'split';
+      expect(queries).toHaveLength(needsLookup ? 3 : 2);
+      expect(queries[0]?.[0][5]).toBe(commit);
+      expect(queries[1]?.[0][5]).toBe(repo.head);
+      if (needsLookup) expect(queries[2]?.[0]).toEqual(['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', repo.head, '--', file]);
       expect(result.facts.attempts).toEqual([]);
       expect(planner).not.toHaveBeenCalled();
       expect(tirion).not.toHaveBeenCalled();
@@ -371,12 +381,56 @@ it.each([
   });
 }, 90_000);
 
-it('closes an already gone change without tracing test files beyond the output limit', async () => {
+it.each(['split', 'rename'] as const)('accepts a document-only trace disagreement after a %s', async kind => {
   await withRepo(async repo => {
-    const huge = oldTest + '// padding\n'.repeat(450_000);
-    await repo.commit('large older test', { 'test/a.mjs': huge });
-    const commit = await repo.commit('edit large test', { 'test/a.mjs': huge + ownTest, 'src/a.mjs': source(2) });
-    await repo.commit('already undone', { 'test/a.mjs': huge, 'src/a.mjs': source(1) });
+    const commit = await splitTestUndo(repo, kind);
+    const { world, item } = await preparationWorld(repo, commit);
+    const raw = vi.spyOn(world.tools, 'gitUndo');
+    try {
+      const context = await contextFor(item, world.tools);
+      const revert = probe(context).find(step => step.id === 'revert');
+      if (!revert) throw new Error('Missing revert step');
+      const result = await revert.run({});
+      expect(result).not.toHaveProperty('disputed');
+      const call = raw.mock.results[0];
+      if (call?.type !== 'return') throw new Error('Missing Git undo result');
+      const undo = await call.value;
+      if (kind === 'split') expect(undo.documents).toContain('docs/a-second.md');
+      else expect(undo.kept).toContain('docs/a.md');
+    } finally { await world.close(); }
+  });
+}, 90_000);
+
+it('does not close a gone but disputed change during the survey', async () => {
+  await withRepo(async repo => {
+    const commit = await repo.commit('feature', { 'src/a.mjs': source(2), 'test/a.mjs': oldTest + ownTest });
+    await repo.commit('move source and tests outside configured folders', {
+      'src/a.mjs': null, 'checks/source.mjs': source(2), 'test/a.mjs': null, 'checks/test.mjs': oldTest + ownTest,
+    });
+    const { world, item } = await preparationWorld(repo, commit);
+    const planner = vi.spyOn(world.tools.crew, 'planUndo');
+    try {
+      const context = await contextFor(item, world.tools);
+      await probeAndRank(world.tools, context.shift, 'survey', world.steps);
+      expect(world.durable.ledger.requireItem(item.key).closed).toBeNull();
+      expect(world.durable.ledger.events(0, { kind: 'probe-summary' }).map(row => row.message))
+        .toEqual(['Git alone can undo 0 of 1 change. 0 conflict, 0 have nothing left to undo.']);
+      const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+      expect(result.facts.undo).toMatchObject({ state: 'gone', disputed: ['checks/test.mjs'], commit: null });
+      expect(result.decision?.sentence).toBe("Not checked: Git's undo and the crew do not agree where a file of this change is now (checks/test.mjs).");
+      expect(result.facts.attempts).toEqual([]);
+      expect(planner).not.toHaveBeenCalled();
+    } finally { await world.close(); }
+  });
+}, 90_000);
+
+it.each(['test', 'data'] as const)('closes an already gone change with a large %s file', async kind => {
+  await withRepo(async repo => {
+    const file = kind === 'test' ? 'test/a.mjs' : 'data/values.bin';
+    const huge = oldTest + '// padding\n'.repeat(480_000);
+    await repo.commit('large older file', { [file]: huge });
+    const commit = await repo.commit('edit large file', { 'test/a.mjs': oldTest + ownTest, 'src/a.mjs': source(2), [file]: huge + ownTest });
+    await repo.commit('already undone source and tests', { 'test/a.mjs': oldTest, 'src/a.mjs': source(1), [file]: kind === 'test' ? huge : huge + ownTest });
     const { world, item } = await preparationWorld(repo, commit);
     const run = vi.spyOn(repo.hub.git, 'run');
     const planner = vi.spyOn(world.tools.crew, 'planUndo');
@@ -384,7 +438,7 @@ it('closes an already gone change without tracing test files beyond the output l
       const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
       expect(result.facts.undo).toMatchObject({ state: 'gone', commit: null });
       expect(result.decision?.sentence).toBe('Nothing of the change is left on main.');
-      expect(run.mock.calls.some(([args]) => args.includes('--ancestry-path'))).toBe(false);
+      expect(run.mock.calls.some(([args]) => args.includes('--ancestry-path'))).toBe(kind === 'data');
       expect(planner).not.toHaveBeenCalled();
     } finally { await world.close(); }
   });
@@ -494,6 +548,27 @@ it.each([
     expect(event?.message).toBe(`${changeLabel(payload(item).change)} probe: ${short}`);
     const failed = await world.durable.journal.list({ taskId: item.key, status: 'failed' });
     expect(failed.find(row => row.stepId === 'witness')?.error).toContain(line);
+  } finally { await world.close(); }
+});
+
+it.each(['problem', 'reason'] as const)('redacts secrets before shortening a preparation %s', async kind => {
+  const world = await nightWorld(await temporary());
+  const secret = 'PRIVATE_SECRET_VALUE_CROSSING_THE_CUT';
+  world.tools.redact = createRedactor([secret]);
+  try {
+    const item = await world.addItem();
+    const problem = `test/a.mjs:42: "${'x'.repeat(45)}${secret}${'y'.repeat(100)}" is not an allowed test edit.`;
+    const evidence = kind === 'problem' ? { problems: [problem] } : { reason: problem };
+    const steps = world.steps.probeSteps;
+    world.steps.probeSteps = context => steps(context).map(step => step.id !== 'witness' ? step : { ...step,
+      run: () => { throw new Verdict(evidence); } });
+    const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    const event = world.durable.ledger.events(0, { item: item.key, kind: 'step-result' }).find(row => row.message.includes('probe:'));
+    for (const text of [event?.message, result.decision?.sentence]) {
+      expect(text).toContain('[redacted]');
+      expect(text).not.toContain('PRIVATE');
+      expect(text).not.toContain(secret);
+    }
   } finally { await world.close(); }
 });
 
