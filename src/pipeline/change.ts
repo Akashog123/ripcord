@@ -6,6 +6,7 @@ import { UnfinishedTirion, unfinishedTirion } from './unfinished-runs.js';
 import { BudgetExceeded, Unavailable, Verdict, type Step, type WorkItem } from '../durable/index.js';
 import type { Hub, Folder } from '../git/hub.js';
 import { SnapshotRefused } from '../git/hub.js';
+import { GitError } from '../git/git.js';
 import { meteredTools, withAttemptReservation } from './meter.js';
 import { refusalDescription, sameRefusal } from './refusals.js';
 import { decision, decideOutcome, nothingToUndo, type OutcomeDecision } from './outcome.js';
@@ -16,7 +17,7 @@ import { changeLabel, pullRequestTitle, stepLine } from './texts.js';
 import { branchName, closingEpoch, keptName } from './names.js';
 import { waitingForCanary } from './canary-retry.js';
 import { closureEvent } from './closure-event.js';
-import { closeFolders } from './step-support.js';
+import { closeFolders, evidence } from './step-support.js';
 import { suiteFailure } from './step-text.js';
 import type { ItemFacts, PipelineContext, Tools } from './tools.js';
 
@@ -47,6 +48,9 @@ function timedSteps(context: PipelineContext, steps: readonly Step[], attempt: n
       return result;
     } catch (error) {
       emitStep(context, step.id, attempt, started, null, error);
+      if (error instanceof GitError) await evidence(context, `${step.id}-git-${context.tools.randomId()}`, {
+        command: error.command, stderr: error.stderr, exitCode: error.exitCode, timedOut: error.timedOut, aborted: error.aborted,
+      });
       if (error instanceof PullChanged) throw new Unavailable(error.message);
       if (error instanceof SnapshotRefused) throw new Verdict({ reason: error.message, step: step.id });
       throw error;

@@ -69,6 +69,22 @@ test('A source diff beyond the Git output limit excludes only that change', asyn
   });
 });
 
+test('All changed paths count toward the command-line cap without hiding a normal fix', async () => {
+  await withChange(async (repo, earlier) => {
+    const documents = Object.fromEntries(Array.from({ length: 200 }, (_, index) =>
+      [`docs/${String(index)}-${'long-document-name-'.repeat(5)}.md`, 'notes\n']));
+    expect(Object.keys(documents).reduce((size, file) => size + file.length + 1, 0)).toBeGreaterThan(16_000);
+    const base = await repo.commit('repair with many documents (#43)', {
+      'src/a.mjs': source(3), 'test/a.mjs': oldTest + ownTest + '// coverage\n', ...documents,
+    });
+    const run = vi.spyOn(repo.hub.git, 'run');
+    const result = await listChanges({ hub: repo.hub, base, target });
+    expect(result.excluded['too-large']).toBe(1);
+    expect(result.changes.map(entry => entry.commit)).toEqual([earlier.commit]);
+    expect(run.mock.calls.some(([args]) => args.includes('diff') && args.includes(base) && args.includes('--unified=0'))).toBe(false);
+  });
+});
+
 test('Large documentation is not read when looking for code advisory patterns', async () => {
   await withChange(async repo => {
     const base = await repo.commit('repair with large docs (#43)', { 'src/a.mjs': source(3),

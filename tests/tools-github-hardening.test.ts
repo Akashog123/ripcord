@@ -468,6 +468,15 @@ describe('GitHub publication boundaries', () => {
     await expect(github.pushBranch({ hub: { git: { run, resolveCommit: () => Promise.resolve(head) } }, branch: request.branch, commit: head, expected: '' })).rejects.toBeInstanceOf(Unavailable);
   });
 
+  it('classifies a transient Git diagnostic from full stderr rather than its shortened message', async () => {
+    const failure = new GitError('git push', 'HTTP 503\nfatal: the remote refused it', 1);
+    expect(transient(failure.message)).toBe(false);
+    const run = () => Promise.reject(failure);
+    const github = new GitHub({ fork: 'example/fork', redact, retryMs: 0 });
+    await expect(github.pushBranch({ hub: { git: { run, resolveCommit: () => Promise.resolve(head) } },
+      branch: request.branch, commit: head, expected: '' })).rejects.toBeInstanceOf(Unavailable);
+  });
+
   it('retries command time limits from both process interfaces', async () => {
     const github = new GitHub({ fork: 'example/fork', redact, retryMs: 0, command: process.execPath,
       runner: () => Promise.resolve(output({}, { exitCode: null, timedOut: true })) });

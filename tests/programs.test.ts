@@ -11,6 +11,10 @@ test('finds real programs as absolute paths and rejects missing ones', () => {
   expect(() => findProgram('ripcord-nonexistent-executable', {})).toThrow('not found');
 });
 
+test.each(['git', 'ps', 'powershell'])('names the missing program %s', name => {
+  expect(() => findProgram(name, {})).toThrow(`${name} was not found in PATH`);
+});
+
 test('respects PATH order, case-insensitive variable names and Windows PATHEXT', async () => {
   const root = await temporary();
   const first = join(root, 'first');

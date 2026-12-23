@@ -22,7 +22,7 @@ export interface GitHubOptions extends RetryOptions {
 }
 export const publishedAdvisory = z.object({
   ghsa_id: z.string().regex(/^GHSA-[a-z\d]{4}-[a-z\d]{4}-[a-z\d]{4}$/u),
-  cve_id: z.string().nullable(), summary: z.string(), description: z.string().max(6000),
+  cve_id: z.string().nullable(), summary: z.string(), description: z.string().max(12_000),
   published_at: z.iso.datetime({ offset: true }), withdrawn_at: z.iso.datetime({ offset: true }).nullable(),
 });
 export type PublishedAdvisory = z.infer<typeof publishedAdvisory>;
@@ -108,7 +108,7 @@ export class GitHub {
       try { return await hub.git.run([...credentials, ...args], { timeoutMs: 30_000 }); }
       catch (error) {
         const message = this.redact(error instanceof Error ? error.message : String(error));
-        if (transient(message) || error instanceof GitError && (error.exitCode === null || now() - started >= 30_000)) throw new Retryable('GitHub git is unavailable');
+        if (transient(error instanceof GitError ? error.stderr : message) || error instanceof GitError && (error.exitCode === null || now() - started >= 30_000)) throw new Retryable('GitHub git is unavailable');
         throw new Error(message);
       }
     }, this.options);

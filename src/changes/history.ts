@@ -13,6 +13,9 @@ interface HistoryOptions { hub: Hub; base: string; target: Target; now?: Date }
 interface CommitInfo { commit: string; parents: string[]; date: string; author: string; title: string; message: string }
 interface HistoryEntry { info: CommitInfo; files: string[]; tooLarge?: boolean }
 
+// Leave Windows command-line space for Git options, quoting and repository paths.
+const maxChangedPathChars = 16_000;
+
 export function changeTitle(title: string, message: string, flaw: string | null): string {
   if (!/^Merge (?:commit from fork|pull request #\d+\b)/iu.test(title)) return title;
   const lines = message.trimEnd().split('\n').slice(1);
@@ -174,7 +177,7 @@ export async function listChanges({ hub, base, target, now = new Date() }: Histo
   for (let index = 0; index < pending.length; index++) {
     const entry = pending[index];
     if (!entry || seen.has(entry.info.commit)) continue;
-    if (entry.tooLarge) { count('too-large'); continue; }
+    if (entry.tooLarge || entry.files.reduce((size, file) => size + file.length + 1, 0) > maxChangedPathChars) { count('too-large'); continue; }
     const { info, files } = entry;
     seen.add(info.commit);
     const pr = pullRequest(info.title);

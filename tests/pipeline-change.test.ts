@@ -1,14 +1,66 @@
+import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { Lessons } from '../src/durable/lessons.js';
+import { GitError } from '../src/git/git.js';
+import { lessonFacts } from '../src/report/collect-history.js';
+import { renderMarkdown } from '../src/report/index.js';
+import { fullNight } from './fixtures/report-night.js';
 import { BudgetExceeded, Unavailable, Verdict } from '../src/durable/index.js';
 import { closeChange, undoChange } from '../src/pipeline/change.js';
 import { itemEvidence } from '../src/report/collect-journal.js';
 import { collectedCard } from '../src/report/collect-card.js';
 import { readyFacts, rewriteResult } from './fixtures/pipeline-data.js';
 import { SnapshotRefused } from '../src/git/hub.js';
-import { contextFor, evidenceName, factsFor } from '../src/pipeline/state.js';
+import { contextFor, evidenceName, factsFor, json } from '../src/pipeline/state.js';
 import { meteredTools } from '../src/pipeline/meter.js';
 import { nightWorld } from './fixtures/night-world.js';
 import { temporary } from './helpers.js';
+
+it('carries recalled plan lessons through closed facts to the report sentence', async () => {
+  const root = await temporary();
+  const world = await nightWorld(root);
+  const file = join(root, 'lessons.sqlite');
+  const lessons = await Lessons.open(file, 'owner/repo');
+  try {
+    const item = await world.addItem();
+    const learned = await lessons.remember({ key: 'night/c-aaaaaaaaa1', files: ['src/a.mjs'], text: 'Keep the prefix.' });
+    const write = world.steps.writeSteps;
+    world.steps.writeSteps = (context, attempt) => write(context, attempt).map(step => step.id === 'plan' ? {
+      ...step, run: async () => json({ files: context.change.files.source,
+        lessonsUsed: (await lessons.recall(context.change.files.source)).map(lesson => lesson.id) }),
+    } : step);
+    const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(result.status).toBe('closed');
+    expect(result.facts.lessonsUsed).toEqual([learned.id]);
+    const closed = world.durable.ledger.requireItem(item.key);
+    const card = collectedCard(closed, await itemEvidence(closed, [], world.tools.evidence));
+    expect(card.lessonsUsed).toEqual([learned.id]);
+    const report = { ...fullNight(), cards: [card], lessons: lessonFacts(file, item.shift, [card], 'owner/repo') };
+    expect(report.lessons[0]?.usedBy).toEqual([card.name]);
+    expect(renderMarkdown(report)).toContain('The planner read it before #100.');
+  } finally { await lessons.close(); await world.close(); }
+});
+
+it('keeps full Git diagnostics in evidence but not in shared step messages or the closed reason', async () => {
+  const root = await temporary();
+  const world = await nightWorld(root);
+  const command = `git --work-tree ${root} diff`;
+  const stderr = `first diagnostic\nfatal: cannot read ${join(root, 'src', 'a.mjs')}\n`;
+  const failure = new GitError(command, stderr, 128, { subcommand: 'diff', gitDir: join(root, '.git'), workTree: root });
+  world.steps.writeSteps = () => [{ id: 'plan', run: () => { throw failure; } }];
+  const write = vi.spyOn(world.tools.evidence, 'write');
+  try {
+    const item = await world.addItem();
+    const result = await undoChange({ item, tools: world.tools, steps: world.steps, canary: 'rejected' });
+    expect(write).toHaveBeenCalledWith(expect.stringContaining('plan-git-'), {
+      command, stderr, exitCode: 128, timedOut: false, aborted: false,
+    });
+    const messages = world.durable.ledger.events().map(event => event.message).join('\n');
+    expect(messages).toContain('Git diff failed (exit 128)');
+    expect(messages).not.toContain(root);
+    expect(result.decision?.sentence).not.toContain(root);
+  } finally { await world.close(); }
+});
 
 it('reads dependency names and check times saved by the real closure', async () => {
   const world = await nightWorld(await temporary());

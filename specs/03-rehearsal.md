@@ -38,7 +38,9 @@ includes the install arguments and the Node major version.
 merge commit only when that merge is not itself a change (a merge of a long-lived branch such as `next`). A change is a
 commit with one parent, or a merge of a pull request. Decide "merge" by the number of parents, never by the subject. Keep
 a change when it is younger than `days` and touches at least one source file and at least one test file. Count
-everything that is left out, by reason. Return the name `c-<10 digits>`, pull request number or null, title, commit,
+everything that is left out, by reason. Before any Git call receiving a commit's paths, count every changed path, including documents and other files, plus one character per path; exclude totals above 16,000 as `too-large` to leave room on Windows command lines.
+This single survey cap also protects the later path-taking trace, restore and diff calls.
+Return the name `c-<10 digits>`, pull request number or null, title, commit,
 parent, merge or not, date, author name, files by role, `flaw` (the advisory id or the pattern that matched in the
 message or in the added lines, else null), `releasedIn` (first tag that contains it, or null) and `packages` (true when
 the undo would change a dependency block of `package.json`).

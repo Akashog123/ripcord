@@ -57,7 +57,7 @@ quadratic time on a 1 MB line.
 
 ## src/process/programs.ts
 `findProgram(name, env)` returns the absolute path of a program from `PATH` (with `PATHEXT` on Windows), and
-throws when it is missing. On Windows a bare name is looked up in the working folder first, so a `git.exe` inside
+throws `ProgramNotFound` with `<name> was not found in PATH` when it is missing. On Windows a bare name is looked up in the working folder first, so a `git.exe` inside
 the target repository would run instead of Git. Every program is started by its absolute path.
 
 ## src/process/run-process.ts
@@ -129,8 +129,8 @@ Calls default to two minutes unless the caller supplies a time limit.
 - Always passes `-c core.longpaths=true -c core.autocrlf=false -c core.hooksPath=<an empty folder of ours>
   -c core.fsmonitor=false -c status.showUntrackedFiles=all -c gc.auto=0`, and sets `GIT_TERMINAL_PROMPT=0`,
   `GIT_CONFIG_NOSYSTEM=1` and an empty global configuration. Pushing goes through `gh` (spec 04).
-- A failure throws `GitError` with the redacted command and standard error, plus `timedOut` and `aborted`.
-  Neither timeout nor abort becomes `SnapshotRefused`. Redact each argument before joining.
+- A failure throws `GitError`; its message gives only the subcommand, exit code or ending, and the last nonempty stderr line, replacing Git-directory, worktree and temporary-folder paths with plain words.
+  Keep the full redacted `command` and `stderr` properties in step evidence; classifiers use those properties and `timedOut` or `aborted`, and neither timeout nor abort becomes `SnapshotRefused`.
 - `resolveCommit(text)` uses `rev-parse --verify --end-of-options <text>^{commit}`. Every other method takes a full
   commit id and refuses anything else, so a name can never be read as an option.
 

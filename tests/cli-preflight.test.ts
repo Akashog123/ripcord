@@ -1,7 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { preflight, type NightChecks } from '../src/cli/night-checks.js';
+import { preflight, temporaryFailure, type NightChecks } from '../src/cli/night-checks.js';
+import { GitError } from '../src/git/git.js';
 import { Unavailable } from '../src/durable/errors.js';
 import { terminal } from './fixtures/cli-world.js';
 import { targetInput, withDirectory } from './fixtures/repo.js';
@@ -11,6 +12,14 @@ function services() {
     sonar: vi.fn<NightChecks['sonar']>(), model: vi.fn<NightChecks['model']>(),
     probe: vi.fn<NightChecks['probe']>(() => Promise.resolve({ level: 'ok', message: 'Tirion sign-in' })) };
 }
+it('recognizes an earlier transient Git diagnostic without changing ordinary error classification', () => {
+  const error = new GitError('git push', 'connection reset\nthe command ended', 128);
+  expect(error.message).not.toContain('connection reset');
+  expect(temporaryFailure(error)).toBe(true);
+  expect(temporaryFailure(new Error(error.message))).toBe(false);
+  expect(temporaryFailure(new GitError('git push', 'permission denied\nthe command ended', 128))).toBe(false);
+});
+
 it.each(['404 project not found', '401 invalid token', '403 forbidden'])('refuses a new night after a definite SonarQube no: %s', async reason => {
   await withDirectory(async cwd => {
     await writeFile(join(cwd, 'ripcord.target.json'), JSON.stringify(targetInput));

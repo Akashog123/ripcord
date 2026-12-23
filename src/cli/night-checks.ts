@@ -2,6 +2,7 @@ import { loadConfig, type Config } from '../config.js';
 import { Unavailable } from '../durable/errors.js';
 import { budgetProblem } from './question-budget.js';
 import { transient } from '../github/github.js';
+import { GitError } from '../git/git.js';
 import { priceTableFor } from '../model-prices.js';
 import { createSonarClient } from '../sonar/client.js';
 import { resolveSonarHost, sonarCloudHosts } from '../sonar/host.js';
@@ -35,6 +36,7 @@ export async function pushPermission(services: NightChecks, target: Target): Pro
 }
 export function temporaryFailure(error: unknown): boolean {
   if (error instanceof Unavailable) return true;
+  if (error instanceof GitError) return transient(`${error.message}\n${error.stderr}`);
   const text = error instanceof Error ? error.message : String(error);
   return transient(text);
 }
