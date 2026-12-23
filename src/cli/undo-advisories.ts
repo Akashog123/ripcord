@@ -21,12 +21,15 @@ function uncheckedWarning(history: AdvisoryHistory, terminal: Terminal): boolean
   return true;
 }
 
-async function liveWarning(services: AdvisoryServices, history: AdvisoryHistory, terminal: Terminal): Promise<boolean> {
+async function liveWarning(services: AdvisoryServices, history: AdvisoryHistory, terminal: Terminal, missing: boolean): Promise<boolean> {
   let advisories: PublishedAdvisory[];
   try { advisories = await services.publishedAdvisories(); }
   catch { terminal.write('Published advisories: not known'); return true; }
   const added = publishedSince(advisories, history);
-  if (!added.length) { terminal.write('Published advisories: none since that night'); return false; }
+  if (!added.length) {
+    if (!missing) terminal.write('Published advisories: none since that night');
+    return false;
+  }
   terminal.write('Published since that night:');
   for (const advisory of added) terminal.write(`${terminalText(advisory.ghsa_id)} ${terminalText(advisory.summary)}`);
   terminal.write('Check that this change did not fix one of them.');
@@ -35,9 +38,11 @@ async function liveWarning(services: AdvisoryServices, history: AdvisoryHistory,
 
 export async function checkUndoAdvisories(card: Card, yes: boolean, services: AdvisoryServices, terminal: Terminal): Promise<void> {
   const history = services.advisoryHistory();
+  const missing = card.outcome === 'ready' && history.ids === null;
+  if (missing) terminal.write('Published advisories: that night did not compare them with its changes');
   const unchecked = card.outcome === 'ready' && uncheckedWarning(history, terminal);
-  const changed = await liveWarning(services, history, terminal);
-  if (card.outcome === 'ready' && yes && (unchecked || changed)) {
+  const changed = await liveWarning(services, history, terminal, missing);
+  if (card.outcome === 'ready' && yes && (missing || unchecked || changed)) {
     throw new CommandError('Advisories need review; run npx ripcord undo without --yes and type the change name in a terminal.', 3);
   }
 }

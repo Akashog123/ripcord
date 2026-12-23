@@ -44,7 +44,7 @@ export function joinedServices(tick: (milliseconds: number) => void = () => unde
     mergePullRequest: () => Promise.reject(new Error('Never merge overnight')),
   };
   const crew: Tools['crew'] = {
-    matchAdvisory: () => Promise.resolve([]),
+    matchAdvisory: () => Promise.resolve({ matches: [], unchecked: [] }),
     spent: () => ({ microDollars: 0, unknownCalls: 0 }), spentMicros: () => 0,
     rankChanges: inputs => Promise.resolve({ order: inputs.map(input => ({ name: input.name, why: 'fixture' })), source: 'crew', repaired: [] }),
     planUndo: input => {

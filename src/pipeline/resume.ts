@@ -1,8 +1,10 @@
 import { closingEpoch } from './names.js';
-import type { Shift } from '../durable/index.js';
+import type { Shift, WorkItem } from '../durable/index.js';
+import type { ResumeSequence } from '../durable/shift-log.js';
+import type { PublishedAdvisory } from '../github/github.js';
 import type { Tools } from './tools.js';
 import { logMessage } from './log.js';
-import { recordedAttempts } from './state.js';
+import { recordedAttempts, value } from './state.js';
 
 function completedEpoch(records: Awaited<ReturnType<Tools['durable']['journal']['list']>>, expected?: readonly string[]): boolean {
   return Boolean(expected && records.some(record => expected.every(id => records.some(row => row.epochId === record.epochId
@@ -32,9 +34,17 @@ export function recordResume(tools: Tools, shift: Shift): void {
   ledger.appendEvent({ shift: shift.id, level: 'INFO', kind: 'resumed', message: 'Resuming the interrupted shift.', data: { items } });
 }
 
+function advisorySequence(item: WorkItem): ResumeSequence {
+  const { advisories } = value<{ advisories: PublishedAdvisory[] }>(item.payload);
+  const epochs: Record<string, readonly string[]> = {};
+  for (const advisory of advisories) epochs[`advisory-${advisory.ghsa_id}`] = [advisory.ghsa_id];
+  return { epochs, unit: `${advisories.length === 1 ? 'advisory' : 'advisories'} compared` };
+}
+
 export async function resumeLog(tools: Tools, shift: Shift): Promise<void> {
+  const sequences: Record<string, ResumeSequence> = {};
   const epochs: Record<string, readonly string[]> = {
-    probe: ['revert', 'witness'], survey: ['fetch', 'list', 'baseline', 'enqueue'],
+    probe: ['revert', 'witness'], survey: ['fetch', 'list', 'advisories', 'baseline', 'enqueue'],
     canary: ['commit', 'publish', 'gate', 'close'], rank: ['rank'], close: ['pull', 'facts'],
   };
   for (const outcome of ['ready', 'not_checked', 'gave_up', 'brings_back', 'unwitnessed', 'tangled']) epochs[closingEpoch(outcome)] = ['pull', 'facts'];
@@ -48,6 +58,7 @@ export async function resumeLog(tools: Tools, shift: Shift): Promise<void> {
       epochs[`write-${String(attempt)}`] = ['plan', 'rewrite', 'tests'];
       epochs[`prove-${String(attempt)}`] = ['trace', 'suite', 'inspect', 'publish', 'sonar'];
     }
+    if (item.name.startsWith('advisories-')) { sequences[item.key] = advisorySequence(item); continue; }
     if (item.name.startsWith('c-')) continue;
     registerRetries(epochs, item.name, records);
     const expected = epochs[item.name.startsWith('rank-') ? 'rank' : item.name];
@@ -62,5 +73,5 @@ export async function resumeLog(tools: Tools, shift: Shift): Promise<void> {
     const member: unknown = Reflect.get(target, key, receiver);
     return member;
   } });
-  await log.resume({ ...tools.durable, shift: shift.id, maxAttempts: tools.config.maxAttemptsPerChange, maxStarts: 5, epochs });
+  await log.resume({ ...tools.durable, shift: shift.id, maxAttempts: tools.config.maxAttemptsPerChange, maxStarts: 5, epochs, sequences });
 }

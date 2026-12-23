@@ -1,7 +1,7 @@
 import type { Card, ReportFacts } from './types.js';
 import { isCrewCapReason } from '../durable/crew-cap.js';
 import type { Summary } from './summarize.js';
-import { lessonLine, reportedTime, sonarSentence, warningLines } from './wording.js';
+import { lessonLine, reportedTime, securityFixLines, sonarSentence, warningLines } from './wording.js';
 import { checkingCard } from './card.js';
 import { commandTarget, knownChanges, narrative, reference } from './names.js';
 import { confessions, type Confessions } from './confessions.js';
@@ -85,9 +85,13 @@ function readyCommand(card: Card, f: ReportFacts): Text {
   if (!card.final || !card.pull) return line`Undo unavailable: stored final commit or pull request missing.`;
   return line`npx ripcord undo ${commandTarget(card, f)}`;
 }
+function readyLabel(card: Card, f: ReportFacts): Text {
+  const note = securityFixLines(card, f).length === 0 ? '' : ' (changes a security fix, read its card)';
+  return line`${reference(card)}${note}`;
+}
 export function readyRows(f: ReportFacts, cards = readyGroups(f).first): Cell[][] {
   return cards.map((card) => [
-    f.mode === 'drill' || card.pull === null ? reference(card) : { label: reference(card), url: card.pull.url }, gitAlone(card),
+    f.mode === 'drill' || card.pull === null ? readyLabel(card, f) : { label: readyLabel(card, f), url: card.pull.url }, gitAlone(card),
     firstTest(card),
     readyCommand(card, f),
   ]);

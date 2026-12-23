@@ -67,7 +67,7 @@ async function worldOf(repo: Repo, prepareBase?: PrepareBase): Promise<{ world: 
 
 async function makeTools(repo: Repo, prepared: AttemptContext['prepared'], durable: Tools['durable'], state: World['state']): Promise<Tools> {
   const crew: Tools['crew'] = {
-    matchAdvisory: () => Promise.resolve([]),
+    matchAdvisory: () => Promise.resolve({ matches: [], unchecked: [] }),
     spentMicros: () => 0, spent: () => ({ microDollars: 0, unknownCalls: 0 }), rankChanges: vi.fn(), writeHeadline: vi.fn(),
     planUndo: vi.fn<Tools['crew']['planUndo']>(input => Promise.resolve({ mustGo: ['feature'], mustStay: ['old test'], trap: 'keep independent work', files: input.allowedFiles, traceId: 'plan' })),
     inspectUndo: vi.fn<Tools['crew']['inspectUndo']>(() => Promise.resolve(state.inspection)),

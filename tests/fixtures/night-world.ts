@@ -84,7 +84,7 @@ export async function nightWorld(root: string, options: WorldOptions = {}) {
     checkTests: () => Promise.reject(new Error('Use scripted tests')), traceOf: () => Promise.reject(new Error('Use scripted trace')),
     changes: { listChanges: () => Promise.resolve({ changes, excluded: {} }), commitInfo: () => Promise.reject(new Error('No commit lookup')),
       blame: () => Promise.resolve([]), readVersion: () => Promise.resolve(null) },
-    crew: { matchAdvisory: () => Promise.resolve([]), spent: () => ({ microDollars: 0, unknownCalls: 0 }), spentMicros: () => 0, rankChanges: inputs => Promise.resolve({ order: inputs.map(input => ({ name: input.name, why: 'script' })), source: 'crew', repaired: [] }),
+    crew: { matchAdvisory: () => Promise.resolve({ matches: [], unchecked: [] }), spent: () => ({ microDollars: 0, unknownCalls: 0 }), spentMicros: () => 0, rankChanges: inputs => Promise.resolve({ order: inputs.map(input => ({ name: input.name, why: 'script' })), source: 'crew', repaired: [] }),
       planUndo: () => Promise.reject(new Error('Use scripted plan')), inspectUndo: () => Promise.resolve({ verdict: 'no_objection', sawWholeDiff: true, traceId: 'trace' }),
       writeHeadline: () => Promise.resolve({ headline: 'Night', sentence: 'Checks finished.', source: 'template' }) },
     lessons: { recall: () => Promise.resolve([]), remember: input => Promise.resolve({ id: input.key, text: input.text, files: [...input.files] }), close: () => Promise.resolve() },

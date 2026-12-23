@@ -4,6 +4,7 @@ import { Unavailable } from '../src/durable/errors.js';
 import { makeCard } from './fixtures/report-night.js';
 import { terminal } from './fixtures/cli-world.js';
 import { advisory } from './fixtures/advisories.js';
+import type { Card } from '../src/report/types.js';
 const base = 'a'.repeat(40), final = 'b'.repeat(40), merged = 'c'.repeat(40);
 function setup() {
   const card = makeCard(1, 'ready', { final, base, pull: { number: 12, url: 'https://github.com/test/repo/pull/12', draft: false } });
@@ -19,6 +20,55 @@ function setup() {
     merge: vi.fn<UndoServices['merge']>(() => Promise.resolve(merged)), mergeCommit: vi.fn<UndoServices['mergeCommit']>(() => Promise.resolve(merged)) };
   return { card, services };
 }
+function securityFacts(card: Card, flaw: string | null = 'GHSA-5jx6-q7gq-p2vm') {
+  const fix = makeCard(2, 'brings_back', { commit: '6866f50c18' + 'a'.repeat(30), pr: null, flaw });
+  card.suite = { passed: 10, failed: 0, knownRed: 0, skipped: 0 };
+  card.trace = { left: 0, added: [], sameAsGit: false, dropped: [{ ...fix, lines: 19 }] };
+  return { cards: [card, fix], repo: 'test/repo' };
+}
+const securityWarning = 'Look at this first: it changes 19 lines of the security fix 6866f50c18 (GHSA-5jx6-q7gq-p2vm). Its tests still pass, but check that the protection is still there.';
+it.each([true, false])('warns about changed security-fix lines before confirmation, with --yes=%s', async yes => {
+  const { card, services } = setup();
+  const facts = securityFacts(card), io = terminal([card.name], true);
+  if (card.pull !== null) card.pull.draft = true;
+  io.output.question = prompt => {
+    expect(io.lines).toContain(securityWarning);
+    expect(services.ready).not.toHaveBeenCalled();
+    expect(services.merge).not.toHaveBeenCalled();
+    io.prompts.push(prompt);
+    return Promise.resolve(card.name);
+  };
+  const run = () => undoCard(card, base, 'main', yes, services, io.output, 'rejected', facts);
+  if (yes) {
+    await expect(run()).rejects.toMatchObject({ exitCode: 3,
+      message: 'This rollback changes lines of a security fix; run npx ripcord undo without --yes and type the change name in a terminal.' });
+    expect(io.prompts).toEqual([]);
+    expect(services.ready).not.toHaveBeenCalled();
+    expect(services.merge).not.toHaveBeenCalled();
+    expect(services.recordMerge).not.toHaveBeenCalled();
+  } else {
+    await run();
+    expect(io.prompts).toEqual([`Type ${card.name}: `]);
+    expect(services.ready).toHaveBeenCalledWith(12, final);
+    expect(services.merge).toHaveBeenCalledOnce();
+  }
+  expect(io.lines).toContain(securityWarning);
+});
+it.each([{ interactive: false, answer: '' }, { interactive: true, answer: 'wrong' }])('requires the typed change name for security-fix lines: %j', async ({ interactive, answer }) => {
+  const { card, services } = setup(), io = terminal([answer], interactive);
+  const facts = securityFacts(card);
+  await expect(undoCard(card, base, 'main', false, services, io.output, 'rejected', facts)).rejects.toMatchObject({ exitCode: 3 });
+  expect(io.lines).toContain(securityWarning);
+  expect(services.ready).not.toHaveBeenCalled();
+  expect(services.merge).not.toHaveBeenCalled();
+});
+it('still accepts --yes when the dropped commit has no known flaw', async () => {
+  const { card, services } = setup(), io = terminal();
+  await undoCard(card, base, 'main', true, services, io.output, 'rejected', securityFacts(card, null));
+  expect(io.lines.join('\n')).not.toContain('Look at this first:');
+  expect(io.prompts).toEqual([]);
+  expect(services.merge).toHaveBeenCalledOnce();
+});
 it('checks in order, confirms, rechecks main and pins the merge head', async () => {
   const { card, services } = setup();
   const io = terminal([card.name], true);
@@ -104,16 +154,42 @@ it('uses known ids rather than publication dates and ignores withdrawn entries',
   expect(services.merge).toHaveBeenCalledOnce();
 });
 
-it('falls back to the shift start only when an old night has no stored ids', async () => {
+it('requires review of a night without comparison, and still lists advisories since its start', async () => {
   const { card, services } = setup();
   delete card.flawFrom;
   services.advisoryHistory.mockReturnValue({ ids: null, unchecked: [], started: '2030-01-01T12:00:00Z' });
   services.publishedAdvisories.mockResolvedValue([advisory(), advisory(2, { published_at: '2030-01-01T11:59:59Z' })]);
-  await undoCard(card, base, 'main', true, services, terminal().output);
+  const io = terminal([card.name], true);
+  await expect(undoCard(card, base, 'main', true, services, io.output)).rejects.toMatchObject({ exitCode: 3 });
+  expect(services.merge).not.toHaveBeenCalled();
+  expect(io.lines).toContain('Published advisories: that night did not compare them with its changes');
+  expect(io.lines).not.toContain('Published advisories: none since that night');
+  await undoCard(card, base, 'main', false, services, io.output);
   expect(services.merge).toHaveBeenCalledOnce();
   services.publishedAdvisories.mockResolvedValue([advisory(3, { published_at: '2030-01-01T12:00:01Z' })]);
   await expect(undoCard(card, base, 'main', true, services, terminal().output)).rejects.toMatchObject({ exitCode: 3 });
   expect(services.merge).toHaveBeenCalledOnce();
+});
+
+it.each([{ yes: true, interactive: true }, { yes: true, interactive: false },
+  { yes: false, interactive: true }, { yes: false, interactive: false }])('requires review when a night has no known-advisory event: %j', async ({ yes, interactive }) => {
+  const { card, services } = setup();
+  services.advisoryHistory.mockReturnValue({ ids: null, unchecked: [], started: '2030-01-01T00:00:00Z' });
+  const io = terminal([card.name], interactive);
+  const run = () => undoCard(card, base, 'main', yes, services, io.output);
+  if (!yes && interactive) {
+    await run();
+    expect(io.prompts).toEqual([`Type ${card.name}: `]);
+    expect(services.merge).toHaveBeenCalledOnce();
+  } else {
+    await expect(run()).rejects.toMatchObject({ exitCode: 3 });
+    expect(io.prompts).toEqual([]);
+    expect(services.ready).not.toHaveBeenCalled();
+    expect(services.merge).not.toHaveBeenCalled();
+  }
+  expect(io.lines).toContain('Published advisories: that night did not compare them with its changes');
+  expect(io.lines).not.toContain('Published advisories: none since that night');
+  expect(services.publishedAdvisories).toHaveBeenCalledOnce();
 });
 
 it.each(['unwitnessed', 'tangled', 'gave_up', 'not_checked'] as const)('refuses %s before contacting services', async outcome => {

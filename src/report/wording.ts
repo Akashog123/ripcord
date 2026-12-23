@@ -1,8 +1,8 @@
 import { flawSentence, flawText } from '../changes/advisories.js';
-import type { ReportFacts } from './types.js';
+import type { Card, CommitRef, ReportFacts } from './types.js';
 import type { Summary } from './summarize.js';
 import { changeName, knownChanges, namedText, narrative, reference } from './names.js';
-import { joinText, line, plainText, type Text } from './presentation.js';
+import { joinText, line, linked, plainText, type Text } from './presentation.js';
 import { plural } from './text.js';
 import { clock, reportTimestamp } from './time.js';
 
@@ -23,12 +23,28 @@ export function unfinished(f: ReportFacts): Text[] {
   const time = f.writtenAt === undefined ? 'an unknown time' : clock(f.writtenAt, f.utcOffsetMinutes);
   return [line`This night had not ended when this report was written, at ${time}.`];
 }
+function cardsForCommit(ref: CommitRef, cards: readonly Card[]): Card[] {
+  return cards.filter(card => card.commit === ref.commit);
+}
+export function securityFixLines(card: Card, facts: { cards?: readonly Card[]; repo: string }): Text[] {
+  if (card.outcome !== 'ready' && card.outcome !== 'unwitnessed') return [];
+  const ending = card.suite !== null && card.suite.failed === 0
+    ? 'Its tests still pass, but check that the protection is still there.' : 'Check that the protection is still there.';
+  return (card.trace?.dropped ?? []).flatMap(ref => {
+    const fix = cardsForCommit(ref, facts.cards ?? []).find(other => other.flaw !== null);
+    if (fix?.flaw == null) return [];
+    const advisory = fix.flaw === 'Merge commit from fork' ? 'merged from a private advisory fork' : fix.flaw;
+    const path = ref.pr === null ? 'commit/' + ref.commit : 'pull/' + String(ref.pr);
+    const name = linked(changeName(ref), `https://github.com/${facts.repo}/${path}`);
+    return [line`Look at this first: it changes ${plural(ref.lines, 'line')} of the security fix ${name} (${advisory}). ${ending}`];
+  });
+}
 export function warningLines(f: ReportFacts): Text[] {
   const flaws = f.cards.filter((card) => card.outcome === 'brings_back').map((card) =>
     line`Do not undo ${reference(card)}: ${flawSentence(card.flawFrom).replace(/^Do not undo: /u, '').replace(/\.$/u, '')}${card.flaw === null ? '' : ', ' + flawText(card.flaw, card.flawFrom)}.`);
   const tangled = f.cards.filter((card) => card.outcome === 'tangled').map((card) => {
     const needed = card.blockedBy.length === 0 ? line`unknown changes` : joinText(card.blockedBy.map(reference), ', ');
-    const blocked = card.blockedBy.flatMap((ref) => f.cards.filter((other) => other.commit === ref.commit && other.outcome === 'brings_back'));
+    const blocked = card.blockedBy.flatMap(ref => cardsForCommit(ref, f.cards).filter(other => other.outcome === 'brings_back'));
     const flaws = blocked.flatMap(other => other.flaw === null ? [] : [line`${flawText(other.flaw, other.flawFrom)}`]);
     const detail = flaws.length === 0 ? line`` : line`, ${joinText(flaws, ', ')}`;
     const danger = blocked.length === 0 ? line`` : line` That brings back a known flaw${detail}, so keep both.`;

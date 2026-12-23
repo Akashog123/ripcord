@@ -7,6 +7,7 @@ import { normalize, type CardFacts } from './normalize.js';
 import { commandTarget, narrative, reference } from './names.js';
 export { changeName, reference } from './names.js';
 import { reportTime } from './time.js';
+import { securityFixLines } from './wording.js';
 
 export const outcomes = {
   ready: 'Tested rollback', unwitnessed: 'Rollback, but no test shows a difference',
@@ -205,7 +206,7 @@ function cardCommand(card: Card, facts: CardFacts): Text | null {
 export function cardSections(card: Card, facts: CardFacts): CardSections {
   const kept = card.kept.map(path => line`${path}`);
   return {
-    answer: [answerSentence(card), ...(card.flaw === null ? [] : [line`Known flaw: ${flawText(card.flaw, card.flawFrom)}`])],
+    answer: [answerSentence(card), ...securityFixLines(card, facts), ...(card.flaw === null ? [] : [line`Known flaw: ${flawText(card.flaw, card.flawFrom)}`])],
     command: cardCommand(card, facts),
     tests: testLines(card),
     read: readLines(card),

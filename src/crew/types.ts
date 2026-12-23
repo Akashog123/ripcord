@@ -49,12 +49,13 @@ export interface CrewSpend {
 export interface Headline { headline: string; sentence: string; source: 'scribe' | 'template'; reason?: string }
 export interface AdvisoryChange { name: string; title: string; date: string; files: string[] }
 export interface AdvisoryMatch { name: string; quote: string; why: string }
+export interface AdvisoryComparison { matches: AdvisoryMatch[]; unchecked: string[] }
 export type ReadAdvisoryDiff = (name: string) => Promise<string>;
 export interface Crew {
   spentMicros(): number;
   spent(): CrewSpend;
   rankChanges(changes: RankInput[], options?: CrewRunOptions): Promise<Ranking>;
-  matchAdvisory(advisory: PublishedAdvisory, changes: AdvisoryChange[], readDiff: ReadAdvisoryDiff, options?: CrewRunOptions): Promise<AdvisoryMatch[]>;
+  matchAdvisory(advisory: PublishedAdvisory, changes: AdvisoryChange[], readDiff: ReadAdvisoryDiff, options?: CrewRunOptions): Promise<AdvisoryComparison>;
   planUndo(input: PlanInput, options?: CrewRunOptions): Promise<Plan>;
   inspectUndo(input: InspectInput, options?: CrewRunOptions): Promise<Inspection>;
   writeHeadline(facts: HeadlineFacts, options?: CrewRunOptions): Promise<Headline>;

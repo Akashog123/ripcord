@@ -58,7 +58,9 @@ Before confirmation, undo reads published advisories live from `advisoriesFrom` 
 with the shift's known ids. For older shifts with no stored ids, compare publication timestamps with the shift start.
 New advisories are listed under `Published since that night:` with terminal-safe ids and summaries, followed by
 `Check that this change did not fix one of them.` An unreadable list says `Published advisories: not known`;
-no new ids says `Published advisories: none since that night`. Every ready card also lists the shift's unchecked ids
+no new ids says `Published advisories: none since that night` only when known ids were recorded.
+Without an `advisories-known` event, a ready card says `Published advisories: that night did not compare them with its changes`,
+refuses `--yes`, and requires the typed change name. Still list advisories published since the shift start. Every ready card also lists the shift's unchecked ids
 under `Could not be compared with the changes that night:`. New, unreadable or unchecked advisories refuse `--yes`
 on a ready card: a person must type its change name on an interactive terminal. Without those warnings, ready still accepts `--yes`.
 For `brings_back`, accept exactly any one advisory id from the ` or `-joined list, then require the change name as before.
@@ -70,6 +72,8 @@ On Windows, doctor reads both `STANDBYIDLE` and `HIBERNATEIDLE`. Name each enabl
 and the command that disables it; unreadable settings remain unknown, not disabled.
 
 ## src/report/
+For `ready` and `unwitnessed` cards, each dropped commit whose card in the same report has a known flaw gets a linked `Look at this first:` warning directly after the answer, with its changed-line count and advisory id (or `merged from a private advisory fork`); claim its tests still pass only when the stored suite exists with zero failures, and keep `Also lost` in the details.
+Both ready tables append ` (changes a security fix, read its card)` to those rollbacks' titles; derive this solely from report facts, including for old nights.
 `runs/MORNING_REPORT.md` for people on GitHub, and `runs/morning-report.html`, one file without scripts or outside
 resources. Both come from the same facts object, which is built from the ledger, the journal and Git. Nothing is
 written by a model except the headline, which is checked. Git lookups are optional: a Git failure leaves

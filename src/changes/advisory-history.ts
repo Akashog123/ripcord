@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Ledger } from '../durable/ledger.js';
+import type { EventInput, Ledger } from '../durable/ledger.js';
 import type { PublishedAdvisory } from '../github/github.js';
 
 const storedIds = z.object({ ids: z.array(z.string()) });
@@ -10,12 +10,12 @@ export function knownAdvisoryIds(ledger: Ledger, shift: string): string[] | null
   return event === undefined ? null : storedIds.parse(event.data).ids;
 }
 
-export function rememberAdvisories(ledger: Ledger, shift: string, advisories: PublishedAdvisory[]): void {
+export function advisoryHistoryEvent(ledger: Ledger, shift: string, advisories: PublishedAdvisory[]): EventInput | undefined {
   const previous = knownAdvisoryIds(ledger, shift);
   const ids = [...new Set([...previous ?? [], ...advisories.map(advisory => advisory.ghsa_id)])];
   if (previous !== null && ids.length === previous.length) return;
-  ledger.appendEvent({ shift, kind: 'advisories-known', level: 'INFO',
-    message: 'Published advisory ids recorded for this night.', data: { ids } });
+  return { shift, kind: 'advisories-known', level: 'INFO',
+    message: 'Published advisory ids recorded for this night.', data: { ids } };
 }
 
 export function advisoryHistory(ledger: Ledger, shift: string): AdvisoryHistory {

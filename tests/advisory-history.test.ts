@@ -1,9 +1,14 @@
 import { expect, it } from 'vitest';
-import { advisoryHistory, knownAdvisoryIds, rememberAdvisories } from '../src/changes/advisory-history.js';
+import { advisoryHistory, advisoryHistoryEvent, knownAdvisoryIds } from '../src/changes/advisory-history.js';
 import { survey } from '../src/pipeline/survey.js';
 import { temporary } from './helpers.js';
 import { advisory } from './fixtures/advisories.js';
 import { nightWorld } from './fixtures/night-world.js';
+
+function rememberAdvisories(...args: Parameters<typeof advisoryHistoryEvent>): void {
+  const event = advisoryHistoryEvent(...args);
+  if (event) args[0].appendEvent(event);
+}
 
 it('distinguishes an old night from a known empty list and persists ids over restarts', async () => {
   const root = await temporary();

@@ -7,7 +7,7 @@ import { BadAdvisoryAnswer, httpStatus, isModelDown, modelUnavailable } from './
 import { quote, dataInstruction, cutLines } from './prompts.js';
 import { advisoryCheckerSchema, advisoryReaderSchema, jsonSchema } from './schemas.js';
 import { runOptions, throwIfStopped } from './run.js';
-import type { AdvisoryChange, AdvisoryMatch, CrewConfig, ReadAdvisoryDiff } from './types.js';
+import type { AdvisoryChange, AdvisoryComparison, AdvisoryMatch, CrewConfig, ReadAdvisoryDiff } from './types.js';
 
 function preserveFailure(error: unknown): void {
   let current = error;
@@ -44,13 +44,45 @@ function chunks(text: string): string[] {
 }
 
 function proved(diff: string, quoted: string): boolean {
-  const text = quoted.trim().replace(/^[+-]/u, '').trim();
+  const text = quoted.trim().replace(/^`([\s\S]*)`$/u, '$1');
+  const quotes = text.split('\n').map(line => line.trim().replace(/^[+-]/u, '').trim()).filter(Boolean);
   const lines = changedLines(diff);
-  return text.length >= 12 && [...lines.added.split('\n'), ...lines.removed.split('\n')].some(line => line.trim() === text);
+  const changed = new Set([...lines.added.split('\n'), ...lines.removed.split('\n')].map(line => line.trim()));
+  return quotes.join('').length >= 12 && quotes.every(line => changed.has(line));
+}
+
+type Checked = ReturnType<typeof advisoryCheckerSchema.parse>['changes'];
+function assess(names: string[], answers: Checked, diffs: Map<string, string>): AdvisoryComparison {
+  const matches: AdvisoryMatch[] = [], unchecked: string[] = [];
+  for (const name of names) {
+    const answer = answers.find(answer => answer.name === name);
+    if (answer === undefined) unchecked.push(`the checker gave no answer about ${name}`);
+    else if (answer.fixes) {
+      if (proved(diffs.get(name) ?? '', answer.quote)) matches.push({ name, quote: answer.quote, why: answer.why });
+      else unchecked.push(`it may have been fixed by ${name}, but the quoted line is not in its diff`);
+    }
+  }
+  return { matches, unchecked };
+}
+
+async function checkSelected(app: ReturnType<typeof createOmega>, advisory: PublishedAdvisory, names: string[], diffs: Map<string, string>) {
+  return advisoryCheckerSchema.parse(await question(app, false, { advisory,
+    changes: names.map(name => ({ name, diff: chunks(diffs.get(name) ?? '') })) })).changes;
+}
+
+async function recheck(app: ReturnType<typeof createOmega>, advisory: PublishedAdvisory, names: string[],
+  diffs: Map<string, string>, first: AdvisoryComparison): Promise<AdvisoryComparison> {
+  try {
+    const second = assess(names, await checkSelected(app, advisory, names, diffs), diffs);
+    return { matches: [...first.matches, ...second.matches], unchecked: second.unchecked };
+  } catch (error) {
+    if (!(error instanceof BadAdvisoryAnswer)) throw error;
+    return first;
+  }
 }
 
 export async function matchAdvisory(advisory: PublishedAdvisory, changes: AdvisoryChange[], readDiff: ReadAdvisoryDiff,
-  config: CrewConfig, options: OmegaAppOptions): Promise<AdvisoryMatch[]> {
+  config: CrewConfig, options: OmegaAppOptions): Promise<AdvisoryComparison> {
   const app = createOmega({ ...options, agents: [
     agent({ name: 'advisory-reader', model: config.model, tools: [], output: jsonSchema(advisoryReaderSchema),
       instructions: `${dataInstruction} Name at most four changes that may have fixed, finished or widened the fix of this flaw. Use exact names. Empty is normal. The fix usually reached main in the weeks before published_at, often with a harmless title. Look at those dates first. A change made after published_at counts only when it closes a part of this flaw that was still open.` }),
@@ -60,10 +92,13 @@ export async function matchAdvisory(advisory: PublishedAdvisory, changes: Adviso
   const reader = advisoryReaderSchema.parse(await question(app, true, { advisory, changes }));
   const allowed = new Set(changes.map(change => change.name));
   const names = [...new Set(reader.names)].filter(name => allowed.has(name));
-  if (!names.length) return [];
+  if (!names.length) return { matches: [], unchecked: [] };
   const diffs = new Map(await Promise.all(names.map(async name => [name, cutLines(await readDiff(name), 12_000)] as const)));
-  const checked = advisoryCheckerSchema.parse(await question(app, false, { advisory,
-    changes: names.map(name => ({ name, diff: chunks(diffs.get(name) ?? '') })) }));
-  return checked.changes.filter(change => change.fixes && diffs.has(change.name) && proved(diffs.get(change.name) ?? '', change.quote))
-    .map(({ name, quote, why }) => ({ name, quote, why }));
+  const answers = await checkSelected(app, advisory, names, diffs);
+  const first = assess(names, answers, diffs);
+  const finished = new Set(answers.filter(answer => !answer.fixes).map(answer => answer.name));
+  for (const match of first.matches) finished.add(match.name);
+  const pending = names.filter(name => !finished.has(name));
+  if (!pending.length) return first;
+  return recheck(app, advisory, pending, diffs, first);
 }

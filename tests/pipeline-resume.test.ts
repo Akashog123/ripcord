@@ -28,7 +28,9 @@ it('restarts a SIGKILL night at ten saved boundaries without repeating saved wor
     expect(await readFile(join(root, 'result.json'), 'utf8')).toBe(expected);
     expect((await readdir(join(root, 'actions'))).sort((a, b) => a.localeCompare(b)))
       .toEqual((await readdir(join(baseline, 'actions'))).sort((a, b) => a.localeCompare(b)));
-    expect((await readFile(join(root, 'shift.log'), 'utf8'))).toContain('RESUMING INTERRUPTED SHIFT night');
+    const log = await readFile(join(root, 'shift.log'), 'utf8');
+    expect(log).toContain('RESUMING INTERRUPTED SHIFT night');
+    expect(log).not.toContain('step list unavailable');
   };
   for (let offset = 0; offset < points.length; offset += 5) {
     await Promise.all(points.slice(offset, offset + 5).map(verify));

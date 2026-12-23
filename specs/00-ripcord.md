@@ -62,7 +62,11 @@ Every change that was in scope gets exactly one outcome. The report also says ho
 
 1. **Survey** (code): fetch, pin the base commit, list the recent changes (spec 03) and read published advisories
    from `advisoriesFrom` (default `repo`). Measure the baseline. Before probes, compare advisories in their own
-   durable item, with one saved step per GHSA id. Do the same for changes found later in the night. Open the canary.
+   durable item, with a separate epoch per GHSA id and only open, pending changes. Do the same for changes found later in the night.
+   A bad advisory is named as unchecked and never stops the night; outages retry for at most about 30 minutes from item creation,
+   stopping each pass after two consecutive outages. Budget exhaustion and abort still stop work. Save proved quotes and reasons;
+   close the item, record the whole fetched id union and update change evidence atomically. New advisories not compared with
+   older changes are named as unchecked too. Open the canary.
 2. **Probe** (code, every change): let Git try, and say clean, conflict or gone. This takes under a second for each
    change, so every change has a first fact within minutes.
 3. **Rank** (Omega crew): order the changes with those facts. Newest first when the model is down. Code mixes in one
@@ -167,6 +171,10 @@ One per change, written by code from the ledger, the journal and Git. In this or
   Failure to remove that folder is a separate warning, never a replacement for a failed check or a refusal by itself.
   Then a person types the name of the change (and the advisory, when there is one),
   and only then the pull request on the fork is merged. Any failed check stops it with the reason.
+  If the report's stored facts show changed lines of a later security fix, print its card warning before confirmation and before any GitHub mutation.
+  Refuse `--yes` with exit 3 and `This rollback changes lines of a security fix; run npx ripcord undo without --yes and type the change name in a terminal.`
+  Without an `advisories-known` event, a ready card says `Published advisories: that night did not compare them with its changes`;
+  refuse `--yes` and require the typed change name, while still listing advisories published since the shift start.
 
 ## Limits it states openly
 

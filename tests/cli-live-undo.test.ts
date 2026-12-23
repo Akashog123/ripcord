@@ -53,6 +53,18 @@ function setup() {
   return { run, close, io, card };
 }
 
+it('passes the selected night facts to undo and prints its security-fix caution', async () => {
+  const { run, card, io } = setup();
+  const fix = makeCard(2, 'brings_back', { flaw: 'GHSA-5jx6-q7gq-p2vm' });
+  card.trace = { left: 0, added: [], sameAsGit: false, dropped: [{ ...fix, lines: 1 }] };
+  const facts = { ...emptyNight(), canary: { result: 'rejected' as const, pull: null, conditions: [] }, cards: [card, fix] };
+  vi.mocked(storedCard).mockResolvedValue({ facts, card });
+  vi.mocked(undoCard).mockResolvedValue();
+  await run();
+  expect(vi.mocked(undoCard).mock.lastCall?.[7]).toBe(facts);
+  expect(io.lines.join('\n')).toContain('Look at this first: it changes 1 line of the security fix #7382 (GHSA-5jx6-q7gq-p2vm). Check that the protection is still there.');
+});
+
 it('reads the configured advisory source and the selected shift history during undo', async () => {
   const { run } = setup();
   const read = vi.fn(() => Promise.resolve([advisory()]));

@@ -145,6 +145,7 @@ and B, because the source is the same.
 `planTests({ hub, base, change })` says for each test file of the change: `restore` (nobody touched it since, so take the
 version before the change, or delete it when the change added it), `merged` (Git's undo of this file is clean), or `edit`
 (in conflict).
+A test-file rename within the change is refused by planning and by `checkTests` when any commit after the change up to the base touches either name: `<new name>: this change renamed a test file that later work changed`.
 `checkTests({ base, after, change, hub, baseline })` applies four whole-file rules to every planned test file the rollback touches, and to every `edit` file even when it equals today's file. A byte-for-byte exact planned Git undo is accepted directly, returning no added rows and reporting counted numbers as before. Follow later file renames. There are no block rules or fallback permissions.
 
 **Rule 1, order.** Ignoring blank rows and indentation, the candidate is today's file with optional rows of the change and optional restored rows. A restored row must have a parent origin that disappeared in the change, and must stand between its old parent-origin neighbours. Every other row of today remains in order, with today's text or the exact text of its same-origin parent row, never a third form. Keep possible positions for repeated text rather than choosing a single greedy match. A failed match refuses the file. One exception permits a whole introduced test to disappear with later edits inside it, but only when its key is absent from the candidate. Its key must be new after the change. Its changed span may contain neither a meaningful parent-origin row nor any parent-origin row from a test the change removed. A closing bracket inherited from a parent test still declared after the change does not make the new test older. When the candidate still declares it, later rows remain required.
@@ -170,6 +171,9 @@ lines. Also report owned numeric lines restored exactly to their parent text, ev
 When a change reached main twice, once directly and once inside a merged branch, `git blame` can name the other commit; its rows then count as someone else's, and the rollback is refused.
 When a later author edits a one-line test that the change had renamed and rewritten, neither version is asked for.
 When a change replaced an older test by another at the same place and a later author edited the new one, the rollback is refused, because code cannot tell a renamed test from a replaced one.
+A later case added to a table or an inline list of a table-driven test can have an older author's test row, so a missing case counts as damage and the rollback is refused.
+A later author's test with a title removed by the change, registered only under a condition that the undo turns off, can be taken for the older test of that title.
+A second suite with the same title in one file, together with a later loop test with a computed title, can allow the missing loop test to be excused.
 
 ## Tests
 - Recorded reporter output for nested failures, a skipped test, a todo test, a crash, a hang, tests that print fake

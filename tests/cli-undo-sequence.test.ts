@@ -59,6 +59,8 @@ async function sequence(repo: Repo, damaged: boolean): Promise<void> {
   {
     using ledger = new Ledger(join(paths.state, 'state.db'), { outcomes: ['ready'] });
     ledger.startShift({ id: facts.shift, mode: 'live', baseCommit: base, plannedEnd: new Date(Date.now() + 3600_000) });
+    ledger.appendEvent({ shift: facts.shift, kind: 'advisories-known', level: 'INFO',
+      message: 'Published advisory ids recorded for this night.', data: { ids: [] } });
     for (const change of [firstChange, secondChange]) ledger.addItem({ shift: facts.shift, name: change.name, title: change.title,
       payload: json({ base, change, baseline: evidence }) });
   }

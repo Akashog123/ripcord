@@ -3,6 +3,7 @@ import { readTestFile, testPath } from './test-path.js';
 import type { Change } from '../changes/history.js';
 import type { Hub } from '../git/hub.js';
 import { requireCommit } from '../git/git.js';
+import { Verdict } from '../durable/errors.js';
 import { blame, introduced, origin, readVersion, versionObject, type BlameLine } from './git-data.js';
 import { gitUndo } from './revert.js';
 import type { TraceLine } from './trace.js';
@@ -15,10 +16,33 @@ import { commaLines, fileRuleProblems, removableNewFile } from './test-file-rule
 
 export interface TestPlan { file: string; original: string; object: string | null; action: 'restore' | 'merged' | 'edit'; from: string; delete: boolean; content: string | null }
 interface PlanOptions { hub: Hub; base: string; change: Change }
+const renamedTestReason = 'this change renamed a test file that later work changed';
+
+async function laterChangedRenames({ hub, base, change }: PlanOptions): Promise<string[]> {
+  requireCommit(base);
+  requireCommit(change.commit);
+  const tests = new Set(change.files.tests);
+  if (tests.size < 2 || base === change.commit) return [];
+  requireCommit(change.parent);
+  const rows = (await hub.git.run(['--literal-pathspecs', 'diff', '--no-ext-diff', '--name-status', '-z', '-M',
+    '--diff-filter=R', change.parent, change.commit, '--', ...tests])).split('\0');
+  const changed: string[] = [];
+  for (let index = 0; index + 2 < rows.length; index += 3) {
+    const before = rows[index + 1] ?? '';
+    const after = rows[index + 2] ?? '';
+    if (!tests.has(before) || !tests.has(after)) continue;
+    const later = await hub.git.run(['--literal-pathspecs', 'log', '--full-history', '--no-renames', '--max-count=1',
+      '--format=%H', base, `^${change.commit}`, '--', before, after]);
+    if (later.trim()) changed.push(after);
+  }
+  return changed;
+}
 
 export async function planTests({ hub, base, change }: PlanOptions): Promise<TestPlan[]> {
   requireCommit(base);
   requireCommit(change.commit);
+  const renamed = await laterChangedRenames({ hub, base, change });
+  if (renamed.length) throw new Verdict({ reason: renamedTestReason, file: renamed[0] });
   const folder = await hub.folder(base, { root: join(dirname(hub.path), 'test-plans'), label: 'tests' });
   try {
     for (const file of change.files.tests) await testPath(folder.path, file);
@@ -88,6 +112,8 @@ export async function checkTests({ hub, base, after, change }: PlanOptions & { a
   problems: string[]; added: TraceLine[]; recounted?: Recounted[];
 }> {
   requireCommit(after);
+  const renamed = await laterChangedRenames({ hub, base, change });
+  if (renamed.length) return { problems: renamed.map(file => `${file}: ${renamedTestReason}.`), added: [] };
   const touched = (await hub.git.run(['diff', '--name-only', '--no-renames', '-z', base, after, '--'])).split('\0').filter(Boolean);
   const problems: string[] = [];
   const added: TraceLine[] = [];

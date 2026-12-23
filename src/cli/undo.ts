@@ -5,6 +5,8 @@ import { Unavailable } from '../durable/errors.js';
 import { duration, localTime } from './presentation.js';
 import { temporaryFailure } from './night-checks.js';
 import { checkUndoAdvisories, type AdvisoryServices } from './undo-advisories.js';
+import { securityFixLines } from '../report/wording.js';
+import { plainText } from '../report/presentation.js';
 
 export class MergeDifference extends Error {
   constructor(names: string[]) { super(`The merge differs from the baseline: ${names.slice(0, 3).join('; ')}`); }
@@ -77,7 +79,13 @@ async function approvedMerge(card: Card, number: number, final: string, branch: 
   catch (error) { terminal.write(`The tested main could not be stored: ${errorText(error)}. A repeated undo will not know it.`); }
   await verifyParent(commit, main, services);
 }
-export async function undoCard(card: Card, base: string, branch: string, yes: boolean, services: UndoServices, terminal: Terminal, canary: ReportFacts['canary']['result'] = 'unknown'): Promise<void> {
+function checkSecurityFix(card: Card, yes: boolean, facts: Pick<ReportFacts, 'cards' | 'repo'>, terminal: Terminal): void {
+  const warnings = securityFixLines(card, facts);
+  for (const warning of warnings) terminal.write(terminalText(plainText(warning)));
+  if (yes && warnings.length > 0) throw new CommandError('This rollback changes lines of a security fix; run npx ripcord undo without --yes and type the change name in a terminal.', 3);
+}
+export async function undoCard(card: Card, base: string, branch: string, yes: boolean, services: UndoServices, terminal: Terminal,
+  canary: ReportFacts['canary']['result'] = 'unknown', facts: Pick<ReportFacts, 'cards' | 'repo'> = { cards: [], repo: 'unknown' }): Promise<void> {
   base = card.base || base;
   check(terminal, 'Card outcome', ['ready', 'brings_back'].includes(card.outcome),
     'This card cannot be merged; use npx ripcord show to inspect its outcome.');
@@ -108,6 +116,7 @@ export async function undoCard(card: Card, base: string, branch: string, yes: bo
   terminal.write(`Fork main at base: ${main === base ? 'ok' : 'moved, checking merge'}`);
   if (main !== base) await checkMovedMain(card, main, services, terminal);
   if (canary !== 'rejected') terminal.write('SonarQube did not reject the planted bug that night, so its OK says little.');
+  checkSecurityFix(card, yes, facts, terminal);
   await checkUndoAdvisories(card, yes, services, terminal);
   await confirmation(card, yes, terminal);
   check(terminal, 'Fork main recheck', await services.main() === main,

@@ -239,7 +239,7 @@ async function internalResume(): Promise<void> {
   await withNight({}, async (world, root) => {
     const queued = await world.addItem();
     const ledger = world.durable.ledger;
-    const complete: Record<string, string[]> = { survey: ['fetch', 'list', 'baseline', 'enqueue'],
+    const complete: Record<string, string[]> = { survey: ['fetch', 'list', 'advisories', 'baseline', 'enqueue'],
       canary: ['commit', 'publish', 'gate', 'close'], 'rank-survey': ['rank'] };
     for (const [name, ids] of Object.entries(complete)) {
       const item = ledger.addItem({ shift: 'night', name, title: name, payload: null });
@@ -253,7 +253,7 @@ async function internalResume(): Promise<void> {
     for (const name of Object.keys(complete)) assert.notEqual(ledger.requireItem(`night/${name}`).closed, null);
     assert.equal(ledger.requireItem(unfinished.key).closed, null);
     const log = await readFile(join(root, 'shift.log'), 'utf8');
-    assert.ok(log.includes('survey-new continues at step 2 of 4 (list)'));
+    assert.ok(log.includes('survey-new continues at step 2 of 5 (list)'));
     assert.ok(!log.includes('step list unavailable'));
     assert.ok(!log.includes(queued.name));
   });

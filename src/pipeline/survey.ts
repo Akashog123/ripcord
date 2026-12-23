@@ -1,5 +1,4 @@
 import { compareAdvisories } from './advisories.js';
-import { rememberAdvisories } from '../changes/advisory-history.js';
 import type { PublishedAdvisory } from '../github/github.js';
 import { countText } from '../durable/count.js';
 import { BudgetExceeded, Unavailable, type Shift, type WorkItem } from '../durable/index.js';
@@ -17,7 +16,6 @@ export interface Survey { base: string; baseline: string; changes: Change[]; exc
 async function comparedSurvey(tools: Tools, shift: Shift, epoch: string,
   result: Omit<Survey, 'advisories'> & { advisories?: PublishedAdvisory[] }, signal?: AbortSignal): Promise<Survey> {
   const advisories = result.advisories ?? await tools.github.securityAdvisories(tools.target.advisoriesFrom ?? tools.target.repo);
-  rememberAdvisories(tools.durable.ledger, shift.id, advisories);
   await compareAdvisories(tools, shift, epoch, result.changes, advisories, signal);
   return { ...result, advisories, changes: result.changes.map(change => {
     const { flaw, flawFrom } = payload(tools.durable.ledger.requireItem(`${shift.id}/${change.name}`)).change;

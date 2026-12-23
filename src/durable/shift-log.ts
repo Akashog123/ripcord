@@ -3,7 +3,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readSync, statSync, writeSyn
 import { dirname, join } from 'node:path';
 import { createRedactor, type Redactor } from '../redact.js';
 import type { OmegaDurableTaskJournalRecord, OmegaDurableTaskJournalStore } from '@future-agi/omega-core';
-import type { DurableEvent, Ledger } from './ledger.js';
+import type { DurableEvent, Ledger, WorkItem } from './ledger.js';
 import { positiveInteger } from './json.js';
 import { localTimestamp } from './time.js';
 import { logWord } from './log-word.js';
@@ -34,6 +34,31 @@ function resumePosition(epoch: string, records: readonly OmegaDurableTaskJournal
   const step = ids[next] ?? '-';
   if (limits.startsOf(step) >= limits.maxStarts) return `no starts left for ${step}`;
   return `continues at step ${String(next + 1)} of ${String(ids.length)} (${ids[next] ?? '-'}) of ${epoch}, ${count}`;
+}
+
+export interface ResumeSequence { epochs: Readonly<Record<string, readonly string[]>>; unit: string }
+interface ResumeOptions {
+  shift: string; ledger: Ledger; journal: OmegaDurableTaskJournalStore;
+  epochs: Readonly<Record<string, readonly string[]>>; maxAttempts: number; maxStarts?: number;
+  sequences?: Readonly<Record<string, ResumeSequence>>;
+}
+function sequencePosition(records: readonly OmegaDurableTaskJournalRecord[], sequence: ResumeSequence): string {
+  const steps = Object.entries(sequence.epochs).flatMap(([epoch, ids]) => ids.map(id => ({ epoch, id })));
+  const finished = new Set(records.filter(row => row.status === 'succeeded' || row.status === 'failed')
+    .map(row => `${row.epochId}\0${row.stepId}`));
+  const completed = steps.filter(step => finished.has(`${step.epoch}\0${step.id}`)).length;
+  const next = steps.find(step => !finished.has(`${step.epoch}\0${step.id}`));
+  return `continues with ${next?.id ?? 'saved results'}, ${String(completed)} of ${String(steps.length)} ${sequence.unit}`;
+}
+function itemPosition(options: ResumeOptions, item: WorkItem, records: readonly OmegaDurableTaskJournalRecord[]): string | undefined {
+  const sequence = options.sequences?.[item.key];
+  if (sequence) return sequencePosition(records, sequence);
+  const active = records.toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt) || epochOrder(a.epochId) - epochOrder(b.epochId)).at(-1);
+  if (!active || (item.name.startsWith('c-') && records.every(record => record.epochId === 'probe' && record.status === 'succeeded'))) return undefined;
+  return resumePosition(active.epochId, records.filter(record => record.epochId === active.epochId), options.epochs[active.epochId], {
+    maxAttempts: options.maxAttempts, maxStarts: options.maxStarts ?? 5,
+    startsOf: step => options.ledger.startsOf(item.key, active.epochId, step),
+  });
 }
 
 export interface ShiftLogOptions {
@@ -91,10 +116,7 @@ export class ShiftLog {
     }
   }
 
-  async resume(options: {
-    shift: string; ledger: Ledger; journal: OmegaDurableTaskJournalStore;
-    epochs: Readonly<Record<string, readonly string[]>>; maxAttempts: number; maxStarts?: number;
-  }): Promise<void> {
+  async resume(options: ResumeOptions): Promise<void> {
     positiveInteger(options.maxAttempts, 'maxAttempts', 0);
     options.ledger.assertOutsideTransaction();
     const line = (message: string): void => { this.append({ sequence: 0, time: options.ledger.now(), shift: options.shift,
@@ -102,13 +124,8 @@ export class ShiftLog {
     line(`RESUMING INTERRUPTED SHIFT ${options.shift}`);
     for (const item of options.ledger.openItems(options.shift)) {
       const records = await options.journal.list({ taskId: item.key });
-      const active = records.toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt) || epochOrder(a.epochId) - epochOrder(b.epochId)).at(-1);
-      if (!active || (item.name.startsWith('c-') && records.every(record => record.epochId === 'probe' && record.status === 'succeeded'))) continue;
-      const epoch = records.filter(record => record.epochId === active.epochId);
-      const position = resumePosition(active.epochId, epoch, options.epochs[active.epochId], {
-        maxAttempts: options.maxAttempts, maxStarts: options.maxStarts ?? 5,
-        startsOf: step => options.ledger.startsOf(item.key, active.epochId, step),
-      });
+      const position = itemPosition(options, item, records);
+      if (position === undefined) continue;
       const payload = item.payload;
       const change = payload !== null && typeof payload === 'object' && !Array.isArray(payload) ? payload.change : null;
       const fields = change !== null && typeof change === 'object' && !Array.isArray(change) ? change : {};

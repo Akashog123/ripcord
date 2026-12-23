@@ -43,7 +43,11 @@ reader sees one advisory and changes' names, titles, dates and source files, and
 names, including follow-ups. Empty is normal and skips the checker. Code reads only the selected source diffs from
 the hub, cutting each to 12,000 characters. The checker returns each name, `fixes`, a whole changed line as `quote`
 and `why`. Match only asked-for names with `fixes: true` and a quote that, after removing outer space and one leading
-`+` or `-`, has at least 12 characters and equals a whole changed line. All advisory text enters prompts through
+`+` or `-` and a surrounding pair of backticks, has at least 12 characters and equals a whole changed line.
+For a multiline quote, each non-empty line must equal a whole changed line and together contain at least 12 characters.
+Ask the checker once more only for missing answers and unproved positive claims. Return proved matches with their quote
+and why, alongside unresolved reasons: `the checker gave no answer about <change>` or
+`it may have been fixed by <change>, but the quoted line is not in its diff`. A negative answer stays a plain no. All advisory text enters prompts through
 `quote` and `dataInstruction`. Use `advisory-reader` and `advisory-checker` as both agent names and task references.
 The reader looks first at the weeks before publication; a later change counts only if it closes a part still open.
 The checker excludes rewrites of already-safe code and unrelated tightening. Only schema validation failures after
@@ -55,16 +59,24 @@ The GitHub client reads `repos/<advisoriesFrom>/security-advisories?state=publis
 `description` cut to 6,000 characters, `published_at` and `withdrawn_at` with zod, and omit withdrawn entries.
 Temporary failures remain `Unavailable`. Permanent failures stop the survey with
 `The security advisories of <repo> could not be read`, never an empty list.
-`src/changes/advisory-history.ts` is the home for shift-wide known ids. After each fetched list, record its union with
-previously known ids in an `advisories-known` shift event, before comparison filters old advisories out. An empty
+`src/changes/advisory-history.ts` is the home for shift-wide known ids. Record the union of the whole fetched list with
+previously known ids in an `advisories-known` shift event in the transaction that closes the comparison item.
+An unfinished comparison records nothing. An empty
 recorded list differs from an older shift with no record. Undo reads the latest record and all unchecked ids for that shift.
 
 ## src/pipeline/advisories.ts
-Between each survey epoch and its probes, create `advisories-<epoch>`, metered like ranking. Save one step per GHSA
-id. Restarting repeats none that finished. At completion, update all matched change payloads and close the item in
-one ledger transaction. Preserve existing flaws, join multiple ids with ` or `, and then apply the date rule of
-spec 03. Unreachable models wait and retry like other steps. An unusable answer writes WARN with the advisory id;
-the report lists `GHSA-... could not be compared with the changes` under what was not checked.
+Between each survey epoch and its probes, create `advisories-<epoch>`, metered like ranking. Compare only open changes
+with `advisoriesPending: true`. Save each GHSA step in its own epoch and `runSteps` call. Restarting repeats none that
+finished; an old-format open comparison may be compared again. Poisoned and failed steps become unchecked with their
+short reason, without stopping other advisories. The night's budget and abort still pass on. Continue after an
+`Unavailable`, stopping a pass after two consecutive outages. If any remain open, throw `Unavailable` for the existing
+retry loop. At 30 minutes after `item.added`, run one last pass and name remaining unavailable advisories as unchecked.
+At completion, update change payloads, record known ids and warnings, and close the item in one ledger transaction.
+Preserve existing flaws, join multiple ids with ` or `, and then apply the date rule of spec 03. A newly found advisory
+that was not compared with older changes gets a WARN: `GHSA-... was published during the night; the changes listed before were not compared with it`.
+With no pending changes, make no model call and write no summary, but still record known ids and these warnings.
+Every unchecked advisory is named in the report. Save quote and why for proved matches and write one `ADVISORY` line
+per match at completion: `<change> fixed GHSA-...: "<quote>"`, with a single-line quote of at most 160 characters.
 Write one `ADVISORY` summary after comparison, for example:
 `19 published advisories compared with 125 changes. 18 changes fixed one: 12 say so, 5 matched by the crew, 1 by its date.`
 
