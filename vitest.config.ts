@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'node',
+    setupFiles: ['tests/setup.ts'],
     include: ['tests/**/*.test.ts'],
     // Tests start real Git, Node and shells, which is slow on a busy or small computer. More workers make it slower.
     testTimeout: 90_000,
