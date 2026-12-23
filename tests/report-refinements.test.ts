@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderCard, renderHtml, renderMarkdown, summarize } from '../src/report/index.js';
-import { confessions } from '../src/report/confessions.js';
+import { confessions, uncheckedGroups } from '../src/report/confessions.js';
 import { commandTarget } from '../src/report/names.js';
 import { timelineTicks } from '../src/report/timeline-axis.js';
 import { plainText } from '../src/report/presentation.js';
@@ -18,6 +18,26 @@ function longNight() {
 }
 
 describe('report refinements for short and long nights', () => {
+  it.each(['test/b.mjs', 'b.mjs', 'test/b', 'checks'])('preserves a path at the start of an unchecked heading: %s', first => {
+    const card = makeCard(1, 'not_checked', { sentence: `Not checked: ${first}: an older test is missing.` });
+    const facts = { ...fullNight(), cards: [card] };
+    const expected = first === 'checks' ? 'Checks' : first;
+    expect(uncheckedGroups(facts).map(group => plainText(group.heading))).toEqual([`${expected}: an older test is missing (1 change)`]);
+  });
+
+  it.each([
+    ['terminated. Its evidence could not be read', 'Terminated. Its evidence could not be read'],
+    ['test/b.mjs is missing', 'test/b.mjs is missing'],
+    ['test\\b.mjs is missing', 'test\\b.mjs is missing'],
+    ['fastify.js is missing', 'fastify.js is missing'],
+    ['abcdef1234 could not be checked', 'abcdef1234 could not be checked'],
+    ['c-abcdef1234 could not be checked', 'c-abcdef1234 could not be checked'],
+  ])('capitalizes only prose headings: %s', (reason, heading) => {
+    const card = makeCard(1, 'not_checked', { sentence: `Not checked: ${reason}.` });
+    const facts = { ...fullNight(), cards: [card] };
+    expect(uncheckedGroups(facts).map(group => plainText(group.heading))).toEqual([`${heading} (1 change)`]);
+  });
+
   it('reserves a line for every confession group even when mistakes fill the budget', () => {
     const facts = fullNight();
     facts.confessions.push(...Array.from({ length: 20 }, (_, index) => ({ kind: 'step-result', item: null, at: facts.started, text: 'Additional mistake ' + String(index) + '.' })));

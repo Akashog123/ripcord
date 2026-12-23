@@ -33,10 +33,14 @@ async function compare(tools: Tools, advisory: PublishedAdvisory, changes: Chang
   }
 }
 
-async function compareOne(tools: Tools, item: WorkItem, advisory: PublishedAdvisory, changes: Change[], signal?: AbortSignal) {
+async function compareOne(tools: Tools, item: WorkItem, advisory: PublishedAdvisory, changes: Change[], clock: ComparisonClock, signal?: AbortSignal) {
   const result = await tools.durable.runSteps({ item: item.key, epoch: `advisory-${advisory.ghsa_id}`,
     ...(signal ? { signal } : {}), steps: [{ id: advisory.ghsa_id,
-      run: async () => json(await compare(tools, advisory, changes, signal)) }] });
+      run: async () => {
+        const started = tools.clock.now().getTime();
+        try { return json(await compare(tools, advisory, changes, signal)); }
+        finally { clock.usedMs += Math.min(Math.max(0, tools.clock.now().getTime() - started), 5 * 60_000); }
+      } }] });
   throwIfBudgetExceeded(result);
   signal?.throwIfAborted();
   if (result.status === 'unavailable') return result;
@@ -76,12 +80,6 @@ function comparisonClock(tools: Tools, item: WorkItem): ComparisonClock {
 function comparisonExpired(clock: ComparisonClock): boolean {
   return clock.usedMs >= 90 * 60_000;
 }
-async function countedComparison(tools: Tools, item: WorkItem, advisory: PublishedAdvisory, input: Input,
-  clock: ComparisonClock, signal?: AbortSignal) {
-  const started = tools.clock.now().getTime();
-  try { return await compareOne(tools, item, advisory, input.changes, signal); }
-  finally { clock.usedMs += Math.min(Math.max(0, tools.clock.now().getTime() - started), 5 * 60_000); }
-}
 function stopComparison(input: Input, results: Comparisons): Comparisons {
   for (const advisory of input.advisories) results[advisory.ghsa_id] ??= {
     matches: [], unchecked: ['the comparison was stopped after 90 minutes'],
@@ -113,7 +111,7 @@ async function runComparisonPass(tools: Tools, item: WorkItem, input: Input, clo
   for (const advisory of advisoryOrder(tools, item, input.advisories)) {
     if (results[advisory.ghsa_id]) continue;
     if (comparisonExpired(clock)) return stopComparison(input, results);
-    const result = await countedComparison(tools, item, advisory, input, clock, signal);
+    const result = await compareOne(tools, item, advisory, input.changes, clock, signal);
     if (result.status === 'finished') {
       results[advisory.ghsa_id] = result.comparison; clock.finished[advisory.ghsa_id] = result.comparison;
       consecutive = 0; delete clock.outageAt; lastPass = false;

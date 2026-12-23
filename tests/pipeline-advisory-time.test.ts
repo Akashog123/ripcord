@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { Unavailable, Verdict } from '../src/durable/index.js';
 import { compareAdvisories } from '../src/pipeline/advisories.js';
 import { runShift } from '../src/pipeline/shift.js';
+import { outagePause } from '../src/pipeline/survey-retry.js';
 import { collectFacts } from '../src/report/collect.js';
 import { renderMarkdown } from '../src/report/render.js';
 import { json, payload } from '../src/pipeline/state.js';
@@ -177,21 +178,61 @@ it('ends an outage when an advisory answers with a permanent refusal', async () 
     const item = await world.addItem();
     const ledger = world.durable.ledger;
     ledger.updateItem(item.key, { payload: json({ ...payload(item), advisoriesPending: true }) });
-    const entries = [advisory(), advisory(2)];
+    const entries = [advisory(), advisory(2), advisory(3)];
     let calls = 0;
     world.tools.crew.matchAdvisory = () => {
       calls++;
-      world.advance((calls <= 3 ? 10 : 1) * 60_000);
-      if (calls === 3) throw new Verdict('No affected code');
+      if (calls === 13) throw new Verdict('No affected code');
+      world.advance(calls <= 12 ? 90_000 : 60_000);
       throw new Unavailable('Service away');
     };
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 8; pass++) {
       await expect(compareAdvisories(world.tools, ledger.requireShift('night'), 'survey', world.changes, entries))
         .rejects.toBeInstanceOf(Unavailable);
-      world.advance(5 * 60_000);
+      world.advance(outagePause(pass));
     }
-    expect(calls).toBe(5);
+    expect(calls).toBe(17);
     expect(ledger.requireItem('night/advisories-survey').closed).toBeNull();
+  } finally { await world.close(); }
+});
+
+it('keeps each unavailable advisory own reason when the last pass ends', async () => {
+  const world = await nightWorld(await temporary(), { durationHours: 1 });
+  try {
+    const entries = [advisory(), advisory(2)];
+    world.tools.github.securityAdvisories = () => Promise.resolve(entries);
+    world.tools.crew.matchAdvisory = entry => {
+      throw new Unavailable(entry.ghsa_id === entries[0]?.ghsa_id ? 'First advisory timed out' : 'Second advisory disconnected');
+    };
+    await runShift({ ...world.tools, tools: world.tools, steps: world.steps });
+    expect(world.durable.ledger.events(0, { kind: 'advisory-unchecked' }).map(event => event.message)).toEqual([
+      `${advisory().ghsa_id} could not be compared with the changes: First advisory timed out`,
+      `${advisory(2).ghsa_id} could not be compared with the changes: Second advisory disconnected`,
+    ]);
+  } finally { await world.close(); }
+});
+
+it('counts every slow plain-error start toward the ninety-minute comparison limit', async () => {
+  const world = await nightWorld(await temporary(), { durationHours: 3, retrySleepMs: 0 });
+  try {
+    const entries = Array.from({ length: 12 }, (_, index) => advisory(index + 1));
+    const asked: string[] = [];
+    const started = world.clock.now().getTime();
+    const taken: number[] = [];
+    world.tools.github.securityAdvisories = () => Promise.resolve(entries);
+    world.tools.crew.matchAdvisory = entry => {
+      asked.push(entry.ghsa_id); world.advance(4 * 60_000);
+      throw new Error('Slow provider failure');
+    };
+    const probe = world.steps.probeSteps;
+    world.steps.probeSteps = context => probe(context).map(step => step.id !== 'revert' ? step : { ...step,
+      run: (prior, signal) => { taken.push(world.clock.now().getTime() - started); return step.run(prior, signal); } });
+    const result = await runShift({ ...world.tools, tools: world.tools, steps: world.steps, releaseLock: false });
+    expect(asked).toEqual(entries.slice(0, 5).flatMap(entry => Array<string>(5).fill(entry.ghsa_id)));
+    expect(taken).toEqual([100 * 60_000]);
+    expect(result.items.map(item => item.outcome)).toEqual(['ready']);
+    const warnings = world.durable.ledger.events(0, { kind: 'advisory-unchecked' });
+    expect(warnings.filter(event => event.message.includes('the comparison was stopped after 90 minutes'))).toHaveLength(7);
   } finally { await world.close(); }
 });
 

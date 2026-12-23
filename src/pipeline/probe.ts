@@ -1,6 +1,7 @@
-import type { Step } from '../durable/index.js';
+import { Verdict, type Step } from '../durable/index.js';
 import type { PipelineContext, ProbeResult } from './tools.js';
 import { changeRoles, isDocument } from '../rehearse/revert.js';
+import { disputedFiles } from './disputed-files.js';
 import { currentFiles } from './paths.js';
 import { commitAuthor, keptName } from './names.js';
 import { inFolder, json, prior, snapshot, witness } from './step-support.js';
@@ -13,13 +14,15 @@ export function probe(context: PipelineContext): Step[] {
       async run() {
         return inFolder(context, base, 'probe', async folder => {
           const undo = await tools.gitUndo({ hub: tools.hub, base, change, folder, target: tools.target });
+          const disputed = await disputedFiles(context, undo);
           let commit: string | null = null;
-          if (undo.state === 'clean') {
+          if (undo.state === 'clean' && !disputed.length) {
             const saved = await snapshot(context, folder, base, 'revert');
             commit = saved.commit;
             await tools.hub.keep(name, commit);
           }
-          return json(context, { state: undo.state, conflicts: undo.conflicts, documents: undo.documents, commit });
+          return json(context, { state: undo.state, conflicts: undo.conflicts, documents: undo.documents, commit,
+            ...(disputed.length ? { disputed } : {}) });
         });
       },
       async reconcile() {
@@ -33,6 +36,9 @@ export function probe(context: PipelineContext): Step[] {
     { id: 'witness',
       async run(results, signal) {
         const undo = prior<ProbeResult>(results, 'revert');
+        if (undo.disputed?.length) throw new Verdict({
+          reason: "Git's undo and the crew do not agree about a file of this change", file: undo.disputed[0] ?? '', files: undo.disputed,
+        });
         if (undo.state !== 'clean' || undo.commit === null) return null;
         const candidate = await tools.hub.compose({ base, take: [{ from: undo.commit, paths: [...(await currentFiles(context)).source, ...(undo.documents ?? [])] }],
           message: 'Ripcord probe source', author: commitAuthor });

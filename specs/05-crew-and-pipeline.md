@@ -81,7 +81,9 @@ On that last pass, give each unavailable advisory its own reason, and an unasked
 No advisory may leave a finished comparison without either an answer or a warning.
 Independently, stop after 90 minutes of comparing in this process, checking between advisories even
 in the middle of a pass. Per item, keep used milliseconds, the last pass's end, finished comparisons and the used time when the current outage began in memory.
-Count each question's elapsed time, including a question that throws, at most 5 minutes: the agent itself is bounded to 4 minutes.
+Within a pass, the limit counts question time, not the pauses between starts, and is checked between advisories.
+Count each start of a question inside the durable step's `run`, including every plain-error retry and a start that throws,
+at most 5 minutes: the agent itself is bounded to 4 minutes. Do not apply one cap to the sum of several starts.
 A computer sleeping during a question must not consume the night’s comparison budget. Add the pause before a later pass too,
 capped at the longest `retrySurvey` pause from `surveyPauses`. Count nothing else for either limit. Record the end even of a
 thrown pass, so its elapsed gap is never added again as a pause. Start each pass with stored successes plus
@@ -158,8 +160,19 @@ opened, in a `finally` through `closeFolders(tools, item, folders)`. Cleanup doe
 `folder-retained` warnings. The same helper closes step folders. Stop after two consecutive refusals by the same check for the same files and problem texts,
 ignoring moved line numbers, rather than paying for a third attempt. The final sentence names the check, the first
 place or test, and the count. A refusal log describes what failed instead of saying the step could not finish.
-A preparation Verdict uses `<change> probe: <reason>.`, even when the witness never started. The log and the card share one
-reason function: the first `problems` entry if present, otherwise the reason with its file in parentheses. Translate the internal
+A preparation Verdict from `witness` uses `<change> probe: <reason>.`. The log and the card share one
+reason function: the first `problems` entry if present, otherwise the reason with its file in parentheses.
+Accept file lists from `files` and `facts.files`, naming the first and `and N more`; keep the single `file` fallback.
+Shorten only the quoted test line in a displayed problem to at most 60 characters including `...`, using less when
+needed to keep the whole card sentence within 200 characters; never give the quote fewer than 12 characters.
+Cut only between whole Unicode characters, while measuring the limit with the string's UTF-16 `length`.
+Leave its location and reason intact. Keep the original evidence for the planner and Tirion.
+The `revert` step at attempt 0 emits no event, whether it succeeds or fails. Disputed-file refusals come from
+`witness`: `Git's undo and the crew do not agree about a file of this change`, naming Git's first disputed path and
+how many others there are. The probe compares all Git paths with the original and traced names of all change files,
+checks unexplained paths for existence in the base, and requires traced test renames to remain classified as tests,
+as specified in spec 03. It stores sorted, unique `disputed` paths with Git's state and conflicts and no kept commit;
+refusal comes before planning or paying. Translate the internal
 `Candidate and final differ outside the change test files` to `Git's undo and the prepared tests do not agree about a file outside the tests of this change`
 in both places. Keep preparation refusals before paid attempts, and keep the known-flaw warning for a security fix.
 Build preparation sentences with the exported outcome `decision()` so control characters, dashes and the 200-character limit

@@ -46,9 +46,12 @@ function complete() {
   event('run_outcome', { outcome });
   if (mode !== 'noise' && resultPath) writeFileSync(resultPath, JSON.stringify(data));
 }
-if (['unpriced-text', 'unpriced-tool', 'unpriced-empty'].includes(mode)) {
-  if (mode === 'unpriced-text') event('text_delta', 'I am inspecting the rollback.');
-  if (mode === 'unpriced-tool') event('tool_call_started', { name: 'read_slice', arguments: { path: 'b.js' } });
+if (['unpriced-text', 'unpriced-tool', 'unpriced-empty', 'unpriced-result-text', 'unpriced-result-tool'].includes(mode)) {
+  if (['unpriced-text', 'unpriced-result-text'].includes(mode)) event('text_delta', 'I am inspecting the rollback.');
+  if (['unpriced-tool', 'unpriced-result-tool'].includes(mode)) event('tool_call_started', { name: 'read_slice', arguments: { path: 'b.js' } });
+  if (mode.startsWith('unpriced-result-') && resultPath) {
+    writeFileSync(resultPath, JSON.stringify({ session_id: sessionId, exit_classification: 'failure', sandbox_degraded: false }));
+  }
   process.stderr.write('error: provider stream failed\n');
   process.exitCode = 1;
 } else if (mode === 'half') { process.stdout.write('{"type":"text_delta","data":'); setInterval(() => undefined, 1000); }
