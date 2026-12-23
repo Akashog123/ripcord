@@ -91,7 +91,14 @@ Order of the report:
    comparison sentence, once. When a missing comparison has no finished rollback, say
    `55 more had no turn or no finished rollback, so there was nothing to compare.` Keep `55 more were not compared.`
    for other reasons, and count the two reasons separately when both occur.
-   Missing canary approval withholds ready announcements and undo commands everywhere.
+   Missing canary approval withholds ready announcements and undo commands everywhere, but never the unknown-cost warning.
+   Beside the money say `1 run reported no cost and counts with an upper estimate.` or
+   `N runs reported no cost and count with an upper estimate each.` The Spend row uses exactly the same count:
+   `1 call had no known price and counts with an upper estimate` or `N calls had no known price and count with an upper estimate each`.
+   Include interrupted calls settled at their reservations during resume, once each, as well as finished calls without prices.
+   Count distinct reservation ids, not event rows: repeating a `cost-unknown` event before settlement or during recovery must not
+   increase either report's count.
+   Tirion uses its reservation cap; a crew call uses the highest price for that request, not necessarily the full reservation.
 2. **The night**, only with recorded `spans?: { name: string; from: string; to: string }[]`. A self-contained inline SVG
    packs overlapping intervals into the fewest worker rows. Blue filled bars mean ready, grey outlines other outcomes;
    each links to its card and names the change and outcome in a title. Full local hours, restart lines and dated outage
@@ -164,6 +171,10 @@ Order of the report:
    followed by `and N more`.
 10. **How to check this report:** numbered show, real Git diff, log with shift, and undo commands, then evidence limits,
     recorded versions, and full commit ids in one folded table. Disallowed links are explained once at the end.
+
+A dropped security fix is looked up in both finished cards and `pendingCards`, so a killed night still warns in the
+report and in undo. Use `of a change that looks like a security fix` for date-only evidence, and `of the security fix`
+for other evidence. Undo requires the selected night's facts and canary result and refuses `--yes` when this warning applies.
 
 Known flaws use `flawText` in cards and warnings, so a private advisory fork is explained rather than named as
 `Merge commit from fork`. For `crew`, the sentence is `Do not undo: this change fixed a published flaw.` and the

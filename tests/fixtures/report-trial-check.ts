@@ -21,8 +21,8 @@ const cards = Array.from({ length: 118 }, (_, i) => makeCard(i + 1, 'not_checked
 assert.ok(renderMarkdown({ ...facts, cards }).includes('and 113 more, listed under'));
 assert.equal(confessions(fullNight(), summarize(fullNight())).groups.reduce((n, group) => n + group.lines.length, 0), 12);
 for (const render of [renderHtml, renderMarkdown]) {
-  const interrupted = { ...facts, spend: { ...facts.spend, unknownRuns: 2 } };
-  assert.ok(render(interrupted).includes('The cost of 2 runs that were cut off is not known.'));
+  const interrupted = { ...facts, spend: { ...facts.spend, unknownCalls: 2 } };
+  assert.ok(render(interrupted).includes('2 runs reported no cost and count with an upper estimate each.'));
   const duplicate = makeCard(1, 'gave_up', { attempts: [{ number: 2, result: 'failed', step: 'tests', minutes: 1,
     why: 'attempt 2 failed. Test edits are not allowed.' }] });
   const paragraphs = render({ ...facts, cards: [duplicate] }).split(/<\/(?:p|li)>|\n/u);

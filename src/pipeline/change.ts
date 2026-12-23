@@ -8,7 +8,7 @@ import type { Hub, Folder } from '../git/hub.js';
 import { SnapshotRefused } from '../git/hub.js';
 import { meteredTools, withAttemptReservation } from './meter.js';
 import { refusalDescription, sameRefusal } from './refusals.js';
-import { decideOutcome, type OutcomeDecision } from './outcome.js';
+import { decision, decideOutcome, type OutcomeDecision } from './outcome.js';
 import * as defaults from './steps.js';
 import type { Steps } from './steps.js';
 import { applyAttemptStatus, contextFor, evidenceName, factsFor, json, payload, reasonOf, recordedAttempts, throwIfBudgetExceeded, value } from './state.js';
@@ -60,12 +60,15 @@ function failureReason(error: unknown): string {
 function emitStep(context: PipelineContext, step: string, attempt: number, started: number, result: unknown, error?: unknown): void {
   const seconds = Math.max(0, (context.tools.clock.now().getTime() - started) / 1000);
   if (attempt === 0 && (step === 'revert' || (step === 'witness' && result === null && error === undefined))) return;
-  const refusal = error instanceof Verdict ? refusalDescription(step, error.evidence) : undefined;
+  let refusal: string | undefined;
+  if (error instanceof Verdict) {
+    refusal = attempt === 0 ? preparationReason(error.evidence) : refusalDescription(step, error.evidence);
+  }
   const completedSuite = step === 'suite' && error instanceof Verdict ? suiteFailure(error.evidence, seconds) : undefined;
   const detail = error === undefined ? { seconds, result } : { seconds, error: failureReason(error) };
   let message = stepLine(context.change, step, attempt, context.shift.mode === 'drill', detail);
   if (completedSuite) message = `${changeLabel(context.change)} attempt ${String(attempt)}: ${completedSuite}`;
-  if (refusal && !completedSuite?.includes('Failed checks:')) message = `${changeLabel(context.change)} attempt ${String(attempt)}: ${refusal}.`;
+  if (refusal && !completedSuite?.includes('Failed checks:')) message = `${changeLabel(context.change)}${attempt === 0 ? ' probe' : ' attempt ' + String(attempt)}: ${refusal.replace(/\.$/u, '')}.`;
   context.tools.durable.ledger.appendEvent({ shift: context.shift.id, item: context.item.key,
     level: error === undefined || error instanceof Verdict || error instanceof SnapshotRefused ? 'INFO' : 'WARN', kind: 'step-result',
     data: { step, attempt, seconds, ok: error === undefined },
@@ -280,6 +283,19 @@ async function updateClosingPull(context: ItemContext, decision: OutcomeDecision
   const state = await tools.github.closePullRequest(pull.number, `Ripcord closed this: ${decision.sentence}`);
   return state === 'MERGED' ? personMerged(decision, pull.number) : decision;
 }
+function preparationReason(evidence: unknown): string {
+  const data = value<{ problems?: unknown; file?: unknown }>(evidence ?? {});
+  const first: unknown = Array.isArray(data.problems) ? data.problems[0] : undefined;
+  const reason = typeof first === 'string' ? first : reasonOf(evidence);
+  const description = reason === 'Candidate and final differ outside the change test files'
+    ? "Git's undo and the prepared tests do not agree about a file outside the tests of this change" : reason;
+  const file = typeof first !== 'string' && typeof data.file === 'string' ? ` (${data.file})` : '';
+  return `${description.replace(/\.$/u, '')}${file}`;
+}
+function preparationRefusal(facts: ItemFacts, evidence: unknown): OutcomeDecision {
+  if (facts.flaw !== null || facts.change.flaw !== null) return decideOutcome(facts);
+  return decision('not_checked', `Not checked: ${preparationReason(evidence)}.`);
+}
 async function execute(context: PipelineContext, options: UndoChangeOptions): Promise<ChangeResult> {
   const { tools, item } = context;
   const steps = options.steps ?? defaults;
@@ -290,6 +306,9 @@ async function execute(context: PipelineContext, options: UndoChangeOptions): Pr
   throwIfBudgetExceeded(probe);
   if (probe.status === 'unavailable') return postpone(context, probe.evidence, probe.retryAfterMs);
   let facts = await factsFor(context, canary);
+  if (probe.status === 'failed') {
+    return closeChange(context, facts, preparationRefusal(facts, probe.evidence), context.signal);
+  }
   if (probe.status !== 'succeeded' || facts.undo?.state === 'gone') {
     facts.status = probe.status === 'poisoned' ? 'poisoned' : 'exhausted';
     return closeChange(context, facts, undefined, context.signal);

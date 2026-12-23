@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { Unavailable } from '../src/durable/index.js';
+import { join, resolve } from 'node:path';
+import { runTirion } from '../src/tirion/runner.js';
 import { write } from '../src/pipeline/write.js';
 import { keptName } from '../src/pipeline/names.js';
 import { stepResultText } from '../src/pipeline/step-text.js';
@@ -88,9 +89,10 @@ it.each(['timeout', 'idle', 'failed'] as const)('records a usable edit as an att
 
 it('releases an unknown-price outage instead of spending the reservation', async () => {
   await withWorld(async world => {
-    world.tools.tirion = () => Promise.reject(new Unavailable('HTTP 503'));
-    await expect(execute(write(world.context))).rejects.toThrow('HTTP 503');
+    world.tools.tirion = options => runTirion({ ...options, command: process.execPath,
+      commandArgs: [resolve('tests/fixtures/tools-tirion.mjs'), 'unpriced-empty'], stateRoot: join(world.repo.root, 'runner') });
+    await expect(execute(write(world.context))).rejects.toThrow('The model server is overloaded');
     expect(world.tools.durable.ledger.reservations(world.context.item.key, '').map(row => row.settled)).toEqual([0]);
-    expect(world.tools.durable.ledger.events(0, { kind: 'cost-unknown' })).toHaveLength(1);
+    expect(world.tools.durable.ledger.events(0, { kind: 'cost-unknown' })).toHaveLength(0);
   });
 }, 90_000);

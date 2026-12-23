@@ -117,9 +117,30 @@ describe('Tirion runner', () => {
 
   it('reports unknown usage once when setup fails before execution', async () => {
     const onUsage = vi.fn<(micros: number | null) => void>();
-    await expect(runTirion({ ...await options('finish'), sessionId: '../invalid', onUsage })).rejects.toThrow('Invalid Tirion session id');
+    const onWork = vi.fn<(worked: boolean) => void>();
+    await expect(runTirion({ ...await options('finish'), sessionId: '../invalid', onUsage, onWork })).rejects.toThrow('Invalid Tirion session id');
     expect(onUsage).toHaveBeenCalledTimes(1);
     expect(onUsage).toHaveBeenCalledWith(null);
+    expect(onWork).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('keeps execution and result-read failures potentially billable without usage', async () => {
+    for (const phase of ['execution', 'result-read']) {
+      const onWork = vi.fn<(worked: boolean) => void>();
+      const onUsage = vi.fn<(micros: number | null) => void>();
+      const config = await options('finish');
+      await expect(runTirion({ ...config, onWork, onUsage, runner: async execution => {
+        if (phase === 'execution') throw new Error('Process output could not be read');
+        const index = execution.args.indexOf('--result-file');
+        const path = execution.args[index + 1];
+        if (!path) throw new Error('Missing result path');
+        await mkdir(path);
+        return { exitCode: 1, signal: null, stdout: '', stderr: '', timedOut: false, aborted: false,
+          truncated: false, lingering: false, durationMs: 1 };
+      } })).rejects.toBeInstanceOf(Error);
+      expect(onWork).toHaveBeenCalledExactlyOnceWith(true);
+      expect(onUsage).toHaveBeenCalledExactlyOnceWith(null);
+    }
   });
 
   it('uses the caller redactor without treating normal environment words as secrets', async () => {

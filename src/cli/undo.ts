@@ -5,7 +5,7 @@ import { Unavailable } from '../durable/errors.js';
 import { duration, localTime } from './presentation.js';
 import { temporaryFailure } from './night-checks.js';
 import { checkUndoAdvisories, type AdvisoryServices } from './undo-advisories.js';
-import { securityFixLines } from '../report/wording.js';
+import { securityFixKind, securityFixLines } from '../report/wording.js';
 import { plainText } from '../report/presentation.js';
 
 export class MergeDifference extends Error {
@@ -79,13 +79,15 @@ async function approvedMerge(card: Card, number: number, final: string, branch: 
   catch (error) { terminal.write(`The tested main could not be stored: ${errorText(error)}. A repeated undo will not know it.`); }
   await verifyParent(commit, main, services);
 }
-function checkSecurityFix(card: Card, yes: boolean, facts: Pick<ReportFacts, 'cards' | 'repo'>, terminal: Terminal): void {
+export type UndoFacts = Required<Pick<ReportFacts, 'cards' | 'pendingCards' | 'repo'>>;
+function checkSecurityFix(card: Card, yes: boolean, facts: UndoFacts, terminal: Terminal): void {
   const warnings = securityFixLines(card, facts);
   for (const warning of warnings) terminal.write(terminalText(plainText(warning)));
-  if (yes && warnings.length > 0) throw new CommandError('This rollback changes lines of a security fix; run npx ripcord undo without --yes and type the change name in a terminal.', 3);
+  const kind = securityFixKind(card, facts);
+  if (yes && kind !== null) throw new CommandError(`This rollback changes lines of ${kind}; run npx ripcord undo without --yes and type the change name in a terminal.`, 3);
 }
 export async function undoCard(card: Card, base: string, branch: string, yes: boolean, services: UndoServices, terminal: Terminal,
-  canary: ReportFacts['canary']['result'] = 'unknown', facts: Pick<ReportFacts, 'cards' | 'repo'> = { cards: [], repo: 'unknown' }): Promise<void> {
+  canary: ReportFacts['canary']['result'], facts: UndoFacts): Promise<void> {
   base = card.base || base;
   check(terminal, 'Card outcome', ['ready', 'brings_back'].includes(card.outcome),
     'This card cannot be merged; use npx ripcord show to inspect its outcome.');

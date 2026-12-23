@@ -42,17 +42,21 @@ interface ResumeOptions {
   epochs: Readonly<Record<string, readonly string[]>>; maxAttempts: number; maxStarts?: number;
   sequences?: Readonly<Record<string, ResumeSequence>>;
 }
-function sequencePosition(records: readonly OmegaDurableTaskJournalRecord[], sequence: ResumeSequence): string {
+function sequencePosition(records: readonly OmegaDurableTaskJournalRecord[], sequence: ResumeSequence,
+  options: ResumeOptions, item: WorkItem): string | undefined {
   const steps = Object.entries(sequence.epochs).flatMap(([epoch, ids]) => ids.map(id => ({ epoch, id })));
+  if (steps.length === 0) return undefined;
   const finished = new Set(records.filter(row => row.status === 'succeeded' || row.status === 'failed')
     .map(row => `${row.epochId}\0${row.stepId}`));
-  const completed = steps.filter(step => finished.has(`${step.epoch}\0${step.id}`)).length;
-  const next = steps.find(step => !finished.has(`${step.epoch}\0${step.id}`));
+  const complete = (step: { epoch: string; id: string }): boolean => finished.has(`${step.epoch}\0${step.id}`)
+    || options.ledger.startsOf(item.key, step.epoch, step.id) >= (options.maxStarts ?? 5);
+  const completed = steps.filter(complete).length;
+  const next = steps.find(step => !complete(step));
   return `continues with ${next?.id ?? 'saved results'}, ${String(completed)} of ${String(steps.length)} ${sequence.unit}`;
 }
 function itemPosition(options: ResumeOptions, item: WorkItem, records: readonly OmegaDurableTaskJournalRecord[]): string | undefined {
   const sequence = options.sequences?.[item.key];
-  if (sequence) return sequencePosition(records, sequence);
+  if (sequence) return sequencePosition(records, sequence, options, item);
   const active = records.toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt) || epochOrder(a.epochId) - epochOrder(b.epochId)).at(-1);
   if (!active || (item.name.startsWith('c-') && records.every(record => record.epochId === 'probe' && record.status === 'succeeded'))) return undefined;
   return resumePosition(active.epochId, records.filter(record => record.epochId === active.epochId), options.epochs[active.epochId], {

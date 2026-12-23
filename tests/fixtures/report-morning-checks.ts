@@ -13,7 +13,7 @@ export const morningChecks = {
       const output = render(facts);
       assert.ok(output.includes('spent so far (estimated)'));
       assert.ok(output.includes('$1.52 estimated; up to $10.20 more is set aside for work that is running'));
-      assert.ok(output.includes('2 calls had no known price and count with the full amount set aside for them'));
+      assert.ok(output.includes('2 calls had no known price and count with an upper estimate each'));
       const ended = render({ ...facts, ended: facts.plannedEnd, spend: { ...facts.spend, reservedMicros: 0 } });
       assert.ok(ended.includes('spent (estimated)'));
       assert.ok(!ended.includes('more is set aside'));

@@ -1,4 +1,5 @@
 import { closingEpoch } from './names.js';
+import { advisoryOrder } from './advisory-order.js';
 import type { Shift, WorkItem } from '../durable/index.js';
 import type { ResumeSequence } from '../durable/shift-log.js';
 import type { PublishedAdvisory } from '../github/github.js';
@@ -34,11 +35,11 @@ export function recordResume(tools: Tools, shift: Shift): void {
   ledger.appendEvent({ shift: shift.id, level: 'INFO', kind: 'resumed', message: 'Resuming the interrupted shift.', data: { items } });
 }
 
-function advisorySequence(item: WorkItem): ResumeSequence {
+function advisorySequence(tools: Tools, item: WorkItem): ResumeSequence {
   const { advisories } = value<{ advisories: PublishedAdvisory[] }>(item.payload);
   const epochs: Record<string, readonly string[]> = {};
-  for (const advisory of advisories) epochs[`advisory-${advisory.ghsa_id}`] = [advisory.ghsa_id];
-  return { epochs, unit: `${advisories.length === 1 ? 'advisory' : 'advisories'} compared` };
+  for (const advisory of advisoryOrder(tools, item, advisories)) epochs[`advisory-${advisory.ghsa_id}`] = [advisory.ghsa_id];
+  return { epochs, unit: `${advisories.length === 1 ? 'advisory' : 'advisories'} finished` };
 }
 
 export async function resumeLog(tools: Tools, shift: Shift): Promise<void> {
@@ -58,7 +59,7 @@ export async function resumeLog(tools: Tools, shift: Shift): Promise<void> {
       epochs[`write-${String(attempt)}`] = ['plan', 'rewrite', 'tests'];
       epochs[`prove-${String(attempt)}`] = ['trace', 'suite', 'inspect', 'publish', 'sonar'];
     }
-    if (item.name.startsWith('advisories-')) { sequences[item.key] = advisorySequence(item); continue; }
+    if (item.name.startsWith('advisories-')) { sequences[item.key] = advisorySequence(tools, item); continue; }
     if (item.name.startsWith('c-')) continue;
     registerRetries(epochs, item.name, records);
     const expected = epochs[item.name.startsWith('rank-') ? 'rank' : item.name];

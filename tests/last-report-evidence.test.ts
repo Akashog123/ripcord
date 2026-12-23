@@ -78,7 +78,7 @@ it.each(['recovered', 'missing final', 'missing pull', 'missing both'] as const)
         pull: hasPull ? { number: stored.pull?.number } : null, suite: stored.witness?.suite, sonar: { gate: 'OK' } });
       expect(card.sentence).toContain('Its evidence could not be read.');
       const services = undoServices(card.base), io = terminal();
-      const undo = undoCard(card, card.base, 'main', true, services, io.output, 'rejected');
+      const undo = undoCard(card, card.base, 'main', true, services, io.output, facts.canary.result, { ...facts, pendingCards: facts.pendingCards ?? [] });
       if (kind === 'recovered') {
         await undo;
         expect(services.merge).toHaveBeenCalledOnce();

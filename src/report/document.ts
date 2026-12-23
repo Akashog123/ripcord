@@ -1,7 +1,7 @@
 import type { Card, ReportFacts } from './types.js';
 import { isCrewCapReason } from '../durable/crew-cap.js';
 import type { Summary } from './summarize.js';
-import { lessonLine, reportedTime, securityFixLines, sonarSentence, warningLines } from './wording.js';
+import { lessonLine, reportedTime, securityFixKind, sonarSentence, warningLines } from './wording.js';
 import { checkingCard } from './card.js';
 import { commandTarget, knownChanges, narrative, reference } from './names.js';
 import { confessions, type Confessions } from './confessions.js';
@@ -28,8 +28,8 @@ function canaryValue(f: ReportFacts): string {
 export interface Vital { label: string; value: Text }
 function unknownPrice(count: number): string {
   const verb = count === 1 ? 'counts' : 'count';
-  const pronoun = count === 1 ? 'it' : 'them';
-  return plural(count, 'call') + ' had no known price and ' + verb + ' with the full amount set aside for ' + pronoun;
+  const each = count === 1 ? '' : ' each';
+  return plural(count, 'call') + ' had no known price and ' + verb + ' with an upper estimate' + each;
 }
 function spendingValue(f: ReportFacts): Text {
   const amount = money(f.spend.tirionMicros + f.spend.omegaMicros, { unknownCalls: 0, estimated: false });
@@ -86,7 +86,8 @@ function readyCommand(card: Card, f: ReportFacts): Text {
   return line`npx ripcord undo ${commandTarget(card, f)}`;
 }
 function readyLabel(card: Card, f: ReportFacts): Text {
-  const note = securityFixLines(card, f).length === 0 ? '' : ' (changes a security fix, read its card)';
+  const kind = securityFixKind(card, f);
+  const note = kind === null ? '' : ` (changes ${kind}, read its card)`;
   return line`${reference(card)}${note}`;
 }
 export function readyRows(f: ReportFacts, cards = readyGroups(f).first): Cell[][] {

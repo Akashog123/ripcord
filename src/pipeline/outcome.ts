@@ -8,7 +8,7 @@ import { commitLabel, givenUp } from './refusals.js';
 
 export interface OutcomeDecision { outcome: Outcome; sentence: string; blockedBy: CommitRef[] }
 
-function decision(outcome: Outcome, sentence: string, blockedBy: CommitRef[] = []): OutcomeDecision {
+export function decision(outcome: Outcome, sentence: string, blockedBy: CommitRef[] = []): OutcomeDecision {
   const plain = sentence.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replaceAll('—', ',').replaceAll(/\s+/gu, ' ').trim();
   return { outcome, sentence: plain.length <= 200 ? plain : `${plain.slice(0, 197)}...`, blockedBy };
 }

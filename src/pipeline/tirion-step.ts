@@ -28,24 +28,27 @@ async function execute(context: AttemptContext, folder: Folder, task: string, ed
   const { id, cap } = takeTirionReservation(tools, context.item.key, requested);
   let usage: number | null = null;
   let cutOff = false;
+  let worked: boolean | undefined;
+  const cost = (): number => usage ?? ((worked ?? true) || cutOff || signal?.aborted ? cap : 0);
   try {
     if (step === 'rewrite') ledger.appendEvent({ shift: context.shift.id, item: context.item.key,
       kind: 'tirion-start', level: 'INFO', data: { word: 'TIRION' },
       message: `${changeLabel(context.change)} attempt ${String(context.attempt)}: writes the rollback.` });
     const result = await tools.tirion({ folder: folder.path, task, edit, programs: programs(context), sessionId: tools.randomId(),
       maxMicros: cap, timeoutMs: tools.config.tirionTimeoutSeconds * 1000, redact: tools.redact, command: tools.config.tirionBin,
-      ...(signal === undefined ? {} : { signal }), onUsage: micros => { usage = micros; } });
+      ...(signal === undefined ? {} : { signal }), onUsage: micros => { usage = micros; }, onWork: value => { worked = value; } });
+    worked = worked === true || result.toolCalls.length > 0 || result.finalText.trim().length > 0;
     usage = result.usage.run.microDollars ?? usage;
     cutOff = result.kind === 'timeout' || result.kind === 'idle';
     signal?.throwIfAborted();
-    return { result, micros: usage ?? (cutOff ? cap : 0) };
+    return { result, micros: cost() };
   } catch (error) {
-    recordUnfinished(context, error, usage ?? 0, signal);
+    recordUnfinished(context, error, cost(), signal);
     throw error;
   } finally {
-    ledger.settle(id, usage ?? (cutOff || signal?.aborted ? cap : 0));
-    if (usage === null) ledger.appendEvent({ shift: context.shift.id, item: context.item.key, kind: 'cost-unknown', level: 'WARN',
+    if (usage === null && cost() > 0) ledger.appendEvent({ shift: context.shift.id, item: context.item.key, kind: 'cost-unknown', level: 'WARN',
       message: 'Tirion did not report the cost of this run.', data: { reservation: id, costKnown: false } });
+    ledger.settle(id, cost());
   }
 }
 

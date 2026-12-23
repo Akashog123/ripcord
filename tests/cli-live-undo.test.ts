@@ -61,8 +61,21 @@ it('passes the selected night facts to undo and prints its security-fix caution'
   vi.mocked(storedCard).mockResolvedValue({ facts, card });
   vi.mocked(undoCard).mockResolvedValue();
   await run();
-  expect(vi.mocked(undoCard).mock.lastCall?.[7]).toBe(facts);
+  expect(vi.mocked(undoCard).mock.lastCall?.[7]).toEqual({ ...facts, pendingCards: [] });
   expect(io.lines.join('\n')).toContain('Look at this first: it changes 1 line of the security fix #7382 (GHSA-5jx6-q7gq-p2vm). Check that the protection is still there.');
+});
+
+it('passes a pending security-fix card to undo after an interrupted night', async () => {
+  const { run, card, io } = setup();
+  const fix = makeCard(2, 'brings_back', { flaw: 'GHSA-5jx6-q7gq-p2vm' });
+  card.trace = { left: 0, added: [], sameAsGit: false, dropped: [{ ...fix, lines: 1 }] };
+  const facts = { ...emptyNight(), ended: null,
+    canary: { result: 'rejected' as const, pull: null, conditions: [] }, cards: [card], pendingCards: [fix] };
+  vi.mocked(storedCard).mockResolvedValue({ facts, card });
+  vi.mocked(undoCard).mockResolvedValue();
+  await run();
+  expect(vi.mocked(undoCard).mock.lastCall?.[7]).toEqual(facts);
+  expect(io.lines.join('\n')).toContain('security fix #7382 (GHSA-5jx6-q7gq-p2vm)');
 });
 
 it('reads the configured advisory source and the selected shift history during undo', async () => {

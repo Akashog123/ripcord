@@ -97,7 +97,7 @@ export function fullNight(): ReportFacts {
     restarts: [], scope: { taken: 8, left: { old: 4, limit: 2 } },
     baseline: { tests: 415, files: 28, checks: [{ name: 'test', state: 'green' }, { name: 'lint', state: 'green' }, { name: 'typecheck', state: 'green' }], knownRed: [{ file: 'test/tls.test.ts', name: 'renews a short-lived certificate' }], unstable: [{ file: 'test/stream.test.ts', name: 'closes a socket before timeout' }], excluded: [{ file: 'test/browser.test.ts', reason: 'No browser on this worker.' }] },
     canary: { result: 'rejected', pull: 'https://github.com/harbor/web/pull/8100', conditions: ['Known null dereference rejected.'] },
-    spend: { unknownRuns: 0, tirionMicros: 900_000, omegaMicros: 240_000, unknownCalls: 0, estimated: true, note: 'Local price estimates, not a bill.' },
+    spend: { tirionMicros: 900_000, omegaMicros: 240_000, unknownCalls: 0, estimated: true, note: 'Local price estimates, not a bill.' },
     sonarFound: 1, gateErrors: 1, headline: 'Two cords, no midnight merges', sentence: 'Two tested rollbacks await a person. The c-aaaaaaaaa5 static-file fix must stay.',
     cards: [ready, control, unwitnessed, tangled, flaw, abandoned, unchecked, packages],
     lessons: [{ text: 'Keep the newer prefix', from: 'c-aaaaaaaaa1', usedBy: ['c-aaaaaaaaa2'] }],
