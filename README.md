@@ -16,10 +16,12 @@ Ripcord finds that out the night before. It merges nothing. A person pulls the c
 
 ```bash
 npx ripcord find lib/context.js:91   # who wrote this line, can it be undone?
-npx ripcord undo 7356                # checks it all again, asks you, then merges
+npx ripcord undo 7356                # checks the pull request, the gate and main again, asks you, then merges
 ```
 
-`git revert` ends in two conflicts for that change. Five lines have to go, and one has to stay, because a later change added it. Ripcord's [rollback](https://github.com/Akashog123/fastify/pull/30) gets that right. It works today for repositories whose tests run with `node --test`.
+Both run in the Ripcord folder, after a night. (The npm package called `ripcord` is a different project.)
+
+For that change, `git revert` stops with conflicts in two files. In one constructor, five lines have to go and one has to stay, because a later change added it. Ripcord's [rollback](https://github.com/Akashog123/fastify/pull/30) gets that right. It works today for repositories whose tests run with `node --test`.
 
 ## One system, three tools
 
@@ -28,7 +30,7 @@ npx ripcord undo 7356                # checks it all again, asks you, then merge
 | | In the night | On Ripcord's own code | Open it |
 | --- | --- | --- | --- |
 | **Omega** | runs the crew of seven agents. `defineCrew` orders the night and reads the security advisories. `runVerifiedTaskTree` drives each change from writing to proof. The journal keeps every finished step, so a killed night goes on where it stopped | runs the same way in `npm run drill`, without a key | [`src/crew/`](src/crew), [`src/durable/`](src/durable) |
-| **Tirion** | writes the source code of every rollback and is the only agent that may write code. A hook checks each of its tool calls before it runs | wrote nearly all of it: 49 sessions, and 32 commits that say `Built with Tirion` | [list of sessions](docs/build/sessions.tsv) |
+| **Tirion** | writes the source code of every rollback and is the only agent that may write code. A hook checks each of its tool calls before it runs | wrote nearly all of it: 49 sessions, and 33 commits that say `Built with Tirion` | [list of sessions](docs/build/sessions.tsv) |
 | **SonarQube Cloud** | judges each pull request at exactly that commit, and has to reject one planted bug a night | found 14 problems so far. Tirion fixed all of them, and `main` passes the gate | [this repository](https://sonarqube.us/dashboard?id=Akashog123_ripcord), the [planted bug](https://sonarqube.us/dashboard?id=Akashog123_fastify&pullRequest=28) |
 
 They work in a loop. When a check fails, its evidence goes back to the planner, and Tirion tries again, at most three times. In the first night 79 attempts failed a check. A red SonarQube gate goes back the same way. That night it did not have to: SonarQube rejected the planted bug and none of the 95 rollbacks it judged.
@@ -39,8 +41,8 @@ One unattended shift on [our fork of Fastify](https://github.com/Akashog123/fast
 
 | | First night | Second run |
 | --- | ---: | ---: |
-| Changes Ripcord worked on, merged in the last 365 days | 125 | 125 |
-| Other commits, left out by rule: no source file, no test, a release, or too old | 336 | 336 |
+| Changes in scope, merged in the last 365 days | 125 | 125 |
+| Other commits, left out by rule: no source file, no test, a chore, release or revert by its title, a branch merge, or too old | 336 | 336 |
 | Rollbacks the report calls ready | 67 | 61 |
 | of these, Git alone ends in a conflict | 26 | 23 |
 | Do not undo: a known flaw would come back | 12 | 19 |
@@ -77,7 +79,7 @@ The first night recognised a security fix only by an advisory number in the comm
 
 A seventh fix, `3aa8dfd729` for [GHSA-9q9j-q6p8-xq58](https://github.com/fastify/fastify/security/advisories/GHSA-9q9j-q6p8-xq58), was not offered as ready, but its card did not warn about the flaw either.
 
-The log and the report of that night stay as they were written. The six pull requests also carry a note that says why nobody should merge them. Ripcord got an advisory reader: an Omega agent compares the advisories of that period with the merged changes, a second agent has to quote the changed line that closes the flaw, and code checks that quote against the diff. Ripcord also marks a commit as a possible security fix when it reached main without a pull request, at most 14 days before an advisory came out. An advisory that cannot be compared is named in the report. `ripcord undo` reads the list again before it merges, because an advisory can be published after the night.
+The log and the report of that night stay as they were written. The six pull requests also carry a note that says why nobody should merge them. Ripcord got an advisory reader: an Omega agent compares the advisories of that period with the merged changes, a second agent has to quote the changed line that closes the flaw, and code checks that quote against the diff. In a repository that normally uses pull requests, Ripcord also marks a commit as a possible security fix when it reached main without one, at most 14 days before an advisory came out. An advisory that cannot be compared is named in the report. `ripcord undo` reads the list again before it merges, because an advisory can be published after the night.
 
 Then it ran again, from the start: 7 h 1 min, 61 rollbacks ready, 19 marked "do not undo". **They are the same 61 as in the first night. The only ones missing are the six wrong ones.** The reader found all seven fixes without being told about them. It also made three wrong links: two extra advisories for #7183 and one for `35c3237573`. Both changes are real security fixes, so no good rollback was refused because of it. The second run has its own [report](runs/second/MORNING_REPORT.md) and [log](runs/second/night-shift.log).
 
@@ -88,6 +90,8 @@ Then it ran again, from the start: 7 h 1 min, 61 rollbacks ready, 19 marked "do 
 A person should still read those lines. The first night's report only said "Also lost: 19 lines" and did not say that they belong to a security fix. Now the card and `ripcord undo` start with that security fix, and `undo` wants a typed answer.
 
 ## Try it without a key
+
+You need Node 22.18 or later, Git and, on Linux, `ps`. No key and no account.
 
 ```
 git clone https://github.com/Akashog123/ripcord && cd ripcord
@@ -127,19 +131,19 @@ State lives in two places: finished steps in Omega's SQLite journal, code in Git
 | Scribe | writes the headline of the morning report; code writes every number | Omega agent |
 | You | decide | `npx ripcord undo` |
 
-When `git revert` ends in a conflict, Tirion gets the files with the conflict markers in them and resolves them. If the same failure comes twice, Ripcord gives the change up and writes down why. What helped goes into Omega's memory store and reaches the planner of the next change.
+When `git revert` ends in a conflict, Tirion gets the files with the conflict markers in them and resolves them. If the same failure comes twice, Ripcord gives the change up and writes down why. What helped goes into Omega's memory store and reaches the planner of the next change in the same files.
 
 ## When is a rollback ready?
 
 Code decides and stores the evidence. All seven must hold for one commit:
 
 1. Tirion wrote its source code on today's main, only in files the change touched.
-2. `git blame` finds no line of the undone change.
+2. `git blame` finds no line of the undone change in the source files.
 3. At least one of today's tests fails without the change. If none does, the change is listed under "No test would notice", never as ready.
 4. With the change's own test edits taken back too, every other test gives the same result as on main.
 5. The inspector has no objection that it can prove.
 6. SonarQube analysed exactly this commit, and the quality gate is OK.
-7. The change is not the fix of a published security advisory.
+7. The change is not known as the fix of a published security advisory. If an advisory could not be compared, the report names it and `ripcord undo` asks about it.
 
 **Two controls keep it honest.** Git can undo many changes by itself. Tirion writes those too, is never told Git's answer, and the report opens with how often the two match. And once a night Ripcord opens a pull request with a planted bug: if SonarQube does not reject it, no rollback of that night counts as ready.
 
@@ -172,13 +176,14 @@ The target's test files must run with `node --test`. Fastify is the only reposit
 
 - It cannot undo data migrations, published events or anything else outside the repository.
 - It does not try an undo that changes installed packages.
+- It skips a commit that changes hundreds of files, because its file list is too long for one Git command on Windows. The report counts such commits.
 - It skips a change whose title starts like a release, a chore or a revert, without looking at the code. One of these chores, #6414, closed a published flaw in Fastify ([GHSA-jx2c-rxcm-jvmq](https://github.com/fastify/fastify/security/advisories/GHSA-jx2c-rxcm-jvmq)), so read a chore before you revert it by hand.
 - It checks against the main branch of that night. `ripcord undo` runs the suite again when main has moved.
 - The target's tests run on your computer. Use it on repositories whose code you would run anyway.
 
 ## How it was built
 
-Tirion wrote nearly all of the product code: 49 sessions with 6,865 tool calls, listed one by one in [`docs/build`](docs/build). 32 commits say `Built with Tirion`. The few others are the design, setup, CI, time limits in tests and published texts. SonarQube Cloud checks every pull request of this repository and has found 14 problems so far. Tirion fixed them all. Two of them made Ripcord safer:
+Tirion wrote nearly all of the product code: at least 49 sessions with 6,944 tool calls, listed in [`docs/build`](docs/build). 33 commits say `Built with Tirion`. The few others are the design, setup, CI, time limits in tests and published texts. SonarQube Cloud checks every pull request of this repository and has found 14 problems so far. Tirion fixed them all. Two of them made Ripcord safer:
 
 - **Path traversal in the guard** (S8707). The hook that keeps Tirion inside its folder read its own rules from a path on the command line. It now reads them from the folder it lies in ([d8863f0](https://github.com/Akashog123/ripcord/commit/d8863f0)).
 - **Forgotten security facts** (S7737). In `undo`, the facts about later security fixes had an empty default, so a caller that left them out would have got no warning. They are required now ([59b6aa6](https://github.com/Akashog123/ripcord/commit/59b6aa6)).
