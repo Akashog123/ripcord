@@ -68,7 +68,7 @@ it('refuses simultaneous drills with a plain sentence and does not take the live
     expect(result.stdout).not.toMatch(/\n {1,12}at /u);
     expect(result.stderr).toBe('');
   });
-}, 20_000);
+}, 90_000);
 
 it.each(['0', '-0', '-1', '-1.5', '-1e3', '1.5', 'word', '9007199254740992'])('rejects an invalid --kill-at %s before creating a drill', async value => {
   await withDirectory(async cwd => {

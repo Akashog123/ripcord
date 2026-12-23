@@ -126,9 +126,9 @@ export function meteredTools(tools: Tools, item: string): Tools {
         }
         throw error;
       } finally {
-        ledger.settle(id, Math.max(0, crew.spentMicros() - before));
         if (crewSpend(crew).unknownCalls > unknown) ledger.appendEvent({ shift: ledger.requireItem(item).shift, item,
           kind: 'cost-unknown', level: 'WARN', message: 'The crew did not report the cost of this call.', data: { reservation: id, costKnown: false } });
+        ledger.settle(id, Math.max(0, crew.spentMicros() - before));
       }
     });
     queues.set(crew, pending.catch(() => undefined));

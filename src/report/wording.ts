@@ -26,17 +26,30 @@ export function unfinished(f: ReportFacts): Text[] {
 function cardsForCommit(ref: CommitRef, cards: readonly Card[]): Card[] {
   return cards.filter(card => card.commit === ref.commit);
 }
-export function securityFixLines(card: Card, facts: { cards?: readonly Card[]; repo: string }): Text[] {
+type SecurityFacts = { cards?: readonly Card[]; pendingCards?: readonly Card[]; repo: string };
+function securityFixes(card: Card, facts: SecurityFacts): { ref: CommitRef & { lines: number }; fix: Card }[] {
+  if (card.outcome !== 'ready' && card.outcome !== 'unwitnessed') return [];
+  return (card.trace?.dropped ?? []).flatMap(ref => {
+    const fix = cardsForCommit(ref, [...facts.cards ?? [], ...facts.pendingCards ?? []]).find(other => other.flaw !== null);
+    return fix === undefined ? [] : [{ ref, fix }];
+  });
+}
+export function securityFixKind(card: Card, facts: SecurityFacts): string | null {
+  const fixes = securityFixes(card, facts);
+  if (!fixes.length) return null;
+  return fixes.every(({ fix }) => fix.flawFrom === 'date') ? 'what looks like a security fix' : 'a security fix';
+}
+export function securityFixLines(card: Card, facts: SecurityFacts): Text[] {
   if (card.outcome !== 'ready' && card.outcome !== 'unwitnessed') return [];
   const ending = card.suite !== null && card.suite.failed === 0
     ? 'Its tests still pass, but check that the protection is still there.' : 'Check that the protection is still there.';
-  return (card.trace?.dropped ?? []).flatMap(ref => {
-    const fix = cardsForCommit(ref, facts.cards ?? []).find(other => other.flaw !== null);
-    if (fix?.flaw == null) return [];
+  return securityFixes(card, facts).flatMap(({ ref, fix }) => {
+    if (fix.flaw === null) return [];
     const advisory = fix.flaw === 'Merge commit from fork' ? 'merged from a private advisory fork' : fix.flaw;
     const path = ref.pr === null ? 'commit/' + ref.commit : 'pull/' + String(ref.pr);
     const name = linked(changeName(ref), `https://github.com/${facts.repo}/${path}`);
-    return [line`Look at this first: it changes ${plural(ref.lines, 'line')} of the security fix ${name} (${advisory}). ${ending}`];
+    const kind = fix.flawFrom === 'date' ? 'a change that looks like a security fix' : 'the security fix';
+    return [line`Look at this first: it changes ${plural(ref.lines, 'line')} of ${kind} ${name} (${advisory}). ${ending}`];
   });
 }
 export function warningLines(f: ReportFacts): Text[] {

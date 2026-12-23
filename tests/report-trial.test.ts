@@ -72,13 +72,48 @@ it('caps names per unchecked reason and preserves every change in technical deta
     for (const card of cards) expect(details).toContain(card.title);
   }
 });
-it('puts interrupted-run cost uncertainty beside the money', () => {
+it.each([0, 1, 2])('counts the same %s unknown-price calls beside the money and in Spend', count => {
   const facts = fullNight();
-  facts.spend.unknownRuns = 2;
+  facts.spend.unknownCalls = count;
+  const sentence = count === 1 ? '1 run reported no cost and counts with an upper estimate.'
+    : `${String(count)} runs reported no cost and count with an upper estimate each.`;
   for (const render of [renderHtml, renderMarkdown]) {
-    expect(render(facts)).toContain('The cost of 2 runs that were cut off is not known.');
+    const output = render(facts);
+    if (count === 0) expect(output).not.toContain('reported no cost');
+    else {
+      expect(output).toContain(sentence);
+      expect(output).toContain(`${String(count)} ${count === 1 ? 'call had' : 'calls had'} no known price`);
+    }
+    expect(output).not.toContain('runs that were cut off');
   }
 });
+it.each(['unknown', 'not_rejected'] as const)('keeps unknown-cost warnings when the canary is %s', result => {
+  for (const count of [0, 1, 2]) {
+    const facts = fullNight();
+    facts.canary.result = result;
+    facts.spend.unknownCalls = count;
+    const sentence = count === 1 ? '1 run reported no cost and counts with an upper estimate.'
+      : `${String(count)} runs reported no cost and count with an upper estimate each.`;
+    for (const render of [renderHtml, renderMarkdown]) {
+      const output = render(facts);
+      expect(output).not.toContain('<div class="numbers">');
+      if (count === 0) expect(output).not.toContain('reported no cost');
+      else expect(output).toContain(sentence);
+    }
+  }
+});
+
+it.each([true, false])('qualifies ready-table warnings only when all named fixes rely on dates: %s', datesOnly => {
+  const first = makeCard(2, 'brings_back', { flaw: 'GHSA-aaaa-bbbb-0001', flawFrom: 'date' });
+  const second = makeCard(3, 'brings_back', { flaw: 'GHSA-aaaa-bbbb-0002', flawFrom: datesOnly ? 'date' : 'crew' });
+  const card = makeCard(1, 'ready', { trace: { left: 0, added: [], sameAsGit: false,
+    dropped: [{ ...first, lines: 1 }, { ...second, lines: 2 }] } });
+  const facts = { ...fullNight(), cards: [card], pendingCards: [first, second] };
+  for (const render of [renderHtml, renderMarkdown]) {
+    expect(render(facts)).toContain(`(changes ${datesOnly ? 'what looks like a security fix' : 'a security fix'}, read its card)`);
+  }
+});
+
 it('archives overflow without repeating visible withdrawals or adding a card technical block', () => {
   const card = makeCard(1, 'ready', { inspector: { verdict: 'no_objection', withdrawn: 'The newer guard is still present.',
     text: 'Reviewed again.', sawWholeDiff: true } });

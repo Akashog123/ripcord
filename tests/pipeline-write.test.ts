@@ -78,13 +78,22 @@ it.each(['open', 'settled'] as const)('distinguishes an %s reservation from mone
   });
 }, 90_000);
 
-it('records unknown Tirion cost without inventing spend for a completed run', async () => {
+it('holds the cap for a completed Tirion run with work but no reported cost', async () => {
   await withWorld(async world => {
     world.state.micros = null;
+    const ledger = world.tools.durable.ledger;
+    const settle = ledger.settle.bind(ledger);
+    const settlement = vi.spyOn(ledger, 'settle').mockImplementation((id, micros) => {
+      expect(ledger.events(0, { item: world.context.item.key, kind: 'cost-unknown' }).map(event => event.data))
+        .toContainEqual({ reservation: id, costKnown: false });
+      expect(ledger.reservations(world.context.item.key, id)[0]?.settled).toBeNull();
+      settle(id, micros);
+    });
     await execute(write(world.context));
+    expect(settlement).toHaveBeenCalledOnce();
     const reservations = world.tools.durable.ledger.reservations(world.context.item.key, `${world.context.item.key}/write-1/rewrite/`);
     expect(reservations).toHaveLength(1);
-    expect(reservations[0]?.settled).toBe(0);
+    expect(reservations[0]?.settled).toBe(reservations[0]?.reserved);
     expect(world.tools.durable.ledger.events(0, { item: world.context.item.key, kind: 'cost-unknown' })).toHaveLength(1);
     expect(reservations[0]?.reserved).toBeGreaterThan(0);
     await noFolders(world);

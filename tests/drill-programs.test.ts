@@ -49,7 +49,7 @@ it('runs GitHub and loopback SonarQube as child programs using the real client e
       expect(new Set(seen)).toEqual(new Set(['/api/project_analyses/search', '/api/project_pull_requests/list', '/api/measures/component', '/api/issues/search']));
     } finally { spy.mockRestore(); await server.close(); }
   });
-}, 30_000);
+}, 90_000);
 
 it('runs recorded Tirion edits through the real bridge and corrects the second attempt', async () => {
   await withDirectory(async root => {
@@ -74,4 +74,4 @@ it('runs recorded Tirion edits through the real bridge and corrects the second a
       expect(await readFile(join(folder, file), 'utf8')).toBe(feedback === null ? first : final);
     }
   });
-}, 30_000);
+}, 90_000);

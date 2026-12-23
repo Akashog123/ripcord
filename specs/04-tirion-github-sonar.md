@@ -43,6 +43,9 @@ the run goes on. This was tried: three forbidden calls were refused, the run wen
   micro-dollars of this run and of the whole session, duration. `finished` includes Tirion's own `incomplete`: it reports
   that when tests fail, and here some tests must fail.
 - No connection to the model (exit 75, or a refused connection in the error text) is `Unavailable`.
+- `onWork` reports whether the model supplied text or a tool call, including before a provider failure.
+  A setup failure before execution reports no work. An execution or result-read error is potentially billable
+  unless the runner can establish that the model supplied no answer. `onUsage` still reports known usage on errors.
 - A degraded sandbox is an error: the work is not used.
 - The exit code never decides whether the work is good. The caller looks at the files.
 

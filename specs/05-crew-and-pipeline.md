@@ -69,8 +69,24 @@ Between each survey epoch and its probes, create `advisories-<epoch>`, metered l
 with `advisoriesPending: true`. Save each GHSA step in its own epoch and `runSteps` call. Restarting repeats none that
 finished; an old-format open comparison may be compared again. Poisoned and failed steps become unchecked with their
 short reason, without stopping other advisories. The night's budget and abort still pass on. Continue after an
-`Unavailable`, stopping a pass after two consecutive outages. If any remain open, throw `Unavailable` for the existing
-retry loop. At 30 minutes after `item.added`, run one last pass and name remaining unavailable advisories as unchecked.
+`Unavailable`, stopping a pass after two consecutive outages. Ask advisories with fewer recorded starts first, so
+untouched advisories precede repeated outages. Count stored start events, including discounted outage starts; add no stored field.
+If any remain open, throw `Unavailable` for the existing retry loop. Both limits use one in-memory comparison clock.
+Remember the used time of the first unavailable advisory since the last answer. Any answer, including a permanent refusal,
+ends the outage and clears the last-pass flag, so later failures in that pass begin a new outage.
+At the start of a pass, mark it as the last when 30 minutes of comparison time have passed since the outage began.
+There is always a pause and another pass before that decision. A new process starts without an outage; read no old event window.
+Retry every advisory unavailable in a pass unless the pass is still the last when it ends; an answer does not erase those pending retries.
+On that last pass, give each unavailable advisory its own reason, and an unasked advisory the last outage's reason.
+No advisory may leave a finished comparison without either an answer or a warning.
+Independently, stop after 90 minutes of comparing in this process, checking between advisories even
+in the middle of a pass. Per item, keep used milliseconds, the last pass's end, finished comparisons and the used time when the current outage began in memory.
+Count each question's elapsed time, including a question that throws, at most 5 minutes: the agent itself is bounded to 4 minutes.
+A computer sleeping during a question must not consume the night’s comparison budget. Add the pause before a later pass too,
+capped at the longest `retrySurvey` pause from `surveyPauses`. Count nothing else for either limit. Record the end even of a
+thrown pass, so its elapsed gap is never added again as a pause. Start each pass with stored successes plus
+this process's finished comparisons, including permanent refusals. Preserve their reasons. Name only still-open advisories as
+unchecked with `the comparison was stopped after 90 minutes`. A new process gets its own 90 minutes; store no new field.
 At completion, update change payloads, record known ids and warnings, and close the item in one ledger transaction.
 Preserve existing flaws, join multiple ids with ` or `, and then apply the date rule of spec 03. A newly found advisory
 that was not compared with older changes gets a WARN: `GHSA-... was published during the night; the changes listed before were not compared with it`.
@@ -79,6 +95,8 @@ Every unchecked advisory is named in the report. Save quote and why for proved m
 per match at completion: `<change> fixed GHSA-...: "<quote>"`, with a single-line quote of at most 160 characters.
 Write one `ADVISORY` summary after comparison, for example:
 `19 published advisories compared with 125 changes. 18 changes fixed one: 12 say so, 5 matched by the crew, 1 by its date.`
+Count only advisories with no unchecked answers as compared. If any could not be compared, append their count before
+the first full stop, for example `0 published advisories compared with 125 changes, 5 could not be compared.`
 
 ## src/pipeline/probe.ts, write.ts, prove.ts
 Each file exports a function that returns the steps for `runSteps`, exactly as listed in the design ("One change, step by
@@ -99,6 +117,15 @@ Flush each evidence file before renaming it into place. An unreadable evidence f
   `not_checked`: `Not checked: a person pushed to ripcord/undo-....` An older Ripcord head for this change may be replaced.
 - `rewrite`: reserve the money cap first and settle it with the amount that Tirion reports. After a crash, resume
   nothing: a new folder and a new Tirion session, and settle the old reservation at its cap.
+  Without a reported cost, settle at the cap if there was model text or a tool call, or the run was cut off or
+  aborted. Settle at zero only when the runner knows there was no model answer. Treat errors after launch
+  conservatively unless the runner knows better. Only cap-settled unknown-price runs emit `cost-unknown`;
+  an unfinished run settled at its cap counts toward the stop after three unfinished Tirion runs.
+  A finished run between them does not reset that count. Say `Tirion broke off 3 times on this change: <reason>` without wrapping it twice.
+  On restart, `settleOpen` settles each interrupted call at its reservation and writes one `cost-unknown` event per reservation,
+  with its id and item, in the same transaction: `This run was cut off before it reported its cost.` A second resume adds nothing.
+  For normal crew and Tirion calls, write `cost-unknown` before settling the reservation, so a kill cannot leave a settlement without
+  its warning. Reports count distinct reservation ids, so a repeated event after recovery counts once.
 - The task for Tirion says: the change, how to read it, the Planner's brief, the files it may edit, the evidence of the
   last failure, what "done" means, and which commands work. It says that the change's own tests will fail when it is
   done, and that this is right. It asks for two or three plain sentences at the end. Commands are ready to run,
@@ -131,6 +158,12 @@ opened, in a `finally` through `closeFolders(tools, item, folders)`. Cleanup doe
 `folder-retained` warnings. The same helper closes step folders. Stop after two consecutive refusals by the same check for the same files and problem texts,
 ignoring moved line numbers, rather than paying for a third attempt. The final sentence names the check, the first
 place or test, and the count. A refusal log describes what failed instead of saying the step could not finish.
+A preparation Verdict uses `<change> probe: <reason>.`, even when the witness never started. The log and the card share one
+reason function: the first `problems` entry if present, otherwise the reason with its file in parentheses. Translate the internal
+`Candidate and final differ outside the change test files` to `Git's undo and the prepared tests do not agree about a file outside the tests of this change`
+in both places. Keep preparation refusals before paid attempts, and keep the known-flaw warning for a security fix.
+Build preparation sentences with the exported outcome `decision()` so control characters, dashes and the 200-character limit
+have one rule. A restart closing three unfinished Tirion runs keeps its existing `Tirion broke off 3 times on this change: <reason>` without wrapping it again.
 For damaged tests, count separately for each change and name at most three changes, then the number of others.
 Read every journalled attempt on restart, even above a lowered configured limit; the limit only controls starting new ones.
 If GitHub permanently refuses to reopen a closed pull request, close as `not_checked` with
@@ -215,6 +248,14 @@ six hours when configured for that duration.
 - Counted sentences in pipeline, drill and CLI output share singular/plural handling: only 1 is singular.
   The final END line and status share the same outcome-count wording, including `given up`,
   `would bring back known flaws` and `not checked`.
+
+## Report and undo facts
+Beside the money in both report formats, use the same unknown-price call count as the Spend row:
+`1 run reported no cost and counts with an upper estimate.` or
+`N runs reported no cost and count with an upper estimate each.` This includes finished runs without prices, not only cut-off runs.
+The ready table and `undo --yes` say `what looks like a security fix` when every named fix is supported only by its date;
+if any named fix has stronger evidence, keep `a security fix`. Look up fixes in both closed and pending cards.
+The facts type accepted by undo requires `pendingCards`; the live command supplies `facts.pendingCards ?? []` for older reports.
 
 ## Tests
 Scripted models, a real hub, small real repositories, a stand-in Tirion, GitHub and SonarQube. No network.

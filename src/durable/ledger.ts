@@ -262,12 +262,16 @@ export class Ledger {
         settled: row.settled === null ? null : Number(row.settled) }));
   }
   settleOpen(shift: string): { count: number; micros: number } {
-    return this.transaction(() => {
-      const totals = this.database.prepare('SELECT COUNT(*) AS count,COALESCE(SUM(s.reserved),0) AS micros FROM spend s JOIN work_item w ON w.key=s.item WHERE w.shift=? AND s.settled IS NULL')
-        .get(shift);
+    const settled = this.transaction(() => {
+      const rows = this.database.prepare('SELECT s.id,s.item,s.reserved FROM spend s JOIN work_item w ON w.key=s.item WHERE w.shift=? AND s.settled IS NULL')
+        .all(shift);
       this.run('UPDATE spend SET settled=reserved WHERE settled IS NULL AND item IN (SELECT key FROM work_item WHERE shift=?)', shift);
-      return { count: Number(totals?.count), micros: Number(totals?.micros) };
+      const events = rows.map(row => this.insertEvent({ shift, item: String(row.item), kind: 'cost-unknown', level: 'WARN',
+        message: 'This run was cut off before it reported its cost.', data: { reservation: String(row.id) } }));
+      return { count: rows.length, micros: rows.reduce((sum, row) => sum + Number(row.reserved), 0), events };
     });
+    for (const event of settled.events) this.notify(event);
+    return { count: settled.count, micros: settled.micros };
   }
   settle(id: string, actualMicros: number): void {
     positiveInteger(actualMicros, 'settlement', 0);

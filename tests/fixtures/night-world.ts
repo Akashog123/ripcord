@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { loadConfig } from '../../src/config.js';
 import { acquireInstanceLock, openDurable, ShiftLog, Verdict, type Json, type Step } from '../../src/durable/index.js';
 import type { Hub } from '../../src/git/hub.js';
+import type { Change } from '../../src/changes/history.js';
 import type { PipelineContext, Tools } from '../../src/pipeline/tools.js';
 import { evidenceName, json, value } from '../../src/pipeline/state.js';
 import { branchName, keptName } from '../../src/pipeline/names.js';
@@ -35,7 +36,7 @@ export async function nightWorld(root: string, options: WorldOptions = {}) {
     outcomes: ['ready', 'unwitnessed', 'tangled', 'brings_back', 'gave_up', 'not_checked'],
     sleep: (ms, signal) => clock.sleep(options.retrySleepMs ?? ms, signal) });
   const scenarios = options.scenarios ?? ['ready'];
-  const changes = scenarios.map((scenario, index) => ({ ...readyFacts().change,
+  const changes: Change[] = scenarios.map((scenario, index) => ({ ...readyFacts().change,
     commit: (index + 1).toString(16).padStart(40, '0').split('').reverse().join(''),
     name: 'c-' + (index + 1).toString(16).padEnd(10, '0'), pr: 100 + index,
     title: scenario, packages: scenario === 'not_checked',

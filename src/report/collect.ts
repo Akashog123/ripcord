@@ -135,8 +135,7 @@ export async function collectFacts(options: CollectOptions): Promise<ReportFacts
     canary: { result: gate.result === 'rejected' || gate.result === 'not_rejected' ? gate.result : 'unknown',
       pull: typeof published.url === 'string' ? published.url : null,
       conditions: Array.isArray(object(gate.gate).conditions) ? storedValue<unknown[]>(object(gate.gate).conditions).map(condition => JSON.stringify(condition)) : [] },
-    spend: { ...spending(ledger, shift.id, events), unknownRuns: new Set(events.filter(event => event.kind === 'cost-unknown')
-      .map(event => object(event.data).reservation ?? event.sequence)).size }, gateErrors, sonarFound: [...cards, ...pendingCards].reduce((n, card) => n + (card.sonar?.issues.length ?? 0), 0),
+    spend: spending(ledger, shift.id, events), gateErrors, sonarFound: [...cards, ...pendingCards].reduce((n, card) => n + (card.sonar?.issues.length ?? 0), 0),
     headline: 'The stored night', sentence: 'Only recorded checks appear below.', collectedHeadline: true, cards, pendingCards,
     changes: changes.map(item => ({ ...payload(item).change, name: item.name })),
     lessons: lessonFacts(options.lessonsFile, shift.id, [...cards, ...pendingCards], repo),

@@ -46,7 +46,12 @@ function complete() {
   event('run_outcome', { outcome });
   if (mode !== 'noise' && resultPath) writeFileSync(resultPath, JSON.stringify(data));
 }
-if (mode === 'half') { process.stdout.write('{"type":"text_delta","data":'); setInterval(() => undefined, 1000); }
+if (['unpriced-text', 'unpriced-tool', 'unpriced-empty'].includes(mode)) {
+  if (mode === 'unpriced-text') event('text_delta', 'I am inspecting the rollback.');
+  if (mode === 'unpriced-tool') event('tool_call_started', { name: 'read_slice', arguments: { path: 'b.js' } });
+  process.stderr.write('error: provider stream failed\n');
+  process.exitCode = 1;
+} else if (mode === 'half') { process.stdout.write('{"type":"text_delta","data":'); setInterval(() => undefined, 1000); }
 else if (mode === 'silent') setInterval(() => undefined, 1000);
 else if (mode === 'child') {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { env: {}, shell: false, stdio: 'inherit' });

@@ -29,6 +29,23 @@ it.each(['ready', 'unwitnessed'] as const)('puts the security-fix caution direct
   expect(renderHtml(facts)).toContain('<p>A tested rollback.</p><p>Look at this first: it changes 19 lines of the security fix <a href="https://github.com/harbor/web/commit/' + commit + '">6866f50c18</a> (' + id + ').');
 });
 
+it.each([false, true])('finds an unfinished security fix and qualifies date-only evidence, dated=%s', dated => {
+  const { card, fix, facts } = setup();
+  fix.flawFrom = dated ? 'date' : 'crew';
+  const interrupted = { ...facts, ended: null, cards: [card], pendingCards: [fix] };
+  const expected = dated ? caution.replace('of the security fix', 'of a change that looks like a security fix') : caution;
+  expect(renderCard(card, interrupted)).toContain(expected);
+  for (const render of [renderMarkdown, renderHtml]) {
+    expect(render(interrupted)).toContain(dated ? 'of a change that looks like a security fix' : 'of the security fix');
+  }
+});
+
+it('qualifies a finished fix supported only by its date', () => {
+  const { card, fix, facts } = setup();
+  fix.flawFrom = 'date';
+  expect(renderCard(card, facts)).toContain(caution.replace('of the security fix', 'of a change that looks like a security fix'));
+});
+
 it('explains a private advisory fork without treating its placeholder as an advisory id', () => {
   const { card, facts } = setup({}, 'Merge commit from fork');
   const expected = caution.replace(id, 'merged from a private advisory fork');

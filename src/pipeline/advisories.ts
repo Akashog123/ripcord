@@ -7,6 +7,8 @@ import type { PublishedAdvisory } from '../github/github.js';
 import { CrewCallBudgetRefused, Unavailable, type Shift, type WorkItem } from '../durable/index.js';
 import type { EventInput } from '../durable/ledger.js';
 import { meteredTools } from './meter.js';
+import { advisoryOrder } from './advisory-order.js';
+import { surveyPauses } from './survey-retry.js';
 import { json, payload, reasonOf, throwIfBudgetExceeded, value } from './state.js';
 import type { Change, Tools } from './tools.js';
 
@@ -52,30 +54,79 @@ async function savedComparisons(tools: Tools, item: WorkItem): Promise<Compariso
   return results;
 }
 
-function endPass(input: Input, results: Comparisons, lastPass: boolean, unavailable?: Unavailable): Comparisons {
+function endPass(input: Input, results: Comparisons, lastPass: boolean, reasons: Record<string, string>, unavailable?: Unavailable): Comparisons {
   if (unavailable && !lastPass) throw unavailable;
   if (unavailable) {
-    for (const advisory of input.advisories) results[advisory.ghsa_id] ??= { matches: [], unchecked: [unavailable.message] };
+    for (const advisory of input.advisories) results[advisory.ghsa_id] ??= {
+      matches: [], unchecked: [reasons[advisory.ghsa_id] ?? unavailable.message],
+    };
   }
   return results;
 }
 
+interface ComparisonClock { usedMs: number; lastEnd?: number; outageAt?: number; finished: Comparisons }
+const comparisonClocks = new WeakMap<Tools['durable']['ledger'], Map<string, ComparisonClock>>();
+function comparisonClock(tools: Tools, item: WorkItem): ComparisonClock {
+  const clocks = comparisonClocks.get(tools.durable.ledger) ?? new Map<string, ComparisonClock>();
+  comparisonClocks.set(tools.durable.ledger, clocks);
+  const clock = clocks.get(item.key) ?? { usedMs: 0, finished: {} };
+  clocks.set(item.key, clock);
+  return clock;
+}
+function comparisonExpired(clock: ComparisonClock): boolean {
+  return clock.usedMs >= 90 * 60_000;
+}
+async function countedComparison(tools: Tools, item: WorkItem, advisory: PublishedAdvisory, input: Input,
+  clock: ComparisonClock, signal?: AbortSignal) {
+  const started = tools.clock.now().getTime();
+  try { return await compareOne(tools, item, advisory, input.changes, signal); }
+  finally { clock.usedMs += Math.min(Math.max(0, tools.clock.now().getTime() - started), 5 * 60_000); }
+}
+function stopComparison(input: Input, results: Comparisons): Comparisons {
+  for (const advisory of input.advisories) results[advisory.ghsa_id] ??= {
+    matches: [], unchecked: ['the comparison was stopped after 90 minutes'],
+  };
+  return results;
+}
+function outageExpired(clock: ComparisonClock): boolean {
+  return clock.outageAt !== undefined && clock.usedMs - clock.outageAt >= 30 * 60_000;
+}
+
 async function comparisonPass(tools: Tools, item: WorkItem, input: Input, signal?: AbortSignal): Promise<Comparisons> {
   if (!input.changes.length) return {};
-  const results = await savedComparisons(tools, item);
-  const lastPass = tools.clock.now().getTime() >= Date.parse(item.added) + 30 * 60_000;
+  const clock = comparisonClock(tools, item);
+  const started = tools.clock.now().getTime();
+  if (clock.lastEnd !== undefined) clock.usedMs += Math.min(Math.max(0, started - clock.lastEnd), Math.max(...surveyPauses));
+  try {
+    const results = { ...await savedComparisons(tools, item), ...clock.finished };
+    return await runComparisonPass(tools, item, input, clock, results, signal);
+  } finally {
+    clock.lastEnd = tools.clock.now().getTime();
+  }
+}
+async function runComparisonPass(tools: Tools, item: WorkItem, input: Input, clock: ComparisonClock,
+  results: Comparisons, signal?: AbortSignal): Promise<Comparisons> {
+  let lastPass = outageExpired(clock);
   let consecutive = 0;
   let unavailable: Unavailable | undefined;
-  for (const advisory of input.advisories) {
+  const reasons: Record<string, string> = {};
+  for (const advisory of advisoryOrder(tools, item, input.advisories)) {
     if (results[advisory.ghsa_id]) continue;
-    const result = await compareOne(tools, item, advisory, input.changes, signal);
-    if (result.status === 'finished') { results[advisory.ghsa_id] = result.comparison; consecutive = 0; continue; }
+    if (comparisonExpired(clock)) return stopComparison(input, results);
+    const result = await countedComparison(tools, item, advisory, input, clock, signal);
+    if (result.status === 'finished') {
+      results[advisory.ghsa_id] = result.comparison; clock.finished[advisory.ghsa_id] = result.comparison;
+      consecutive = 0; delete clock.outageAt; lastPass = false;
+      continue;
+    }
+    clock.outageAt ??= clock.usedMs;
     unavailable = new Unavailable(result.evidence, result.retryAfterMs);
-    if (lastPass) results[advisory.ghsa_id] = { matches: [], unchecked: [result.evidence] };
+    reasons[advisory.ghsa_id] = result.evidence;
     consecutive++;
     if (consecutive === 2) break;
   }
-  return endPass(input, results, lastPass, unavailable);
+  if (comparisonExpired(clock)) return stopComparison(input, results);
+  return endPass(input, results, lastPass, reasons, unavailable);
 }
 
 function matchedChanges(input: Input, results: Comparisons): Change[] {
@@ -115,11 +166,14 @@ function comparisonEvents(tools: Tools, item: WorkItem, input: Input, results: C
   });
 }
 
-function summaryEvent(item: WorkItem, input: Input, changes: Change[]): EventInput[] {
+function summaryEvent(item: WorkItem, input: Input, changes: Change[], results: Comparisons): EventInput[] {
   if (!changes.length) return [];
+  const compared = input.advisories.filter(advisory => results[advisory.ghsa_id]?.unchecked.length === 0).length;
+  const unchecked = input.advisories.length - compared;
+  const missing = unchecked ? `, ${String(unchecked)} could not be compared` : '';
   const count = (from: Change['flawFrom']): number => changes.filter(change => change.flaw !== null && change.flawFrom === from).length;
   return [{ shift: item.shift, item: item.key, kind: 'advisories-complete', level: 'INFO', data: { word: 'ADVISORY' },
-    message: `${countText(input.advisories.length, 'published advisory', 'published advisories')} compared with ${countText(changes.length, 'change')}. ${countText(changes.filter(change => change.flaw !== null).length, 'change')} fixed one: ${countText(count('message') + count('code'), 'says so', 'say so')}, ${countText(count('crew'), 'matched by the crew', 'matched by the crew')}, ${countText(count('date'), 'by its date', 'by their dates')}.` }];
+    message: `${countText(compared, 'published advisory', 'published advisories')} compared with ${countText(changes.length, 'change')}${missing}. ${countText(changes.filter(change => change.flaw !== null).length, 'change')} fixed one: ${countText(count('message') + count('code'), 'says so', 'say so')}, ${countText(count('crew'), 'matched by the crew', 'matched by the crew')}, ${countText(count('date'), 'by its date', 'by their dates')}.` }];
 }
 
 function finish(tools: Tools, item: WorkItem, input: Input, results: Comparisons): void {
@@ -130,7 +184,7 @@ function finish(tools: Tools, item: WorkItem, input: Input, results: Comparisons
     return current.closed !== null ? [] : [{ key: current.key, payload: json({ ...stored, advisoriesPending: false,
       change: stored.change.flaw !== null ? stored.change : { ...stored.change, flaw: change.flaw, flawFrom: change.flawFrom } }) }];
   });
-  const events = [...historyEvents(tools, item, input), ...comparisonEvents(tools, item, input, results), ...summaryEvent(item, input, changes)];
+  const events = [...historyEvents(tools, item, input), ...comparisonEvents(tools, item, input, results), ...summaryEvent(item, input, changes, results)];
   ledger.closeItem(item.key, 'not_checked', 'Published advisories compared.', undefined, { updates, events });
 }
 

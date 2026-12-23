@@ -4,6 +4,8 @@ import { checkUndoAdvisories } from '../src/cli/undo-advisories.js';
 import { BudgetExceeded, Unavailable, Verdict } from '../src/durable/index.js';
 import { compareAdvisories } from '../src/pipeline/advisories.js';
 import { runShift } from '../src/pipeline/shift.js';
+import { collectFacts } from '../src/report/collect.js';
+import { renderMarkdown } from '../src/report/render.js';
 import { json, payload } from '../src/pipeline/state.js';
 import { advisory } from './fixtures/advisories.js';
 import { terminal } from './fixtures/cli-world.js';
@@ -93,6 +95,114 @@ it('stops an outage pass after two calls, records nothing unfinished, and retrie
     expect(recovered).toHaveBeenCalledTimes(4);
     expect(advisoryHistory(ledger, 'night').unchecked).toEqual([]);
     expect(knownAdvisoryIds(ledger, 'night')).toEqual(entries.map(entry => entry.ghsa_id));
+  } finally { await world.close(); }
+});
+
+it.each([0, 2, 5])('counts only complete comparisons when %s of five advisories are unchecked', async unchecked => {
+  const world = await nightWorld(await temporary());
+  try {
+    await pending(world);
+    const entries = [1, 2, 3, 4, 5].map(index => advisory(index));
+    world.tools.crew.matchAdvisory = entry => Promise.resolve({ matches: [],
+      unchecked: entries.slice(0, unchecked).some(other => other.ghsa_id === entry.ghsa_id) ? ['No answer'] : [] });
+    const ledger = world.durable.ledger;
+    await compareAdvisories(world.tools, ledger.requireShift('night'), 'survey', world.changes, entries);
+    const missing = unchecked ? `, ${String(unchecked)} could not be compared` : '';
+    expect(ledger.events(0, { kind: 'advisories-complete' })[0]?.message).toContain(
+      `${String(5 - unchecked)} published advisories compared with 1 change${missing}.`);
+  } finally { await world.close(); }
+});
+
+it('asks untouched advisories before two that time out on every pass', async () => {
+  const world = await nightWorld(await temporary());
+  try {
+    await pending(world);
+    const entries = [1, 2, 3, 4].map(index => advisory(index));
+    const calls: string[] = [];
+    world.tools.crew.matchAdvisory = entry => {
+      calls.push(entry.ghsa_id);
+      if (entries.slice(0, 2).some(other => other.ghsa_id === entry.ghsa_id)) throw new Unavailable('Timed out');
+      return Promise.resolve(empty());
+    };
+    const shift = world.durable.ledger.requireShift('night');
+    for (let pass = 0; pass < 2; pass++) {
+      await expect(compareAdvisories(world.tools, shift, 'survey', world.changes, entries)).rejects.toBeInstanceOf(Unavailable);
+      world.advance(60_000);
+    }
+    expect(calls).toEqual([1, 2, 3, 4, 1, 2].map(index => advisory(index).ghsa_id));
+  } finally { await world.close(); }
+});
+
+it('gives a late short outage its own thirty minutes after the last finished advisory', async () => {
+  const world = await nightWorld(await temporary());
+  try {
+    await pending(world);
+    const entries = [advisory(), advisory(2)];
+    world.tools.crew.matchAdvisory = entry => {
+      if (entry.ghsa_id === advisory().ghsa_id) { world.advance(31 * 60_000); return Promise.resolve(empty()); }
+      throw new Unavailable('Brief outage');
+    };
+    const ledger = world.durable.ledger, shift = ledger.requireShift('night');
+    await expect(compareAdvisories(world.tools, shift, 'survey', world.changes, entries)).rejects.toBeInstanceOf(Unavailable);
+    world.advance(60_000);
+    await expect(compareAdvisories(world.tools, shift, 'survey', world.changes, entries)).rejects.toBeInstanceOf(Unavailable);
+    world.advance(60_000);
+    world.tools.crew.matchAdvisory = () => Promise.resolve(empty());
+    await compareAdvisories(world.tools, shift, 'survey', world.changes, entries);
+    expect(advisoryHistory(ledger, 'night').unchecked).toEqual([]);
+  } finally { await world.close(); }
+});
+
+it('pauses and retries an old outage after reopening the ledger', async () => {
+  const root = await temporary();
+  const entries = [advisory(), advisory(2)];
+  const first = await nightWorld(root);
+  try {
+    await pending(first);
+    first.tools.crew.matchAdvisory = () => Promise.reject(new Unavailable('Service away'));
+    await expect(compareAdvisories(first.tools, first.durable.ledger.requireShift('night'), 'survey', first.changes, entries))
+      .rejects.toBeInstanceOf(Unavailable);
+  } finally { await first.close(); }
+  const resumed = await nightWorld(root);
+  try {
+    resumed.advance(2 * 60 * 60_000);
+    const ledger = resumed.durable.ledger, shift = ledger.requireShift('night');
+    resumed.tools.crew.matchAdvisory = () => Promise.reject(new Unavailable('Still away'));
+    await expect(compareAdvisories(resumed.tools, shift, 'survey', resumed.changes, entries)).rejects.toBeInstanceOf(Unavailable);
+    expect(ledger.requireItem('night/advisories-survey').closed).toBeNull();
+    await resumed.clock.sleep(60_000);
+    const recovered = vi.fn(() => Promise.resolve(empty()));
+    resumed.tools.crew.matchAdvisory = recovered;
+    await compareAdvisories(resumed.tools, shift, 'survey', resumed.changes, entries);
+    expect(recovered).toHaveBeenCalledTimes(2);
+    expect(advisoryHistory(ledger, 'night').unchecked).toEqual([]);
+  } finally { await resumed.close(); }
+});
+
+it('stops slow comparisons mid-pass and takes a change before minute 125', async () => {
+  const world = await nightWorld(await temporary(), { durationHours: 2 });
+  try {
+    const started = world.clock.now().getTime();
+    const entries = Array.from({ length: 30 }, (_, index) => advisory(index + 1));
+    world.tools.github.securityAdvisories = () => Promise.resolve(entries);
+    const asked: string[] = [];
+    world.tools.crew.matchAdvisory = entry => {
+      asked.push(entry.ghsa_id);
+      world.advance(4 * 60_000);
+      return Promise.resolve(empty());
+    };
+    const taken: number[] = [];
+    const prepare = world.steps.probeSteps;
+    world.steps.probeSteps = context => { taken.push(world.clock.now().getTime() - started); return prepare(context); };
+    const result = await runShift({ ...world.tools, tools: world.tools, steps: world.steps, releaseLock: false });
+    expect(asked).toEqual(entries.slice(0, 23).map(entry => entry.ghsa_id));
+    expect(taken[0]).toBeLessThan(125 * 60_000);
+    const open = entries.slice(23).map(entry => entry.ghsa_id);
+    expect(advisoryHistory(world.durable.ledger, result.shift.id).unchecked).toEqual(open);
+    const report = renderMarkdown(await collectFacts({ ...world.durable, evidence: world.tools.evidence,
+      git: world.tools.hub.git, shift: result.shift.id }));
+    for (const id of open) expect(report).toContain(id);
+    expect(report).toContain('the comparison was stopped after 90 minutes');
   } finally { await world.close(); }
 });
 

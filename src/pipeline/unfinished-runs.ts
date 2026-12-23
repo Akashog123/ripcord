@@ -8,5 +8,7 @@ export function unfinishedTirion(tools: Tools, item: string, reason?: string): U
     return data !== null && typeof data === 'object' && !Array.isArray(data) && typeof data.micros === 'number' && data.micros > 0;
   });
   if (runs.length < 3) return undefined;
-  return new UnfinishedTirion(`Tirion ran 3 times on this change and never finished: ${reason ?? runs.at(-1)?.message ?? 'no result was stored'}`);
+  const prefix = 'Tirion broke off 3 times on this change';
+  const detail = reason ?? runs.at(-1)?.message ?? 'no result was stored';
+  return new UnfinishedTirion(detail.startsWith(prefix) ? detail : `${prefix}: ${detail}`);
 }

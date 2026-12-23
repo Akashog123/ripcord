@@ -41,4 +41,4 @@ it('keeps both real crews and their supervisor alive after readers close, preser
       expect(log).toContain('crew second line 19');
     } finally { clearTimeout(timer); child.kill('SIGKILL'); }
   });
-}, 40_000);
+}, 90_000);

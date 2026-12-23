@@ -27,6 +27,7 @@ export interface TirionOptions {
   redact: Redactor;
   runner?: typeof runProcess;
   onUsage?: (micros: number | null) => void;
+  onWork?: (worked: boolean) => void;
 }
 
 export function environment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -131,7 +132,10 @@ function classify(data: Record<string, unknown>, execution: ProcessResult,
   return kind;
 }
 
-async function executeTirion(options: TirionOptions, billing: { usage: TirionResult['usage'] }): Promise<TirionResult> {
+function didWork(data: Record<string, unknown>): boolean {
+  return (Array.isArray(data.tool_calls) && data.tool_calls.length > 0) || finalText(data, text => text).trim().length > 0;
+}
+async function executeTirion(options: TirionOptions, billing: { usage: TirionResult['usage']; worked: boolean }): Promise<TirionResult> {
   const source = options.env ?? process.env;
   const redact = options.redact;
   const env = environment(source);
@@ -151,6 +155,7 @@ async function executeTirion(options: TirionOptions, billing: { usage: TirionRes
   options.signal?.addEventListener('abort', abort, { once: true });
   if (options.signal?.aborted) controller.abort();
   try {
+    billing.worked = true;
     const execution = await (options.runner ?? runProcess)({ command: process.execPath,
       args: [fileURLToPath(new URL('./bridge.mjs', import.meta.url)), command, ...argumentsFor(options, paths)],
       cwd: resolve(options.folder), env, timeoutMs: options.timeoutMs + 20_000, signal: controller.signal, redact,
@@ -169,6 +174,7 @@ async function executeTirion(options: TirionOptions, billing: { usage: TirionRes
       } });
     const data = resultObject(await optionalFile(paths.result), execution.stdout, stream.result());
     billing.usage = rememberUsage(billing.usage, resultUsage(data.usage, options.resume));
+    billing.worked = didWork(data) || didWork(stream.result());
     const serviceError = unavailable(execution, data);
     if (serviceError) throw serviceError;
     const sandboxDegraded = state.degraded || data.sandbox_degraded === true;
@@ -189,7 +195,10 @@ async function executeTirion(options: TirionOptions, billing: { usage: TirionRes
 }
 
 export async function runTirion(options: TirionOptions): Promise<TirionResult> {
-  const billing = { usage: resultUsage(undefined) };
+  const billing = { usage: resultUsage(undefined), worked: false };
   try { return await executeTirion(options, billing); }
-  finally { options.onUsage?.(billing.usage.run.microDollars); }
+  finally {
+    options.onWork?.(billing.worked);
+    options.onUsage?.(billing.usage.run.microDollars);
+  }
 }

@@ -88,7 +88,12 @@ it('collects a finished real pipeline change with exactly the ledger outcomes an
     const facts = await collectFacts({ ledger: tools.durable.ledger, journal: tools.durable.journal,
       evidence: tools.evidence, git: tools.hub.git, shift: context.shift.id,
       program: { version: '0.1.0', commit: 'a'.repeat(40) } });
-    expect(facts.spend.unknownRuns).toBe(2);
+    expect(facts.spend.unknownCalls).toBe(2);
+    for (const render of [renderHtml, renderMarkdown]) {
+      const output = render(facts);
+      expect(output).toContain('2 runs reported no cost and count with an upper estimate each.');
+      expect(output).toContain('2 calls had no known price and count with an upper estimate each');
+    }
     expect(facts.ended).not.toBeNull();
     expect(facts.canary.result).toBe('rejected');
     expect(facts.cards).toHaveLength(tools.durable.ledger.items(context.shift.id).filter(item => item.name.startsWith('c-')).length);

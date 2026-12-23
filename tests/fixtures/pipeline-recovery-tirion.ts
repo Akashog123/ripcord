@@ -38,7 +38,7 @@ async function limitedRuns(kind: 'sandboxDegraded' | 'lingering'): Promise<void>
     if (kind === 'sandboxDegraded') {
       assert.equal(calls(), 3); assert.equal(final.outcome, 'not_checked');
       assert.deepEqual(world.durable.ledger.events(0, { item: item.key, kind: 'tirion-unfinished' }).map(event => event.data), [{ micros: 17 }, { micros: 17 }, { micros: 17 }]);
-      assert.match(final.reason ?? '', /Tirion ran 3 times on this change and never finished:.*required sandbox/u);
+      assert.match(final.reason ?? '', /Tirion broke off 3 times on this change:.*required sandbox/u);
     } else {
       assert.equal(calls(), 2);
       assert.equal(world.durable.ledger.events(0, { item: item.key, kind: 'tirion-unfinished' }).length, 0);

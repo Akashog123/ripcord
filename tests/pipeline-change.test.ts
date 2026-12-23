@@ -220,7 +220,16 @@ it('records an unknown crew price without inventing spent money', async () => {
     let unknownCalls = 0;
     world.tools.crew.spent = () => ({ microDollars: 0, unknownCalls });
     world.tools.crew.rankChanges = () => { unknownCalls += 1; return Promise.resolve({ order: [], source: 'crew', repaired: [] }); };
+    const ledger = world.durable.ledger;
+    const settle = ledger.settle.bind(ledger);
+    const settlement = vi.spyOn(ledger, 'settle').mockImplementation((id, micros) => {
+      expect(ledger.events(0, { item: item.key, kind: 'cost-unknown' }).map(event => event.data))
+        .toContainEqual({ reservation: id, costKnown: false });
+      expect(ledger.reservations(item.key, id)[0]?.settled).toBeNull();
+      settle(id, micros);
+    });
     await meteredTools(world.tools, item.key).crew.rankChanges([]);
+    expect(settlement).toHaveBeenCalledOnce();
     expect(world.durable.ledger.spentMicros('night')).toBe(0);
     expect(world.durable.ledger.events(0, { item: item.key, kind: 'cost-unknown' })).toHaveLength(1);
   } finally { await world.close(); }

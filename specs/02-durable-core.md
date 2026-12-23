@@ -106,6 +106,9 @@ rewrite the file. On a resume write `RESUME   RESUMING INTERRUPTED SHIFT <id>`, 
 The numbers come from the journal. `resume` requires the caller's `maxAttempts`; `maxStarts` defaults to 5.
 When the attempt or start limit has been reached, the banner says `no attempts left after <epoch>` or
 `no starts left for <step>` instead of promising another try.
+An advisory sequence counts succeeded, failed and all-starts-used steps as finished, saying `1 of 5 advisories finished`.
+Use the same fewer-starts-first order as comparison, and name the next unfinished advisory in that order.
+An empty advisory sequence prints no item line.
 
 ## src/durable/lessons.ts
 `SqliteMemoryStore` in `.ripcord/lessons.sqlite`. `remember({ key, files, text })` looks for the same key first, so a

@@ -295,7 +295,11 @@ async function innerCallOutage(call: 'plan' | 'inspect' | 'tirion', minutes: num
     };
     world.tools.crew.planUndo = () => { fail(); return Promise.resolve(value({})); };
     world.tools.crew.inspectUndo = () => { fail(); return Promise.resolve(value({})); };
-    world.tools.tirion = () => { fail(); return Promise.reject(new Error('Unexpected restored run')); };
+    world.tools.tirion = options => {
+      options.onWork?.(false);
+      fail();
+      return Promise.reject(new Error('Unexpected restored run'));
+    };
     const wrap: typeof world.steps.writeSteps = (context, attempt) => write(context, attempt).map(step => ({ ...step,
       run: async (prior, signal) => {
         if (step.id === 'plan' && call === 'plan') await context.tools.crew.planUndo(value({}));
@@ -320,6 +324,8 @@ async function innerCallOutage(call: 'plan' | 'inspect' | 'tirion', minutes: num
       assert.equal((await world.durable.journal.list({ taskId: item.key, status: 'failed' })).length, 0);
     }
     assert.equal(world.durable.ledger.spentMicros(result.shift.id), 0);
+    assert.equal(world.durable.ledger.events(0, { kind: 'tirion-unfinished' }).length, 0);
+    assert.equal(world.durable.ledger.events(0, { kind: 'cost-unknown' }).length, 0);
   });
 }
 

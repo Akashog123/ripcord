@@ -54,7 +54,7 @@ is closed again after the check.
 | `tangled` | Undo these first | the last attempt is red only in tests that later changes wrote; they are named |
 | `brings_back` | Do not undo: a known flaw comes back; for `crew`, this change fixed a published flaw; for `date`, this looks like a security fix | message or code evidence, a proved crew match to a published advisory, the direct-commit date rule, or a SonarQube bug or vulnerability in the last attempt; the pull request stays a draft |
 | `gave_up` | We could not do it | attempts ran out for any other reason; the last reason is kept |
-| `not_checked` | Not checked | the night ended, a service was down, a step crashed five times, or the undo changes packages |
+| `not_checked` | Not checked | the night ended, a service was down, a step crashed five times, preparation was refused for a change without a known flaw, or the undo changes packages |
 
 Every change that was in scope gets exactly one outcome. The report also says how many changes were left out, and why.
 
@@ -63,8 +63,13 @@ Every change that was in scope gets exactly one outcome. The report also says ho
 1. **Survey** (code): fetch, pin the base commit, list the recent changes (spec 03) and read published advisories
    from `advisoriesFrom` (default `repo`). Measure the baseline. Before probes, compare advisories in their own
    durable item, with a separate epoch per GHSA id and only open, pending changes. Do the same for changes found later in the night.
-   A bad advisory is named as unchecked and never stops the night; outages retry for at most about 30 minutes from item creation,
-   stopping each pass after two consecutive outages. Budget exhaustion and abort still stop work. Save proved quotes and reasons;
+   A bad advisory is named as unchecked and never stops the night. Use one in-memory comparison clock per item for both limits:
+   30 minutes since its first unavailable advisory after the last answer, and 90 minutes of total comparing in this process.
+   Any answer, including a permanent refusal, ends the outage and cancels the last-pass flag. Decide the last outage pass at its start,
+   allowing a pause and another pass. A new process starts without an outage. Stop a pass after two consecutive outages.
+   Count at most 5 minutes per question (the agent is bounded to 4 minutes), even if the computer sleeps, and at most the longest survey
+   retry pause between passes. Count nothing else, including other work or gaps around a thrown pass. Keep finished refusals' reasons; only open advisories get the time-limit reason.
+   Budget exhaustion and abort still stop work. Save proved quotes and reasons;
    close the item, record the whole fetched id union and update change evidence atomically. New advisories not compared with
    older changes are named as unchecked too. Open the canary.
 2. **Probe** (code, every change): let Git try, and say clean, conflict or gone. This takes under a second for each

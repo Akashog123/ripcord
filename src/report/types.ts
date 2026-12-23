@@ -40,7 +40,7 @@ export interface ReportFacts {
   scope: { taken: number; left: Record<string, number> };
   baseline: { tests: number; files: number; checks: { name: string; state: 'green' | 'red' }[]; knownRed: { file: string; name: string }[]; unstable: { file: string; name: string }[]; excluded: { file: string; reason: string }[] } | null;
   canary: { result: 'rejected' | 'not_rejected' | 'unknown'; pull: string | null; conditions: string[] };
-  spend: { reservedMicros?: number; unknownRuns?: number; tirionMicros: number; omegaMicros: number; unknownCalls: number; estimated: boolean; note: string };
+  spend: { reservedMicros?: number; tirionMicros: number; omegaMicros: number; unknownCalls: number; estimated: boolean; note: string };
   sonarFound: number; gateErrors: number;
   headline: string; sentence: string; collectedHeadline?: boolean;
   cards: Card[]; lessons: { text: string; from: string; usedBy: string[] }[];

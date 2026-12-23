@@ -108,7 +108,7 @@ export async function undoStored(paths: Locations, env: NodeJS.ProcessEnv, query
     terminal.write(renderCard(card, facts));
     if (!['ready', 'brings_back'].includes(card.outcome)) throw new CommandError('Card outcome: refused; inspect npx ripcord show before trying to merge.', 3);
     const live = await servicesFor(paths, env, facts.shift, card, terminal, warnings);
-    await undoCard(card, card.base || facts.base, live.branch, yes, live.services, terminal, facts.canary.result, facts);
+    await undoCard(card, card.base || facts.base, live.branch, yes, live.services, terminal, facts.canary.result, { ...facts, pendingCards: facts.pendingCards ?? [] });
   } catch (error) {
     if (error instanceof AlreadyRunningError) throw new CommandError('The night is still running and holds the lock; wait for it to finish before running npx ripcord undo.', 3);
     if (warnings.length) throw mergeFailure(error, warnings);

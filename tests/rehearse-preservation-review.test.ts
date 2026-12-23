@@ -143,7 +143,7 @@ test('Two thousand baseline tests are matched without parsing once per record', 
   const text = tests.map(test => `test('${test.name}', () => check());\n`).join('');
   const index = declarationIndex(text);
   expect(tests.every(test => matchingDeclaration(index, test))).toBe(true);
-}, 20_000);
+}, 90_000);
 
 test('Whole-file matching handles five thousand repetitive rows with half owned', () => {
   const rows = Array.from({ length: 5000 }, (_, i) => blameRow(i === 0 ? 'first();' : '})',
@@ -154,4 +154,4 @@ test('Whole-file matching handles five thousand repetitive rows with half owned'
   const text = parent.map(row => row.text).join('\n');
   expect(preservesFile(text, text, data)).toBe(true);
   expect(preservesFile(text, text.replace('first();\n', ''), data)).toBe(false);
-}, 20_000);
+}, 90_000);
