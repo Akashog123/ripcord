@@ -6,6 +6,8 @@
 
 **Every night, Ripcord rehearses undoing your recently merged changes. In the morning a tested rollback waits for each one, or a clear reason why there is none.**
 
+**[Watch the demo (2:50)](https://youtu.be/wfvYq7Cc8wM)**
+
 [![The morning report after the night of 22 December: 67 tested rollbacks are ready, 26 of these Git could not do](docs/morning-report.png)](runs/MORNING_REPORT.md)
 
 The report as the first night wrote it. Six of these 67 were wrong, and [that changed the crew](#what-the-first-night-got-wrong). In the second run, the other 61 were ready again and the six were refused.
